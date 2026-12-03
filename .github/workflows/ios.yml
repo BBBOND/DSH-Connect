@@ -12,22 +12,29 @@ jobs:
   build-test:
     runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v5
+      - name: Fetch the SHA-256 source revision
+        shell: bash
+        run: |
+          git init --object-format=sha256
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/setup-go@v5
         with:
           go-version: '1.23'
+      - name: Install XcodeGen
+        run: command -v xcodegen || brew install xcodegen
       - name: Generate Xcode project
         working-directory: ios
         run: xcodegen generate
       - name: Build & test (simulator)
+        shell: bash
         working-directory: ios
-        env:
-          LIBCLANG_PATH: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib
         run: |
-          destination=$(xcrun simctl list devices available | awk '/iPhone/ { print $NF }' | tr -d '()' | head -1)
-          GIT_CONFIG_COUNT=0 xcodebuild -project DSHApp.xcodeproj -scheme DSHApp \
-            -destination "platform=iOS Simulator,name=${destination}" \
-            -only-testing:DSHAppTests -buildvcs=false test | tail -30
+          destination=$(xcrun simctl list devices available --json | python3 -c 'import json, sys; print(next(device["udid"] for devices in json.load(sys.stdin)["devices"].values() for device in devices if device["name"].startswith("iPhone")))')
+          xcodebuild -project DSHApp.xcodeproj -scheme DSHApp \
+            -destination "platform=iOS Simulator,id=${destination}" \
+            -only-testing:DSHAppTests test
       - name: Leak check
         uses: gitleaks/gitleaks-action@v2
         env:
