@@ -10,6 +10,19 @@ Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发�
 | macOS、Linux 桌面端 | 管理本机服务和远程连接，从状态栏打开工作区 |
 | `dshctl` | 在 macOS、Linux 启动网关，管理设备令牌、监听地址和网络接入 |
 
+## 下载安装
+
+安装包随 [Releases](https://github.com/BBBOND/DSH-Connect/releases) 发布，文件名为 `DSH-Connect-<版本>-<平台>-<架构>`：
+
+| 平台 | 安装包 | 说明 |
+| --- | --- | --- |
+| Android 8.0+ | `-android-release.apk` | 直接安装；同一签名可覆盖升级。minSdk 26 / targetSdk 36 |
+| macOS 11+（Apple Silicon） | `-macos-arm64.dmg` | 内含 `DSH Connect.app` 与 `dshctl`。暂存签名，首次打开需在访达中右键「打开」 |
+| Linux x86_64 | `-linux-x86_64.tar.gz` | 内含 `dsh-desktop` 与 `dshctl`，依赖 GTK 3、WebKitGTK 4.1、AppIndicator 与 xdotool |
+| iOS 17+ | 不提供预编译包 | 需要 Apple 开发者签名（含分享扩展与 Packet Tunnel 能力），请按下方「构建」自行编译 |
+
+每个安装包旁都有同名 `.sha256` 校验文件。桌面端安装包使用暂存签名，不包含开发者 ID 签名与公证。
+
 ## 运行效果
 
 以下截图均来自测试环境的模拟器与本地运行，连接使用 `example.com` 等示例域名，不含真实服务器地址、令牌或配对二维码。
