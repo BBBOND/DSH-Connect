@@ -58,6 +58,9 @@ private struct HingeProbe: UIViewRepresentable {
         init(onUpdate: @escaping (HingeUpdate) -> Void) { self.onUpdate = onUpdate }
 
         func publishDivision(from view: UIView) {
+#if compiler(>=6.4)
+            // 分界线查询需要 iOS 27.1 SDK（Xcode 27.2 / Swift 6.4）；更早的工具链
+            // 保持 divisionFrame 为 nil，表单按宽度/高度决策单栏或双栏。
             guard #available(iOS 27.1, *) else { return }
             let regions = view.reservedRegions(kind: .division)
             let active = regions.first { $0.isActive }
@@ -67,6 +70,7 @@ private struct HingeProbe: UIViewRepresentable {
                 current = next
                 onUpdate(next)
             }
+#endif
         }
     }
 
@@ -82,6 +86,7 @@ private struct HingeProbe: UIViewRepresentable {
             coordinator.publishDivision(from: view)
         }
 
+#if compiler(>=6.4)
         if #available(iOS 27.1, *) {
             let interaction = UIHingeInteraction { [weak coordinator = context.coordinator, weak view] _, update in
                 guard let coordinator else { return }
@@ -109,6 +114,7 @@ private struct HingeProbe: UIViewRepresentable {
             context.coordinator.interaction = interaction
             view.addInteraction(interaction)
         }
+#endif
         return view
     }
 

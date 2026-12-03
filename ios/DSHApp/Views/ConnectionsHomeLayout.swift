@@ -449,6 +449,9 @@ struct ConnectionsHomeReservedRegionProbe: UIViewRepresentable {
         init(onUpdate: @escaping (ConnectionsHomeReservedRegions) -> Void) { self.onUpdate = onUpdate }
 
         func publish(from view: UIView) {
+#if compiler(>=6.4)
+            // 保留区查询需要 iOS 27.1 SDK（Xcode 27.2 / Swift 6.4）。更早的工具链
+            // 没有这些符号，探针保持 unavailable，布局回落到宽度驱动的三模式。
             guard #available(iOS 27.1, *) else { return }
             let probeBounds = view.bounds
             var divisionFrames: [CGRect] = []
@@ -467,6 +470,7 @@ struct ConnectionsHomeReservedRegionProbe: UIViewRepresentable {
                 current = next
                 onUpdate(next)
             }
+#endif
         }
     }
 
@@ -482,6 +486,7 @@ struct ConnectionsHomeReservedRegionProbe: UIViewRepresentable {
             guard let coordinator, let view else { return }
             coordinator.publish(from: view)
         }
+#if compiler(>=6.4)
         if #available(iOS 27.1, *) {
             // 铰链状态变化时立即重新查询 reserved regions（两者通常伴随更新）。
             let interaction = UIHingeInteraction { [weak coordinator = context.coordinator, weak view] _, _ in
@@ -492,6 +497,7 @@ struct ConnectionsHomeReservedRegionProbe: UIViewRepresentable {
             context.coordinator.interaction = interaction
             view.addInteraction(interaction)
         }
+#endif
         return view
     }
 

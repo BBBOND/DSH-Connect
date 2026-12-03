@@ -36,10 +36,15 @@ struct DuoHingeReader: UIViewRepresentable {
         func refreshIfUnknown() {
             guard known == .unknown, !refreshAttempted else { return }
             refreshAttempted = true
+#if compiler(>=6.4)
+            // UIHingeInteraction 与 UIView.reservedRegions 随 iOS 27.1 SDK 提供，
+            // 该 SDK 对应 Xcode 27.2 / Swift 6.4。更早的工具链没有这些符号，
+            // 整段跳过编译，Duo 折叠特性降级为 unknown（外屏行为不变）。
             if #available(iOS 27.1, *), let interaction = interaction as? UIHingeInteraction {
                 interaction.isEnabled = false
                 interaction.isEnabled = true
             }
+#endif
         }
     }
 
@@ -51,6 +56,7 @@ struct DuoHingeReader: UIViewRepresentable {
         let view = UIView(frame: .zero)
         view.isUserInteractionEnabled = false
         view.isHidden = true
+#if compiler(>=6.4)
         if #available(iOS 27.1, *) {
             let interaction = UIHingeInteraction { [weak coordinator = context.coordinator] _, update in
                 guard let coordinator else { return }
@@ -72,6 +78,7 @@ struct DuoHingeReader: UIViewRepresentable {
             context.coordinator.interaction = interaction
             view.addInteraction(interaction)
         }
+#endif
         return view
     }
 

@@ -1,0 +1,55 @@
+name: Desktop package (Linux)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/desktop-linux.yml']
+
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Fetch the SHA-256 source revision
+        shell: bash
+        run: |
+          git init --object-format=sha256
+          git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install GTK, WebKitGTK and tray dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libssl-dev clang libclang-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev libxdo-dev \
+            libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev wayland-protocols \
+            libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libegl1-mesa-dev
+      - name: Build dshctl and dsh-desktop
+        run: |
+          cargo build --locked --release --manifest-path cli/Cargo.toml
+          cargo build --locked --release --manifest-path desktop/Cargo.toml
+      - name: Package
+        run: |
+          set -euo pipefail
+          version="$(awk -F '"' '/^version[[:space:]]*=/ { print $2; exit }' desktop/Cargo.toml)"
+          name="DSH-Connect-${version}-linux-x86_64"
+          mkdir -p "dist/${name}"
+          install -m 755 cli/target/release/dshctl "dist/${name}/dshctl"
+          install -m 755 desktop/target/release/dsh-desktop "dist/${name}/dsh-desktop"
+          cp desktop/README.md "dist/${name}/README-desktop.md"
+          cp cli/README.md "dist/${name}/README-cli.md"
+          cp THIRD_PARTY_NOTICES.md LICENSE "dist/${name}/"
+          tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+          (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+          ls -l dist
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-connect-desktop-linux
+          path: |
+            dist/*.tar.gz
+            dist/*.sha256
+          if-no-files-found: error
