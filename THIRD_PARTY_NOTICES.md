@@ -15,6 +15,8 @@
 
 依赖版本由 `cli/Cargo.lock` 与 `desktop/Cargo.lock` 锁定，包括 Tokio、rustls、GPUI、wry 等。完整 crate 清单与许可证字段见 [THIRD_PARTY_NOTICES_CARGO](THIRD_PARTY_NOTICES_CARGO.md)；各 crate 的版权声明以 crates.io 发布包及本地 Cargo 注册表缓存为准。
 
+其中 `xattr 0.2.3` 使用本地补丁版（[third_party/xattr-0.2.3](third_party/xattr-0.2.3/PATCH.md)）：上游在 Linux 上引用了 `libc` 不提供的 `ENOATTR`，补丁仅把该平台改为 `ENODATA`。该 crate 仍为 MIT / Apache-2.0，许可证原文随补丁目录保留。
+
 ## 发布检查
 
 发布前必须：

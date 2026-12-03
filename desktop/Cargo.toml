@@ -26,3 +26,9 @@ raw-window-handle = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.18"
+
+# gpui 0.2.2 → zed-async-tar → xattr 0.2.3 在 Linux 上使用了 libc 不提供的
+# ENOATTR，导致桌面端无法在 Linux 构建。这里指向本地修正版，详见
+# third_party/xattr-0.2.3/PATCH.md。
+[patch.crates-io]
+xattr = { path = "../third_party/xattr-0.2.3" }
