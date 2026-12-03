@@ -1,0 +1,44 @@
+name: Rust (CLI & Desktop)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['cli/**', 'desktop/**', '.github/workflows/rust.yml']
+  pull_request:
+    paths: ['cli/**', 'desktop/**', '.github/workflows/rust.yml']
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        include:
+          - os: macos-14
+          - os: ubuntu-24.04
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Install Linux GTK dependencies (desktop build)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev \
+            librsvg2-dev patchelf libxdo-dev libgles2-mesa-dev
+      - name: Test CLI
+        run: cargo test --locked --manifest-path cli/Cargo.toml
+      - name: Build CLI
+        run: cargo build --locked --manifest-path cli/Cargo.toml
+      - name: Install Xcode libclang (macOS desktop bindgen)
+        if: runner.os == 'macOS'
+        run: echo "LIBCLANG_PATH=$(dirname "$(xcrun --find clang)")/../lib" >> "$GITHUB_ENV"
+      - name: Test Desktop
+        if: runner.os == 'macOS'
+        run: cargo test --locked --manifest-path desktop/Cargo.toml
+      - name: Leak check
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+        continue-on-error: true

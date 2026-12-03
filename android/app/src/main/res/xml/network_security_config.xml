@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 的 domain-config 不能表达可变的私网 IP 范围。系统允许 HTTP 传输后，
+  连接表单和 CleartextGate 按连接检查私有地址、用户同意和可信 Origin。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

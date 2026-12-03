@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  资源包的前景 PNG 按 108dp 画布给到约 62% 横向占比，落到圆形遮罩的 66dp 安全区后
+  右下角的蓝色下划线右端会越界（在 MI 6 上实测被裁）。
+  这里不改原始 PNG，只包一层 inset 把前景等比收到 90%，保证任意遮罩都不切图形。
+-->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/dsh_dark_foreground"
+    android:inset="5%" />

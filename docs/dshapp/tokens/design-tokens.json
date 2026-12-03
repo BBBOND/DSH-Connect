@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "2.0",
+  "project": "DSH Connect iOS Connections Home",
+  "units": "pt",
+  "note": "These are product design suggestions, not Apple device specs. Prefer SwiftUI semantic colors and Dynamic Type.",
+  "colors": {
+    "accentLight": "#4176E6",
+    "accentDark": "#7AAAFF",
+    "brandBlue": "#4D6BFE",
+    "backgroundLight": "systemGroupedBackground",
+    "backgroundDark": "systemGroupedBackground",
+    "cardSurface": "secondarySystemGroupedBackground",
+    "textPrimary": "primary",
+    "textSecondary": "secondary",
+    "divider": "separator",
+    "danger": "systemRed",
+    "selectedTintAlpha": 0.1
+  },
+  "spacing": {
+    "horizontalCompact": 16,
+    "horizontalDefault": 20,
+    "horizontalWide": 28,
+    "sectionGap": 22,
+    "cardGap": 11,
+    "cardPadding": 16,
+    "sidebarPadding": 12,
+    "hingeExtraGapMin": 20,
+    "hingeExtraGapMax": 32
+  },
+  "radii": {"card": 20, "listRow": 17, "surfacePanel": 24, "button": 14, "chip": 13},
+  "sizes": {
+    "touchTargetMin": 44,
+    "primaryButtonHeight": 48,
+    "defaultCardHeightMin": 156,
+    "defaultCardHeightMaxSuggested": 184,
+    "rowHeightMin": 92,
+    "sidebarRowHeightMin": 74,
+    "iconPlate": 40,
+    "brandMarkMaxInCard": 64,
+    "detailBrandMarkMax": 72,
+    "compactContentMaxWidth": 560,
+    "sidebarWidthMin": 280,
+    "sidebarWidthIdeal": 320,
+    "sidebarWidthMax": 360,
+    "detailContentMaxWidth": 560
+  },
+  "responsive": {
+    "compactMaxWidth": 679,
+    "dualMinWidth": 820,
+    "dualMinHeight": 520,
+    "heightCompactThreshold": 470,
+    "currentImplementation": {
+      "compactWidthThreshold": 520,
+      "compactHeightThreshold": 480,
+      "splitMinWidth": 520,
+      "regularContentMaxWidth": 820,
+      "note": "可用宽 < 520pt 或高 < 480pt → compact；普通 split 最小宽 520pt；820pt 是 regular 内容最大宽度，不是双栏门槛。上方 dualMinWidth/dualMinHeight/heightCompactThreshold 保留为历史目标规范。"
+    },
+    "preferredRegionWidthMin": 330,
+    "preferredRegionHeightMin": 280,
+    "hysteresis": 40,
+    "authority": "current scene size + safe area + active reserved regions"
+  },
+  "typography": {
+    "pageTitle": "SwiftUI .largeTitle",
+    "defaultCardTitle": "20-22 Semibold with Dynamic Type",
+    "rowTitle": "17-18 Semibold with Dynamic Type",
+    "address": "13-14 Regular, one-line truncation",
+    "meta": "12-13 Regular, flexible wrap"
+  },
+  "motion": {"selectionDurationSeconds": 0.2, "respectReduceMotion": true}
+}

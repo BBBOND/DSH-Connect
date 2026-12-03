@@ -1,0 +1,206 @@
+# DSH Connect
+
+使用原生界面管理连接，在应用内打开 DeepSeek Harness Web。iOS 使用 SwiftUI + WKWebView，Android 使用 Kotlin + Jetpack Compose + WebView。
+
+Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发设备令牌和二维码，也可通过 [GPUI 桌面端](desktop/README.md) 启停服务、打开工作区和管理 DSH 版本。
+
+| 组件 | 用途 |
+| --- | --- |
+| iOS、Android | 保存已有 DSH Web 连接，用链接或扫码添加设备，在应用内打开工作区 |
+| macOS、Linux 桌面端 | 管理本机服务和远程连接，从状态栏打开工作区 |
+| `dshctl` | 在 macOS、Linux 启动网关，管理设备令牌、监听地址和网络接入 |
+
+## 运行效果
+
+以下截图均来自测试环境的模拟器与本地运行，连接使用 `example.com` 等示例域名，不含真实服务器地址、令牌或配对二维码。
+
+### iOS
+
+iPhone 上的连接列表与添加/编辑连接：
+
+<p>
+  <img src="docs/screenshots/ios-connections.png" width="280" alt="iOS 连接列表">
+  <img src="docs/screenshots/ios-edit-landscape.png" width="480" alt="iOS 横屏编辑连接">
+</p>
+
+iPad 双栏布局与 Duo 折叠屏（内屏连接列表）：
+
+<p>
+  <img src="docs/screenshots/ios-ipad-portrait.png" width="320" alt="iPad 双栏">
+  <img src="docs/screenshots/ios-ipad-landscape.png" width="420" alt="iPad 横屏双栏">
+  <img src="docs/screenshots/ios-duo-list.png" width="300" alt="Duo 内屏连接列表">
+</p>
+
+### Android
+
+Material 3 界面的添加连接页（深色/浅色随系统，此图为旧版界面，当前版本在地址框旁增加了扫码入口）：
+
+<p>
+  <img src="docs/screenshots/android-add-connection.png" width="280" alt="Android 添加连接">
+</p>
+
+### 桌面端
+
+`dsh-desktop` 管理本机 DSH 服务、查看版本并打开工作区：
+
+<p>
+  <img src="docs/screenshots/desktop-workspace.png" width="420" alt="桌面端服务概览">
+  <img src="docs/screenshots/desktop-updates.png" width="420" alt="桌面端版本管理">
+  <img src="docs/screenshots/desktop-dsh-web.png" width="480" alt="桌面端工作区">
+</p>
+
+DSH Connect 使用 DeepSeek Harness 提供的工作区和运行时。已有 DSH Web 服务时，客户端可以直接连接。需要管理本机服务时，先安装可在 `PATH` 中找到的 `dsh`，再按 [CLI 快速开始](cli/README.md) 启动网关。桌面端支持在同一局域网、Tailscale、VPN 或反向代理环境使用，具体取决于目标地址的可达性和网关配置。
+
+- [桌面端安装与使用](desktop/README.md)
+- [隐私与数据存放](docs/PRIVACY.md)
+- [开源前检查、构建与发布](docs/RELEASING.md)
+- [报告安全问题](SECURITY.md)
+
+## 使用
+
+1. 首次打开是连接列表空态，点击「添加连接」。
+2. 输入名称与 DSH Web 地址，也可以粘贴终端打印的完整启动 URL，或扫描 dshctl 生成的二维码。应用会拆出启动令牌并加密保存，保存的 `baseUrl` 不含 token、fragment 或敏感查询参数。
+3. 选择直连、Tailscale 或 WireGuard。Tailscale 复用官方客户端，WireGuard 可导入配置启动隧道，也可检查并使用已连接的系统 VPN。HTTP 明文连接仍须符合平台的网络安全策略。
+4. 点击连接卡片或「打开」进入全屏 DSH Web。工作台不叠加常驻原生工具栏，系统返回先退回网页历史，历史起点返回连接列表。
+5. 长按卡片或点右上角菜单可编辑、收藏、设为默认、清除该连接的登录状态或删除。设置页可切换主题、动态色、玻璃/减少动画、截屏保护并查看脱敏诊断。
+6. 启动令牌使用 Android Keystore 保护的 AES-GCM 加密保存。后续打开先走稳定根 URL/Cookie；主框架 401 时自动用已保存令牌恢复一次，仍失败才提示更新或重新认证。服务端撤销/更换令牌后仍需填一次新值。
+
+地址应与终端打印的公开启动地址一致，保留端口和路径前缀。服务挂在域名根路径时不要自行添加 `/ui/`。
+
+## 构建
+
+### iOS
+
+需要 Xcode、XcodeGen 和 Go；最低部署目标为 iOS 17。工程内固定了 WireGuardKit 源码，首次构建会下载对应的 Go 模块。
+
+```sh
+brew install xcodegen go
+cd ios
+xcodegen generate
+open DSHApp.xcodeproj
+```
+
+在 Xcode 中选择模拟器运行；真机需要在主 App 和 ShareExtension 的 Signing & Capabilities 中选择自己的开发团队，并配置同一 App Group 和专用 Keychain group。工程使用可重复生成的 XcodeGen 配置，不提交生成的工程。
+
+```sh
+xcodebuild -project DSHApp.xcodeproj -scheme DSHApp \
+  -destination 'platform=iOS Simulator,name=iPhone Air' test
+```
+
+按本机可用模拟器修改 destination。未签名的 device archive 只用于编译验证，不能当作可安装 IPA。
+
+iOS 分享流程：在系统分享面板选择「保存到 DSH Connect」，扩展确认接收并加密暂存；下次打开主 App 时预填添加页，仍需确认保存。完整链路需要正确的团队签名与共享容器权限。
+
+### iOS 导航与工作区
+
+导航遵循 iOS 设计范式：连接主页是 `NavigationStack` 的根，工作区/编辑/设置都以 push 进入，**返回键由系统提供**。iPhone Duo 折叠形态下系统会把工具栏排成右侧竖向，返回键随之移动并保持可达——不要在视口里自绘固定按钮。
+
+工作区的页面内操作放在系统「更多」菜单：后退、前进、刷新、复制当前地址（已去敏）、用 Safari 打开、连接主页、清理此连接的登录状态。
+
+标题按工具栏位置取舍：系统把工具栏排到**侧边**（Duo 展开/横置）时隐藏标题，把空间让给网页；工具栏在**顶部**时保留标题。判定用窗口宽高与右侧安全区（`ToolbarLayout.isSideToolbar`），测量放在背景里，不改变 WebView 布局。
+
+### iOS 连接主页（v2）
+
+连接主页按 `DSH_iOS_Connections_Design_Spec_v2.0.md` 实现：
+
+- 0 连接显示空状态与「添加连接」；1 个连接只显示一张卡；多连接默认连接置顶，其余保持稳定顺序。
+- 普通窗口为卡片列表，点击卡片或默认卡「打开」进入工作区；每张卡的 `ellipsis` 菜单提供打开、编辑、设默认/取消默认、复制去敏地址与删除确认。
+- 普通窗口按可用几何判定：可用宽 < 520pt 或可用高 < 480pt 进入紧凑单列；普通 split 最小可用宽 520pt；820pt 是 regular 内容最大宽度，不是双栏门槛。系统报告垂直 `division region` 时按真实折痕位置分栏，不按窗口宽度均分。
+- 地址展示与复制都会移除 userinfo、query 与 fragment；未探测的连接不显示在线/已登录状态。
+- 打开、编辑、删除、默认设置仍走既有 `ProfileRepository` 与 `WebSession`，不改变 Token、Cookie、WebView 或认证行为。
+
+### iOS 应用图标
+
+图标与 Android 同源（`DSH_Icon_Theme_Kit_v1.0` 的 `icon-complete.svg`），按 iOS 规范栅格化为 1024×1024 不透明 PNG，放在 `ios/DSHApp/Resources/Assets.xcassets/AppIcon.appiconset`：
+
+- `AppIcon-1024.png`：Official Light（浅底 + 深字 + `#4176E6` 箭头）
+- `AppIcon-1024-dark.png`：Terminal Dark（深蓝底 + 白字 + `#7AAAFF`），iOS 18 起由系统在「深色图标」样式下自动使用
+- `AppIcon-1024-tinted.png`：灰度图，供 iOS 18 着色图标样式
+
+iOS 没有应用内切换图标的机制：深浅由系统「主屏幕 → 编辑 → 自定义」的图标样式决定，不像 Android 那样能在 App 里选。
+
+### Android
+
+需要 JDK 17+ 和 Android SDK（platform 36、build-tools 36.0.0）。通过 `ANDROID_HOME` 或本机 `android/local.properties` 指定 SDK 路径。
+
+```sh
+cd android
+./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest
+```
+
+Android 客户端按 `DSH_Android_Design.md` 的 V1 边界实现：连接列表/编辑/设置使用 Material 3 Expressive（Material3 `1.5.0-alpha10`，兼容当前 AGP 8.13/compileSdk 36 且公开 Expressive API 的版本），Liquid Glass 仅用于原生管理层背景和少量浮层，可通过设置关闭并退回不透明 Surface；DSH WebView 不叠加原生工具栏或底部导航，只保留系统状态栏和返回能力。
+
+多连接隔离优先使用 AndroidX WebKit `MULTI_PROFILE`（需在首次加载前绑定）；不支持该能力的 WebView 退回共享存储，并对同主机多连接明确提示限制，不用全局清 Cookie 模拟隔离。连接元数据与 UI 偏好存放在 Preferences DataStore；启动令牌只在 DataStore 中保存 Keystore 加密后的密文信封（绑定 profileId、规范化 baseUrl、参数名），明文不进入 Profile/StateFlow/日志。旧 AES 库会一次性迁移；0.3.0 之前被剥离的 token 无法恢复，升级后需要重新填写一次。
+
+文件上传使用系统文档选择器（SAF），不申请全盘存储权限；认证 HTTP(S) 下载使用 SAF CreateDocument，逐跳校验 Origin 与挂载路径后才发送 Cookie，跨站重定向直接中止；`blob:` 等浏览器内部下载提供安全回退提示。TLS 错误一律拒绝，不提供“信任并继续”。
+
+debug 构建包名为 `com.bbbond.dshapp.debug`，与正式版隔离。仪器测试会重置测试目标包内的连接库和 WebView 数据，因此不会触碰正式版 `com.bbbond.dshapp`。
+
+release 签名从本机 `android/keystore.properties` 读取（已 gitignore），格式见 `android/keystore.properties.example`。首次配置可直接运行交互式脚本（密码不回显，仅写入本机文件）：
+
+```sh
+bash scripts/setup-android-signing.sh "/绝对路径/你的.keystore"
+```
+
+未配置签名时 `assembleRelease` 产出 unsigned APK；配置后可用 `apksigner verify --print-certs` 校验签名指纹。
+
+始终使用仓库 wrapper（Gradle 8.14），AGP 8.13.x 不兼容系统 Gradle 9.6+。debug APK 可用于本地安装；release 包还需要自己的发布签名配置。
+
+```sh
+ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
+```
+
+设备测试会创建和清理测试 App 内的样例连接。用 `adb devices` 查看可用的模拟器或测试真机，并将示例中的 `ANDROID_SERIAL` 替换为对应设备。Android 分享 `text/plain` 启动地址到 App 后直接预填添加页。
+
+## 存储与连接
+
+- Android：非敏感 Profile 字段（不含 Token/Cookie/密码）在 Preferences DataStore；WebView Cookie、LocalStorage、IndexedDB 由 Chromium 按 WebView Profile 管理。
+- Android：启动令牌使用 Keystore 加密并以密文保存在 DataStore。重启后先打开稳定的 `baseUrl`，主框架返回 401 时尝试用已保存的令牌恢复一次。旧 AES 库迁移成功后才删除，失败则保留并提示。
+- TLS 默认按系统信任验证；任何证书错误都拒绝连接，不提供忽略/继续入口，也不持久化“信任指纹”。Android NSC 的 `base-config` 当前为 `cleartextTrafficPermitted=true`，应用层由 `CleartextGate`/`UrlNormalizer` 划界：HTTPS 放行；回环 HTTP 视为设备内部地址；其他 HTTP 必须是私有目标且逐连接勾选同意，公网 HTTP 一律拒绝，WebView 明文请求还须与连接精确同源。系统级放行会产生 lint `InsecureBaseConfiguration` warning，需作为已知安全边界保留。添加局域网 HTTP 连接时，使用私有 IP 或内网名称并勾选该连接的明文 HTTP 同意开关；公网连接地址使用 HTTPS。
+- 文件上传/下载走 SAF；下载只允许与连接精确同源，逐跳校验重定向，跨源立即中止且不转发 Cookie。日志和诊断不记录 URL 查询参数、Token、Cookie 或网页内容。
+- iOS 仍使用 Keychain/AES 整库加密；iOS 的证书信任与启动令牌策略与 Android V1 分开说明。
+- 分享链接和启动 token 不写应用日志，不通过外部链接向第三方站点转发。
+
+## 应用图标
+
+图标直接采用 `DSH_Icon_Theme_Kit_v1.0` 素材包，未重绘字形：
+
+- `res/drawable-nodpi/`：`dsh_{dark,light}_background.png`、`dsh_{dark,light}_foreground.png`、`dsh_foreground_monochrome.png`（1024×1024，原包资源）
+- `res/mipmap-anydpi-v26/ic_launcher_dark.xml` / `ic_launcher_light.xml`：两套主题的自适应图标，均带 Android 13+ 主题化 `monochrome` 层
+
+### 在应用内切换图标
+
+设置 → **图标样式** 可手动选择深色 / 浅色，立即生效。
+
+实现方式是 `activity-alias`：`MainActivity` 不再自己挂 LAUNCHER 入口，改由 `.LauncherDark` 与 `.LauncherLight` 两个 alias 各自声明图标，运行时用 `PackageManager.setComponentEnabledSetting(..., DONT_KILL_APP)` 启停，让启动器只看到一个入口。`LauncherIcon.resolve()` 通过系统解析真实组件名——AGP 会按 **namespace** 重写 alias 的 `android:name`，而 applicationId 带 `.debug` 后缀，直接拼字符串会拼出不存在的组件。
+
+组件启停状态由系统持久化，重启与升级后保持；切换后个别启动器需要稍等或重启桌面才刷新图标。
+
+**一处必要的适配**：素材包的前景按 108dp 画布给到约 62% 横向占比，按圆形遮罩的 66dp 安全区换算，右下角下划线右端会越界（MI 6 实测被裁）。原始 PNG 未改动，只在 `dsh_*_foreground_masked.xml` 里包一层 `inset 5%` 把前景等比收到 90%，实测蓝色图形距圆形边界仍有约 12% 半径的余量。
+
+素材包说明：这是以 DSH 配色为参考的非官方 App 图标提案，不是 DeepSeek 官方商标授权；发布前仍应核对目标 DSH 版本与品牌使用规则。
+
+## iOS VPN
+
+- Tailscale 首次使用时，在官方客户端登录并完成 VPN 授权。用「快捷指令」创建包含 Tailscale「连接」动作的快捷指令，命名为 `DSH Tailscale Connect`，也可以在 DSH Connect 填写其他名称。选择 Tailscale 连接后，点「连接 Tailscale」，运行完快捷指令再返回 DSH Connect。
+- WireGuard 可从「文件」导入 `.conf`。配置保存到设备专用钥匙串，连接由 DSH Connect 的 Packet Tunnel 扩展建立。iOS 按 AllowedIPs 路由设备流量，离开工作台时 DSH Connect 请求停止自己启动的隧道。
+- 真机构建给主 App、分享扩展和 PacketTunnel 选择同一个开发团队。主 App 与 PacketTunnel 的签名需要 Network Extensions 的 Packet Tunnel 能力，并共享 `$(AppIdentifierPrefix)com.bbbond.dshapp.vpn` 钥匙串组。
+- VPN 工作台先检查到服务器地址和端口的隧道路径，再创建 WKWebView。探测不发送令牌或 Cookie，网页继续使用原有的 TLS 与鉴权规则。
+
+## Android VPN
+
+- Tailscale 需要安装官方客户端并在其中登录和授权。支持连接快捷操作的版本可由 DSH Connect 发起连接；其他版本打开客户端完成连接后，在 DSH Connect 验证当前 VPN。
+- VPN 支持从系统文件选择器导入一份 WireGuard `.conf`。配置使用 Android Keystore 加密保存；内置隧道只用于 DSH Connect，离开工作台后释放。
+- 打开 VPN 连接时，应用先用当前 VPN 检查目标路由和 DSH Web 是否能响应。探测不发送启动令牌或 Cookie。登录、TLS 和 HTTP 策略仍由原有流程处理。
+- Android 同时只能运行一条系统 VPN。切换客户端前，界面会说明对现有 VPN 的影响。
+- 真实隧道与真实 DSH 路径尚未在本仓库验证；以上描述的是当前实现，不代表验收通过。
+
+## Android V1 已知限制
+
+- 已验证设备：MI 6 / Android API 35 / System WebView 156；折叠屏、平板、分屏、Tailscale、系统 VPN、Android 16/17 未具备环境验证。
+- 是否支持 `MULTI_PROFILE` 取决于设备 WebView 内核；不支持时退回共享存储，同主机多连接不保证账号隔离。设置页显示实际策略。
+- HTTP Basic Auth 仅保存在本次进程会话，不跨启动保存；手动拖拽排序未实现（按收藏/最近访问/名称排序）。
+- 0.3.0 之前版本为避免持久化凭据而剥离了 token；升级到 0.4.0 后这些旧 token 无法恢复，需要重新填写一次。之后会加密保存并复用。
+- 0.2.0 升级到 0.3.0 时，若启用独立 WebView Profile，旧共享 Cookie 不会迁移，可能需要重新认证一次。
+
+完整实现对照、迁移实测与未验证清单见 [Android V1 设计符合性记录](docs/shared/android-v1-conformance.md)；双端验收记录见 [验收记录](docs/shared/acceptance.md)。

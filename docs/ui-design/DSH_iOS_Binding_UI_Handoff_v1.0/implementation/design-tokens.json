@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "name": "DSH Connect iOS Binding UI Design Tokens",
+  "version": "1.0.0",
+  "unit": "pt",
+  "notes": ["Design targets, not absolute fixed constraints", "Use semantic system colors and Dynamic Type", "UI-only design: do not touch DSH authentication or WKWebView"],
+  "colors": {
+    "accent": "#4176E6",
+    "accentDarkAppearance": "#7AAAFF",
+    "primaryCtaContrastFallback": "#315FC6",
+    "lightFallback": {"page": "#F4F5F9", "surface": "#FFFFFF", "primaryText": "#1E232C", "secondaryText": "#747985", "separator": "#DFE2E8"},
+    "systemPreferred": {"page": "systemGroupedBackground", "surface": "secondarySystemGroupedBackground", "primaryText": "label", "secondaryText": "secondaryLabel", "separator": "separator", "error": "systemRed"}
+  },
+  "breakpoints": {"compactMaxExclusive": 600, "wideMinInclusive": 900},
+  "geometry": {
+    "compactSidePadding": 20,
+    "regularSidePaddingMin": 28,
+    "regularSidePaddingMax": 40,
+    "formMaxWidth": 560,
+    "wideContainerMaxWidth": 1000,
+    "wideIntroMinWidth": 280,
+    "wideIntroMaxWidth": 340,
+    "wideGapMin": 48,
+    "wideGapMax": 64,
+    "sectionGap": 24,
+    "labelFieldGap": 8,
+    "fieldMinHeight": 56,
+    "ctaMinHeight": 54,
+    "inputCornerRadius": 15,
+    "cardCornerRadius": 18,
+    "footerTopBottomPadding": 12,
+    "logoCompactSize": 52,
+    "logoWideSize": 68,
+    "minimumHitTarget": 44
+  },
+  "typography": {
+    "hero": {"font": "SF Pro", "semantic": "largeTitle", "targetSize": 30, "weight": "bold"},
+    "subtitle": {"semantic": "subheadline", "targetSize": 16},
+    "fieldLabel": {"semantic": "subheadline", "targetSize": 16, "weight": "semibold"},
+    "input": {"semantic": "body", "targetSize": 17},
+    "hint": {"semantic": "footnote", "targetSize": 13},
+    "cta": {"semantic": "body", "targetSize": 17, "weight": "semibold"}
+  },
+  "motion": {"disclosureDurationSeconds": 0.2, "disableWhenReduceMotion": true},
+  "components": {"url": "ServerURLEditor", "token": "TokenEditor", "advanced": "AdvancedConnectionSettings", "cta": "SaveConnectionActionBar"}
+}

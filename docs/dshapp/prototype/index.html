@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>DSH Connect — Connections Home v2.0 设计原型</title>
+<style>
+:root { font-family: -apple-system,BlinkMacSystemFont,"SF Pro Display","PingFang SC",sans-serif; --accent:#4176e6; --surface:#fff; --base:#f3f4f9; --main:#222633; --secondary:#737987; --outline:rgba(33,40,55,.08); --selected:#edf3ff; --danger:#d43e42; color-scheme:light }
+*{box-sizing:border-box} body{margin:0;background:#e8eaf0;color:#242631} button,select{font:inherit}button{cursor:pointer}button:focus-visible,select:focus-visible{outline:3px solid #8fbbff;outline-offset:3px}
+.preview-tools{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:18px 24px;background:#fff;border-bottom:1px solid #d8dbe3;position:sticky;top:0;z-index:10}
+.preview-tools strong{font-size:16px;margin-right:12px}.preview-tools label{display:flex;align-items:center;gap:8px;font-size:13px;color:#4b5668}.preview-tools select{background:#f7f8fc;border:1px solid #d9dfea;padding:8px 12px;border-radius:9px}.preview-tools .note{font-size:12px;color:#778093}
+.stage{min-height:calc(100vh - 73px);display:flex;justify-content:center;align-items:flex-start;padding:28px;overflow:auto}
+.mock{width:390px;height:770px;background:var(--base);color:var(--main);--available-left:0px;--available-right:0px;border-radius:28px;box-shadow:0 16px 58px #2730441b;border:1px solid #d1d7e2;overflow:hidden;position:relative;transition:width .25s ease,height .25s ease,background .2s ease;flex-shrink:0}
+.mock.dark{--surface:#1d2637;--base:#0e1522;--main:#f2f6fe;--secondary:#a0adc2;--outline:rgba(209,224,255,.08);--selected:#233759;--accent:#7aaaff;border-color:#2a3548;color-scheme:dark}
+.mock .app{height:100%;display:flex;flex-direction:column}
+.mock .toolbar{display:flex;align-items:center;justify-content:space-between;padding:28px 20px 8px;min-height:88px;flex-shrink:0}
+.mock h1{font-size:34px;letter-spacing:-.8px;margin:0;font-weight:750}.mock .toolbar-buttons{display:flex;gap:8px}.mock .iconbutton{width:42px;height:42px;display:inline-flex;align-items:center;justify-content:center;outline:none;border-radius:15px;background:var(--surface);border:1px solid var(--outline);color:var(--main);font-size:24px}.mock .subtitle{font-size:13px;color:var(--secondary);margin:0 20px 16px}
+.content{flex:1;min-height:0;overflow:auto;padding:0 20px 24px}.sectionlabel{font-size:14px;font-weight:650;margin:17px 2px 10px;color:var(--main)}
+.default-card{background:var(--surface);border:1px solid var(--outline);border-radius:22px;padding:17px;box-shadow:0 2px 7px rgba(15,23,42,.015)}
+.card-top{display:flex;align-items:center;justify-content:space-between;gap:10px}.brandmark{display:flex;align-items:center;font-style:italic;font-size:20px;font-weight:850;letter-spacing:-1px;white-space:nowrap}.brandmark .prompt{color:var(--accent);font-size:31px;font-style:normal;letter-spacing:-5px;margin-right:8px}.brandmark .brandtext{border-bottom:3px solid var(--accent);line-height:1.15}.more{border:0;background:transparent;color:var(--secondary);border-radius:12px;font-weight:800;font-size:22px;width:44px;height:44px;cursor:pointer}
+.cardname{font-weight:750;font-size:22px;margin-top:8px;line-height:1.3}.address{font-size:13px;color:var(--secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px}.card-bottom{margin-top:14px;display:flex;justify-content:space-between;align-items:end;gap:8px}.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;min-width:0}.chip{font-size:11px;padding:5px 9px;white-space:nowrap;border-radius:999px;background:color-mix(in srgb, var(--accent) 10%,var(--surface));color:var(--accent)}.chip.muted{color:var(--secondary);background:var(--base)}
+.primary{background:#4176e6;color:white;font-weight:650;border:0;border-radius:13px;padding:11px 18px;min-width:84px;min-height:44px}.mock.dark .primary{background:#7aaaff;color:#101b30}
+.small-card{display:flex;align-items:center;gap:12px;background:var(--surface);border:1px solid var(--outline);padding:13px 12px;border-radius:19px;margin:9px 0;min-height:90px}.small-card .glyph{width:40px;height:40px;background:var(--selected);display:grid;place-items:center;border-radius:13px;color:var(--accent);font-weight:850;flex-shrink:0}.small-card .meta{flex:1;min-width:0}.small-card .meta strong{display:block;font-size:16px}.small-card .meta small{display:block;font-size:12px;color:var(--secondary);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:4px}.small-card .more{flex-shrink:0}.row-head{display:flex;align-items:center;justify-content:space-between}.row-head strong{font-size:13px}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;max-width:320px;margin:90px auto}.empty .circle{display:grid;place-items:center;background:var(--selected);width:80px;height:80px;border-radius:25px;color:var(--accent);font-weight:800;font-size:28px}.empty h2{font-size:23px;margin:22px 0 6px}.empty p{font-size:14px;line-height:1.7;color:var(--secondary)}
+.sidebar-layout{display:none;flex:1;min-height:0;gap:18px;padding:0 22px 22px}.sidebar,.detail{background:var(--surface);border:1px solid var(--outline);border-radius:24px;min-height:0;overflow:auto}.sidebar{width:320px;flex-shrink:0;padding:16px 12px}.sidebar h3{font-size:16px;padding:4px 10px;margin:0 0 14px}.sidebar-row{display:flex;gap:10px;align-items:center;width:100%;background:transparent;border:1px solid transparent;border-radius:16px;text-align:left;padding:12px;min-height:78px;color:var(--main);margin-bottom:7px}.sidebar-row.is-selected{background:var(--selected);border-color:color-mix(in srgb, var(--accent) 18%,transparent)}.sidebar-row .dot{width:32px;height:32px;border-radius:11px;color:var(--accent);background:var(--base);display:grid;place-items:center;font-weight:900;flex-shrink:0}.sidebar-row .entry{flex:1;min-width:0}.sidebar-row strong{display:block;font-size:15px}.sidebar-row small{display:block;font-size:12px;color:var(--secondary);text-overflow:ellipsis;white-space:nowrap;overflow:hidden;margin-top:4px}.detail{flex:1;min-width:0;padding:26px 24px}.detail h2{font-size:31px;margin:24px 0 4px}.detail .desc{word-break:break-all;color:var(--accent);font-size:14px}.detail .actions{display:flex;gap:9px;flex-wrap:wrap;margin:24px 0}.secondarybtn{background:var(--base);color:var(--main);border:1px solid var(--outline);border-radius:13px;padding:9px 16px;min-height:44px;font-weight:600}.facts{margin-top:26px}.fact{padding:13px 2px;border-bottom:1px solid var(--outline);display:grid;grid-template-columns:110px 1fr;gap:15px;font-size:13px;line-height:1.6}.fact .label{color:var(--secondary)}.fold-divider{display:none;position:absolute;z-index:1;top:92px;bottom:22px;left:50%;width:18px;margin-left:-9px;background:linear-gradient(90deg,transparent,#78869b24 48%,transparent);pointer-events:none}
+.notice{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);border-radius:14px;background:#1d2431;color:#fff;padding:10px 16px;font-size:13px;box-shadow:0 10px 24px #0003;display:none;z-index:5;white-space:nowrap}
+@media (max-width:600px){.preview-tools .note{width:100%}.stage{padding:14px 4px}}
+.mock.mode-compact .compact{display:block}.mock.mode-compact .sidebar-layout{display:none}
+.mock.mode-landscape .toolbar{min-height:58px;padding-top:8px}.mock.mode-landscape h1{font-size:23px}.mock.mode-landscape .subtitle{display:none}.mock.mode-landscape .content{padding-bottom:10px}.mock.mode-landscape .default-card{padding:12px 15px}.mock.mode-landscape .card-bottom{margin-top:7px}.mock.mode-landscape .cardname{font-size:19px}.mock.mode-landscape .sectionlabel{margin-top:9px}
+.mock.mode-split .compact,.mock.mode-book .compact{display:none}.mock.mode-split .subtitle,.mock.mode-book .subtitle{display:none}.mock.mode-split .sidebar-layout,.mock.mode-book .sidebar-layout{display:flex}.mock.mode-split .toolbar,.mock.mode-book .toolbar{min-height:88px}
+.mock.mode-book .sidebar-layout{gap:40px}.mock.mode-book .sidebar{width:calc(50% - 32px)}.mock.mode-book .fold-divider{display:block}.mock.mode-book .detail{flex:1}
+.mock.mode-tabletop .sidebar-layout{display:flex;flex-direction:column;padding:0 18px 18px;gap:20px}.mock.mode-tabletop .compact{display:none}.mock.mode-tabletop .sidebar{width:100%;max-height:50%;order:2}.mock.mode-tabletop .detail{order:1;padding:15px 18px}.mock.mode-tabletop .detail h2{font-size:22px;margin:5px 0}.mock.mode-tabletop .detail .facts{display:none}.mock.mode-tabletop .detail .actions{margin:8px 0}.mock.mode-tabletop .fold-divider{display:block;left:18px;right:18px;width:auto;height:18px;top:50%;bottom:auto;margin-left:0;background:linear-gradient(180deg,transparent,#78869b24 48%,transparent)}
+</style>
+</head>
+<body>
+<div class="preview-tools">
+  <strong>DSH Connections · v2.0 原型</strong>
+  <label>设备形态 <select id="mode">
+    <option value="phone">iPhone / Duo 外屏竖屏</option>
+    <option value="outer-landscape">Duo 外屏横屏</option>
+    <option value="inner-portrait">Duo 内屏竖屏</option>
+    <option value="inner-landscape">Duo 内屏横屏</option>
+    <option value="duo-book">Duo 内屏半折叠（书本）</option>
+    <option value="duo-tabletop">Duo 桌面模式（示意）</option>
+  </select></label>
+  <label>连接数量 <select id="count"><option value="3">3 个</option><option value="1">1 个</option><option value="0">0 个</option></select></label>
+  <label>外观 <select id="theme"><option value="light">浅色</option><option value="dark">深色</option></select></label>
+  <span class="note">这是交互样式示意，模拟按钮不会真实连接 DSH。半折叠中的阴影线仅表示折痕位置。</span>
+</div>
+<div class="stage"><div id="mock" class="mock mode-compact">
+  <div class="app">
+    <div class="toolbar"><h1>连接</h1><div class="toolbar-buttons"><button class="iconbutton" title="设置" aria-label="设置" onclick="toast('设置入口演示')">⚙</button><button class="iconbutton" title="添加连接" aria-label="添加连接" onclick="toast('添加连接入口演示')">＋</button></div></div>
+    <div class="compact"><p class="subtitle">已保存的 DSH 工作空间</p><div id="compactContent" class="content"></div></div>
+    <div id="splitContent" class="sidebar-layout"><div class="sidebar"><h3>已保存连接</h3><div id="sidebarRows"></div></div><div class="detail" id="detail"></div></div>
+  </div>
+  <div class="fold-divider"></div>
+  <div class="notice" id="toast"></div>
+</div></div>
+<script>
+const all=[
+  {id:'nas',name:'NAS',url:'https://dsh.example.com:8443/',type:'HTTPS 直连',recent:'今天 22:41',def:true},
+  {id:'studio',name:'Mac Studio',url:'https://studio.example.ts.net/',type:'Tailscale',recent:'昨天 20:10',def:false},
+  {id:'server',name:'Home Server',url:'https://home.example.net/',type:'系统 VPN',recent:'上周',def:false}
+];
+let selected='nas'; let current=all;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const brand=(size='normal')=>`<span class="brandmark ${size}"><span class="prompt">❯</span><span class="brandtext">DSH</span></span>`;
+function toast(s){const el=document.getElementById('toast');el.textContent=s;el.style.display='block';clearTimeout(window._toastT);window._toastT=setTimeout(()=>el.style.display='none',1800)}
+function openMock(id){toast('模拟打开 '+(current.find(x=>x.id===id)?.name||''))}
+function menu(id){let p=current.find(x=>x.id===id); if(!p)return;let choice=prompt(`${p.name} 的操作：\n1 打开\n2 编辑\n3 设为默认\n4 复制地址\n5 删除（演示不实际删除）`,'1');if(choice==='1')openMock(id);else if(choice==='2')toast('模拟进入编辑页');else if(choice==='3'){current.forEach(x=>x.def=x.id===id);render();toast('已设为默认（原型演示）')}else if(choice==='4'){navigator.clipboard?.writeText(p.url);toast('已复制演示地址')}else if(choice==='5')toast('实际产品需系统二次确认');}
+function render(){const count=Number(document.getElementById('count').value); current=all.slice(0,count); if(!current.some(x=>x.id===selected))selected=current[0]?.id; const compact=document.getElementById('compactContent');const srows=document.getElementById('sidebarRows');const detail=document.getElementById('detail');
+ if(!count){compact.innerHTML=`<div class="empty"><span class="circle">❯_</span><h2>还没有连接</h2><p>添加一个 DSH Web 地址，即可进入你的远程工作空间。</p><button class="primary" onclick="toast('添加连接入口演示')">添加连接</button></div>`;srows.innerHTML=`<div class="empty" style="margin:50px auto"><p>还没有保存任何连接</p></div>`;detail.innerHTML=`<div class="empty"><h2>连接到 DSH</h2><p>从左侧添加或选择工作空间。</p><button class="primary" onclick="toast('添加连接入口演示')">添加连接</button></div>`;return;}
+ let df=current.find(x=>x.def); if(!df)df=current[0];const others=current.filter(x=>x.id!==df.id);
+ compact.innerHTML=`<div class="default-card" role="button" tabindex="0" onclick="if(!event.target.closest('button'))openMock('${df.id}')" onkeydown="if(event.key==='Enter' && event.target===this)openMock('${df.id}')"><div class="card-top">${brand()}<button class="more" aria-label="更多操作" onclick="menu('${df.id}')">···</button></div><div class="cardname">${esc(df.name)}</div><div class="address">${esc(df.url)}</div><div class="card-bottom"><div class="chips">${df.def?'<span class="chip">默认</span>':''}<span class="chip muted">${esc(df.type)}</span><span class="chip muted">最近使用</span></div><button class="primary" onclick="openMock('${df.id}')">打开</button></div></div>`+(others.length?`<div class="sectionlabel">其他连接</div>${others.map(x=>`<div class="small-card" role="button" tabindex="0" onclick="if(!event.target.closest('button'))openMock('${x.id}')" onkeydown="if(event.key==='Enter' && event.target===this)openMock('${x.id}')"><div class="glyph">❯</div><div class="meta" role="button" tabindex="0" onclick="openMock('${x.id}')"><strong>${esc(x.name)}</strong><small>${esc(x.url)}</small><small>${esc(x.type)} · ${esc(x.recent)}</small></div><button class="more" aria-label="${esc(x.name)} 更多操作" onclick="menu('${x.id}')">···</button></div>`).join('')}`:'');
+ srows.innerHTML=current.map(p=>`<button class="sidebar-row ${p.id===selected?'is-selected':''}" onclick="selected='${p.id}';render()"><span class="dot">❯</span><span class="entry"><strong>${esc(p.name)}${p.def?' · 默认':''}</strong><small>${esc(p.url.replace(/^https?:\/\//,''))}</small></span></button>`).join('');
+ let p=current.find(x=>x.id===selected)||current[0];detail.innerHTML=`${brand()}<h2>${esc(p.name)}</h2><div class="desc">${esc(p.url)}</div><div class="chips" style="margin:14px 0">${p.def?'<span class="chip">默认</span>':''}<span class="chip muted">${esc(p.type)}</span></div><div class="actions"><button class="primary" onclick="openMock('${p.id}')">打开</button><button class="secondarybtn" onclick="toast('模拟进入编辑页')">编辑</button><button class="secondarybtn" onclick="menu('${p.id}')">更多操作</button></div><div class="facts"><div class="fact"><span class="label">连接方式</span><span>${esc(p.type)}</span></div><div class="fact"><span class="label">上次打开</span><span>${esc(p.recent)}</span></div><div class="fact"><span class="label">状态</span><span>未进行实时在线检测</span></div><div class="fact"><span class="label">说明</span><span>首次连接可能需要在 DSH Web 中完成登录</span></div></div>`;
+}
+function applyMode(){let v=document.getElementById('mode').value;let p={phone:[390,770,'compact'],'outer-landscape':[770,390,'landscape'],'inner-portrait':[830,840,'split'],'inner-landscape':[1120,680,'split'],'duo-book':[1120,680,'book'],'duo-tabletop':[680,880,'tabletop']}[v];let el=document.getElementById('mock');el.style.width=p[0]+'px';el.style.height=p[1]+'px';el.className='mock mode-'+p[2]+(document.getElementById('theme').value==='dark'?' dark':'');render()}
+['mode','theme'].forEach(id=>document.getElementById(id).addEventListener('change',applyMode));document.getElementById('count').addEventListener('change',render);applyMode();
+</script>
+</body></html>

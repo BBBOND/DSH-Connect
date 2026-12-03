@@ -1,0 +1,525 @@
+# 第三方依赖许可证清单（Cargo）
+
+由 `cargo metadata` 生成，覆盖 `cli/Cargo.lock` 与 `desktop/Cargo.lock` 当前锁定版本。
+各条目的许可证以 crates.io 发布包内声明为准；带 `OR` 的为 SPDX 双许可表达式。
+
+- **adler2 2.0.1**（desktop）：0BSD OR MIT OR Apache-2.0
+- **aho-corasick 1.1.5**（desktop）：Unlicense OR MIT
+- **aligned 0.4.3**（desktop）：MIT OR Apache-2.0
+- **aligned-vec 0.6.4**（desktop）：MIT
+- **anstream 1.0.0**（cli）：MIT OR Apache-2.0
+- **anstyle 1.0.14**（cli）：MIT OR Apache-2.0
+- **anstyle-parse 1.0.0**（cli）：MIT OR Apache-2.0
+- **anstyle-query 1.1.5**（cli）：MIT OR Apache-2.0
+- **anyhow 1.0.105**（cli/desktop）：MIT OR Apache-2.0
+- **ar_archive_writer 0.5.5**（desktop）：Apache-2.0 WITH LLVM-exception
+- **arg_enum_proc_macro 0.3.4**（desktop）：MIT
+- **arrayref 0.3.9**（desktop）：BSD-2-Clause
+- **arrayvec 0.7.9**（desktop）：MIT OR Apache-2.0
+- **as-slice 0.2.1**（desktop）：MIT OR Apache-2.0
+- **async-channel 1.9.0**（desktop）：Apache-2.0 OR MIT
+- **async-channel 2.5.0**（desktop）：Apache-2.0 OR MIT
+- **async-compression 0.4.54**（desktop）：MIT OR Apache-2.0
+- **async-executor 1.14.1**（desktop）：Apache-2.0 OR MIT
+- **async-fs 2.2.0**（desktop）：Apache-2.0 OR MIT
+- **async-global-executor 2.4.1**（desktop）：Apache-2.0 OR MIT
+- **async-io 2.6.0**（desktop）：Apache-2.0 OR MIT
+- **async-lock 3.5.0**（desktop）：Apache-2.0 OR MIT
+- **async-net 2.0.0**（desktop）：Apache-2.0 OR MIT
+- **async-process 2.5.0**（desktop）：Apache-2.0 OR MIT
+- **async-signal 0.2.14**（desktop）：Apache-2.0 OR MIT
+- **async-std 1.13.2**（desktop）：Apache-2.0 OR MIT
+- **async-task 4.7.1**（desktop）：Apache-2.0 OR MIT
+- **async_zip 0.0.17**（desktop）：MIT
+- **atomic 0.5.3**（desktop）：Apache-2.0/MIT
+- **atomic-waker 1.1.2**（cli/desktop）：Apache-2.0 OR MIT
+- **autocfg 1.5.1**（desktop）：Apache-2.0 OR MIT
+- **av-scenechange 0.14.1**（desktop）：MIT
+- **av1-grain 0.2.5**（desktop）：BSD-2-Clause
+- **avif-serialize 0.8.9**（desktop）：BSD-3-Clause
+- **base64 0.22.1**（desktop）：MIT OR Apache-2.0
+- **bindgen 0.71.1**（desktop）：BSD-3-Clause
+- **bit-set 0.8.0**（desktop）：Apache-2.0 OR MIT
+- **bit-vec 0.8.0**（desktop）：Apache-2.0 OR MIT
+- **bit_field 0.10.4**（desktop）：MIT OR Apache-2.0
+- **bitflags 1.3.2**（desktop）：MIT/Apache-2.0
+- **bitflags 2.13.2**（cli/desktop）：MIT OR Apache-2.0
+- **bitstream-io 4.10.0**（desktop）：MIT/Apache-2.0
+- **blade-graphics 0.7.1**（desktop）：MIT
+- **blade-macros 0.3.0**（desktop）：MIT
+- **blade-util 0.3.0**（desktop）：MIT
+- **block 0.1.6**（desktop）：MIT
+- **block-buffer 0.10.4**（cli/desktop）：MIT OR Apache-2.0
+- **block-buffer 0.12.1**（desktop）：MIT OR Apache-2.0
+- **block2 0.6.2**（desktop）：MIT
+- **blocking 1.7.0**（desktop）：Apache-2.0 OR MIT
+- **bstr 1.14.0**（desktop）：MIT OR Apache-2.0
+- **built 0.8.1**（desktop）：MIT
+- **bumpalo 3.20.4**（desktop）：MIT OR Apache-2.0
+- **bytemuck 1.25.2**（desktop）：Zlib OR Apache-2.0 OR MIT
+- **bytemuck_derive 1.12.1**（desktop）：Zlib OR Apache-2.0 OR MIT
+- **byteorder 1.5.0**（desktop）：Unlicense OR MIT
+- **byteorder-lite 0.1.0**（desktop）：Unlicense OR MIT
+- **bytes 1.12.2**（cli/desktop）：MIT
+- **cbindgen 0.28.0**（desktop）：MPL-2.0
+- **cc 1.12.0**（cli/desktop）：MIT OR Apache-2.0
+- **cexpr 0.6.0**（desktop）：Apache-2.0/MIT
+- **cfg-if 1.0.5**（cli/desktop）：MIT OR Apache-2.0
+- **cfg_aliases 0.2.2**（desktop）：MIT
+- **cgl 0.3.2**（desktop）：MIT / Apache-2.0
+- **chacha20 0.10.2**（desktop）：MIT OR Apache-2.0
+- **clang-sys 1.9.1**（desktop）：Apache-2.0
+- **clap 4.6.10**（cli）：MIT OR Apache-2.0
+- **clap_builder 4.6.10**（cli）：MIT OR Apache-2.0
+- **clap_derive 4.6.9**（cli）：MIT OR Apache-2.0
+- **clap_lex 1.1.2**（cli）：MIT OR Apache-2.0
+- **cocoa 0.26.0**（desktop）：MIT OR Apache-2.0
+- **cocoa-foundation 0.2.0**（desktop）：MIT OR Apache-2.0
+- **codespan-reporting 0.12.0**（desktop）：Apache-2.0
+- **color_quant 1.1.0**（desktop）：MIT
+- **colorchoice 1.0.5**（cli）：MIT OR Apache-2.0
+- **command-fds 0.3.3**（desktop）：Apache-2.0
+- **compression-codecs 0.4.49**（desktop）：MIT OR Apache-2.0
+- **compression-core 0.4.34**（desktop）：MIT OR Apache-2.0
+- **concurrent-queue 2.5.0**（desktop）：Apache-2.0 OR MIT
+- **const-oid 0.10.3**（desktop）：Apache-2.0 OR MIT
+- **convert_case 0.4.0**（desktop）：MIT
+- **cookie 0.18.3**（desktop）：MIT OR Apache-2.0
+- **core-foundation 0.10.0**（desktop）：MIT OR Apache-2.0
+- **core-foundation 0.9.4**（desktop）：MIT OR Apache-2.0
+- **core-foundation-sys 0.8.7**（desktop）：MIT OR Apache-2.0
+- **core-graphics 0.24.0**（desktop）：MIT OR Apache-2.0
+- **core-graphics-types 0.1.3**（desktop）：MIT OR Apache-2.0
+- **core-graphics-types 0.2.0**（desktop）：MIT OR Apache-2.0
+- **core-graphics2 0.4.1**（desktop）：MIT OR Apache-2.0
+- **core-text 21.0.0**（desktop）：MIT OR Apache-2.0
+- **core-video 0.4.3**（desktop）：MIT OR Apache-2.0
+- **core_maths 0.1.1**（desktop）：MIT
+- **cpufeatures 0.2.17**（cli/desktop）：MIT OR Apache-2.0
+- **cpufeatures 0.3.1**（desktop）：MIT OR Apache-2.0
+- **crc32fast 1.5.6**（desktop）：MIT OR Apache-2.0
+- **crossbeam-channel 0.5.17**（desktop）：MIT OR Apache-2.0
+- **crossbeam-deque 0.8.8**（desktop）：MIT OR Apache-2.0
+- **crossbeam-epoch 0.9.21**（desktop）：MIT OR Apache-2.0
+- **crossbeam-queue 0.3.14**（desktop）：MIT OR Apache-2.0
+- **crossbeam-utils 0.8.23**（desktop）：MIT OR Apache-2.0
+- **crypto-common 0.1.7**（cli/desktop）：MIT OR Apache-2.0
+- **crypto-common 0.2.2**（desktop）：MIT OR Apache-2.0
+- **ctor 0.4.3**（desktop）：Apache-2.0 OR MIT
+- **ctor-proc-macro 0.0.6**（desktop）：Apache-2.0 OR MIT
+- **data-url 0.3.2**（desktop）：MIT OR Apache-2.0
+- **deflate64 0.1.12**（desktop）：MIT
+- **deranged 0.5.9**（desktop）：MIT OR Apache-2.0
+- **derive_more 0.99.20**（desktop）：MIT
+- **digest 0.10.7**（cli/desktop）：MIT OR Apache-2.0
+- **digest 0.11.3**（desktop）：MIT OR Apache-2.0
+- **dirs 4.0.0**（desktop）：MIT OR Apache-2.0
+- **dirs 5.0.1**（desktop）：MIT OR Apache-2.0
+- **dirs 6.0.0**（desktop）：MIT OR Apache-2.0
+- **dirs-sys 0.3.7**（desktop）：MIT OR Apache-2.0
+- **dirs-sys 0.4.1**（desktop）：MIT OR Apache-2.0
+- **dirs-sys 0.5.0**（desktop）：MIT OR Apache-2.0
+- **dispatch2 0.3.1**（desktop）：Zlib OR Apache-2.0 OR MIT
+- **displaydoc 0.2.7**（cli/desktop）：MIT OR Apache-2.0
+- **dlib 0.5.3**（desktop）：MIT
+- **dpi 0.1.2**（desktop）：Apache-2.0 AND MIT
+- **dsh-desktop 0.1.15**（desktop）：未在 Cargo 元数据中声明
+- **dshctl 0.1.0**（cli）：未在 Cargo 元数据中声明
+- **dtor 0.0.6**（desktop）：Apache-2.0 OR MIT
+- **dtor-proc-macro 0.0.5**（desktop）：Apache-2.0 OR MIT
+- **dunce 1.0.5**（desktop）：CC0-1.0 OR MIT-0 OR Apache-2.0
+- **dyn-clone 1.0.20**（desktop）：MIT OR Apache-2.0
+- **either 1.19.0**（desktop）：MIT OR Apache-2.0
+- **encoding_rs 0.8.44**（desktop）：(Apache-2.0 OR MIT) AND BSD-3-Clause
+- **equator 0.4.2**（desktop）：MIT
+- **equator-macro 0.4.2**（desktop）：MIT
+- **equivalent 1.0.3**（desktop）：Apache-2.0 OR MIT
+- **erased-serde 0.4.11**（desktop）：MIT OR Apache-2.0
+- **errno 0.3.15**（cli/desktop）：MIT OR Apache-2.0
+- **etagere 0.2.15**（desktop）：MIT/Apache-2.0
+- **euclid 0.22.14**（desktop）：MIT OR Apache-2.0
+- **event-listener 2.5.3**（desktop）：Apache-2.0 OR MIT
+- **event-listener 5.4.2**（desktop）：Apache-2.0 OR MIT
+- **event-listener-strategy 0.5.4**（desktop）：Apache-2.0 OR MIT
+- **exr 1.74.3**（desktop）：BSD-3-Clause
+- **fastrand 1.9.0**（desktop）：Apache-2.0 OR MIT
+- **fastrand 2.5.0**（cli/desktop）：Apache-2.0 OR MIT
+- **fax 0.2.7**（desktop）：MIT
+- **fdeflate 0.3.7**（desktop）：MIT OR Apache-2.0
+- **filetime 0.2.28**（desktop）：MIT/Apache-2.0
+- **find-msvc-tools 0.1.16**（cli/desktop）：MIT OR Apache-2.0
+- **flate2 1.1.11**（desktop）：MIT OR Apache-2.0
+- **float-cmp 0.9.0**（desktop）：MIT
+- **float-ord 0.3.2**（desktop）：MIT / Apache-2.0
+- **float_next_after 1.0.0**（desktop）：MIT
+- **fnv 1.0.7**（desktop）：Apache-2.0 / MIT
+- **foldhash 0.1.5**（desktop）：Zlib
+- **foldhash 0.2.0**（desktop）：Zlib
+- **fontdb 0.23.0**（desktop）：MIT
+- **foreign-types 0.5.0**（desktop）：MIT/Apache-2.0
+- **foreign-types-macros 0.2.4**（desktop）：MIT/Apache-2.0
+- **foreign-types-shared 0.3.1**（desktop）：MIT/Apache-2.0
+- **form_urlencoded 1.2.3**（cli/desktop）：MIT OR Apache-2.0
+- **futures 0.3.34**（desktop）：MIT OR Apache-2.0
+- **futures-channel 0.3.34**（desktop）：MIT OR Apache-2.0
+- **futures-core 0.3.34**（cli/desktop）：MIT OR Apache-2.0
+- **futures-executor 0.3.34**（desktop）：MIT OR Apache-2.0
+- **futures-io 0.3.34**（desktop）：MIT OR Apache-2.0
+- **futures-lite 1.13.0**（desktop）：Apache-2.0 OR MIT
+- **futures-lite 2.6.1**（desktop）：Apache-2.0 OR MIT
+- **futures-macro 0.3.34**（desktop）：MIT OR Apache-2.0
+- **futures-sink 0.3.34**（desktop）：MIT OR Apache-2.0
+- **futures-task 0.3.34**（desktop）：MIT OR Apache-2.0
+- **futures-util 0.3.34**（desktop）：MIT OR Apache-2.0
+- **generic-array 0.14.7**（cli/desktop）：MIT
+- **getrandom 0.2.17**（cli/desktop）：MIT OR Apache-2.0
+- **getrandom 0.4.3**（cli/desktop）：MIT OR Apache-2.0
+- **gif 0.14.2**（desktop）：MIT OR Apache-2.0
+- **glob 0.3.4**（desktop）：MIT OR Apache-2.0
+- **globset 0.4.22**（desktop）：Unlicense OR MIT
+- **gpui 0.2.2**（desktop）：Apache-2.0
+- **gpui-macros 0.2.2**（desktop）：Apache-2.0
+- **gpui_collections 0.2.2**（desktop）：Apache-2.0
+- **gpui_derive_refineable 0.2.2**（desktop）：Apache-2.0
+- **gpui_http_client 0.2.2**（desktop）：Apache-2.0
+- **gpui_media 0.2.2**（desktop）：Apache-2.0
+- **gpui_perf 0.2.2**（desktop）：Apache-2.0
+- **gpui_refineable 0.2.2**（desktop）：Apache-2.0
+- **gpui_semantic_version 0.2.2**（desktop）：Apache-2.0
+- **gpui_sum_tree 0.2.2**（desktop）：Apache-2.0
+- **gpui_util 0.2.2**（desktop）：Apache-2.0
+- **gpui_util_macros 0.2.2**（desktop）：Apache-2.0
+- **grid 0.18.0**（desktop）：MIT
+- **h2 0.4.21**（desktop）：MIT
+- **half 2.7.1**（desktop）：MIT OR Apache-2.0
+- **hashbrown 0.15.5**（desktop）：MIT OR Apache-2.0
+- **hashbrown 0.17.2**（desktop）：MIT OR Apache-2.0
+- **heck 0.4.1**（desktop）：MIT OR Apache-2.0
+- **heck 0.5.0**（cli/desktop）：MIT OR Apache-2.0
+- **hexf-parse 0.2.1**（desktop）：CC0-1.0
+- **hidden-trait 0.1.2**（desktop）：MIT
+- **home 0.5.12**（desktop）：MIT OR Apache-2.0
+- **http 1.5.0**（cli/desktop）：MIT OR Apache-2.0
+- **http-body 1.1.0**（cli/desktop）：MIT
+- **http-body-util 0.1.5**（cli/desktop）：MIT
+- **httparse 1.10.1**（cli/desktop）：MIT OR Apache-2.0
+- **httpdate 1.0.3**（cli）：MIT OR Apache-2.0
+- **hybrid-array 0.4.15**（desktop）：MIT OR Apache-2.0
+- **hyper 1.13.0**（cli/desktop）：MIT
+- **hyper-rustls 0.27.10**（desktop）：Apache-2.0 OR ISC OR MIT
+- **hyper-util 0.1.21**（cli/desktop）：MIT
+- **icu_collections 2.4.0**（cli/desktop）：Unicode-3.0
+- **icu_locale_core 2.4.0**（cli/desktop）：Unicode-3.0
+- **icu_normalizer 2.4.0**（cli/desktop）：Unicode-3.0
+- **icu_normalizer_data 2.4.0**（cli/desktop）：Unicode-3.0
+- **icu_properties 2.4.0**（cli/desktop）：Unicode-3.0
+- **icu_properties_data 2.4.0**（cli/desktop）：Unicode-3.0
+- **icu_provider 2.4.0**（cli/desktop）：Unicode-3.0
+- **idna 1.1.0**（cli/desktop）：MIT OR Apache-2.0
+- **idna_adapter 1.2.2**（cli/desktop）：Apache-2.0 OR MIT
+- **image 0.25.10**（desktop）：MIT OR Apache-2.0
+- **image-webp 0.2.4**（desktop）：MIT OR Apache-2.0
+- **imagesize 0.13.0**（desktop）：MIT
+- **imgref 1.12.3**（desktop）：CC0-1.0 OR Apache-2.0
+- **indexmap 2.14.2**（desktop）：Apache-2.0 OR MIT
+- **inventory 0.3.25**（desktop）：MIT OR Apache-2.0
+- **io-surface 0.16.1**（desktop）：MIT OR Apache-2.0
+- **ipnet 2.12.3**（desktop）：MIT OR Apache-2.0
+- **is_terminal_polyfill 1.70.2**（cli）：MIT OR Apache-2.0
+- **itertools 0.13.0**（desktop）：MIT OR Apache-2.0
+- **itertools 0.14.0**（desktop）：MIT OR Apache-2.0
+- **itoa 1.0.19**（cli/desktop）：MIT OR Apache-2.0
+- **jobserver 0.1.35**（desktop）：MIT OR Apache-2.0
+- **keyboard-types 0.7.0**（desktop）：MIT OR Apache-2.0
+- **kurbo 0.11.3**（desktop）：Apache-2.0 OR MIT
+- **kv-log-macro 1.0.7**（desktop）：MIT OR Apache-2.0
+- **lazy_static 1.5.1**（desktop）：MIT OR Apache-2.0
+- **leak 0.1.2**（desktop）：Apache-2.0 OR MIT
+- **leaky-cow 0.1.1**（desktop）：MIT / Apache-2.0
+- **lebe 0.5.3**（desktop）：BSD-3-Clause
+- **libc 0.2.191**（cli/desktop）：MIT OR Apache-2.0
+- **libloading 0.8.9**（desktop）：ISC
+- **libm 0.2.16**（desktop）：MIT
+- **litemap 0.8.3**（cli/desktop）：Unicode-3.0
+- **lock_api 0.4.14**（desktop）：MIT OR Apache-2.0
+- **log 0.4.35**（desktop）：MIT OR Apache-2.0
+- **loop9 0.1.5**（desktop）：MIT
+- **lru-slab 0.1.3**（desktop）：MIT OR Apache-2.0 OR Zlib
+- **lyon 1.0.19**（desktop）：MIT OR Apache-2.0
+- **lyon_algorithms 1.0.22**（desktop）：MIT OR Apache-2.0
+- **lyon_geom 1.0.20**（desktop）：MIT OR Apache-2.0
+- **lyon_path 1.0.19**（desktop）：MIT OR Apache-2.0
+- **lyon_tessellation 1.0.23**（desktop）：MIT OR Apache-2.0
+- **malloc_buf 0.0.6**（desktop）：MIT
+- **maybe-rayon 0.1.1**（desktop）：MIT
+- **memchr 2.8.3**（cli/desktop）：Unlicense OR MIT
+- **memmap2 0.9.12**（desktop）：MIT OR Apache-2.0
+- **metal 0.29.0**（desktop）：MIT OR Apache-2.0
+- **mime 0.3.18**（desktop）：MIT OR Apache-2.0
+- **mime_guess 2.0.5**（desktop）：MIT
+- **minimal-lexical 0.2.1**（desktop）：MIT/Apache-2.0
+- **miniz_oxide 0.8.9**（desktop）：MIT OR Zlib OR Apache-2.0
+- **miniz_oxide 0.9.1**（desktop）：MIT OR Zlib OR Apache-2.0
+- **mint 0.5.9**（desktop）：MIT
+- **mio 1.2.5**（cli/desktop）：MIT
+- **moxcms 0.8.1**（desktop）：BSD-3-Clause OR Apache-2.0
+- **muda 0.17.2**（desktop）：Apache-2.0 OR MIT
+- **multiversion_no_op 1.0.0**（desktop）：Apache-2.0 OR MIT
+- **naga 25.0.1**（desktop）：MIT OR Apache-2.0
+- **new_debug_unreachable 1.0.6**（desktop）：MIT
+- **nix 0.29.0**（desktop）：MIT
+- **nix 0.31.4**（desktop）：MIT
+- **no_std_io2 0.9.4**（desktop）：Apache-2.0 OR MIT
+- **nom 7.1.3**（desktop）：MIT
+- **nom 8.0.0**（desktop）：MIT
+- **noop_proc_macro 0.3.0**（desktop）：MIT
+- **num-bigint 0.4.8**（desktop）：MIT OR Apache-2.0
+- **num-conv 0.2.2**（desktop）：MIT OR Apache-2.0
+- **num-derive 0.4.2**（desktop）：MIT OR Apache-2.0
+- **num-integer 0.1.47**（desktop）：MIT OR Apache-2.0
+- **num-rational 0.4.2**（desktop）：MIT OR Apache-2.0
+- **num-traits 0.2.19**（desktop）：MIT OR Apache-2.0
+- **num_cpus 1.17.0**（desktop）：MIT OR Apache-2.0
+- **objc 0.2.7**（desktop）：MIT
+- **objc2 0.6.5**（desktop）：MIT
+- **objc2-app-kit 0.3.2**（desktop）：Zlib OR Apache-2.0 OR MIT
+- **objc2-core-foundation 0.3.2**（desktop）：Zlib OR Apache-2.0 OR MIT
+- **objc2-core-graphics 0.3.2**（desktop）：Zlib OR Apache-2.0 OR MIT
+- **objc2-encode 4.1.0**（desktop）：MIT
+- **objc2-exception-helper 0.1.1**（desktop）：Zlib OR Apache-2.0 OR MIT
+- **objc2-foundation 0.3.2**（desktop）：MIT
+- **objc2-metal 0.3.2**（desktop）：Zlib OR Apache-2.0 OR MIT
+- **objc2-quartz-core 0.3.2**（desktop）：Zlib OR Apache-2.0 OR MIT
+- **objc2-web-kit 0.3.2**（desktop）：Zlib OR Apache-2.0 OR MIT
+- **objc_exception 0.1.2**（desktop）：MIT
+- **object 0.39.1**（desktop）：Apache-2.0 OR MIT
+- **once_cell 1.21.4**（cli/desktop）：MIT OR Apache-2.0
+- **option-ext 0.2.0**（desktop）：MPL-2.0
+- **parking 2.2.1**（desktop）：Apache-2.0 OR MIT
+- **parking_lot 0.12.5**（desktop）：MIT OR Apache-2.0
+- **parking_lot_core 0.9.12**（desktop）：MIT OR Apache-2.0
+- **paste 1.0.15**（desktop）：MIT OR Apache-2.0
+- **pastey 0.1.1**（desktop）：MIT OR Apache-2.0
+- **pathfinder_geometry 0.5.1**（desktop）：MIT/Apache-2.0
+- **pathfinder_simd 0.5.7**（desktop）：MIT OR Apache-2.0
+- **percent-encoding 2.3.2**（cli/desktop）：MIT OR Apache-2.0
+- **pico-args 0.5.0**（desktop）：MIT
+- **pin-project 1.2.0**（desktop）：Apache-2.0 OR MIT
+- **pin-project-internal 1.2.0**（desktop）：Apache-2.0 OR MIT
+- **pin-project-lite 0.2.18**（cli/desktop）：Apache-2.0 OR MIT
+- **pin-utils 0.1.1**（desktop）：MIT OR Apache-2.0
+- **piper 0.2.5**（desktop）：MIT OR Apache-2.0
+- **pkg-config 0.3.34**（desktop）：MIT OR Apache-2.0
+- **png 0.17.16**（desktop）：MIT OR Apache-2.0
+- **png 0.18.1**（desktop）：MIT OR Apache-2.0
+- **polling 3.11.0**（desktop）：Apache-2.0 OR MIT
+- **pollster 0.2.5**（desktop）：Apache-2.0/MIT
+- **postage 0.5.0**（desktop）：MIT
+- **potential_utf 0.1.6**（cli/desktop）：Unicode-3.0
+- **powerfmt 0.2.1**（desktop）：MIT OR Apache-2.0
+- **prettyplease 0.2.37**（desktop）：MIT OR Apache-2.0
+- **proc-macro-error-attr2 2.0.0**（desktop）：MIT OR Apache-2.0
+- **proc-macro-error2 2.0.1**（desktop）：MIT OR Apache-2.0
+- **proc-macro2 1.0.107**（cli/desktop）：MIT OR Apache-2.0
+- **profiling 1.0.18**（desktop）：MIT OR Apache-2.0
+- **profiling-procmacros 1.0.18**（desktop）：MIT OR Apache-2.0
+- **psm 0.1.32**（desktop）：MIT OR Apache-2.0
+- **pxfm 0.1.30**（desktop）：BSD-3-Clause OR Apache-2.0
+- **qoi 0.4.1**（desktop）：MIT/Apache-2.0
+- **qrcode 0.14.1**（cli/desktop）：MIT OR Apache-2.0
+- **quick-error 2.0.1**（desktop）：MIT/Apache-2.0
+- **quinn 0.11.12**（desktop）：MIT OR Apache-2.0
+- **quinn-proto 0.11.19**（desktop）：MIT OR Apache-2.0
+- **quinn-udp 0.5.16**（desktop）：MIT OR Apache-2.0
+- **quote 1.0.47**（cli/desktop）：MIT OR Apache-2.0
+- **rand 0.10.4**（desktop）：MIT OR Apache-2.0
+- **rand_core 0.10.1**（desktop）：MIT OR Apache-2.0
+- **rand_core 0.6.4**（desktop）：MIT OR Apache-2.0
+- **rand_pcg 0.10.3**（desktop）：MIT OR Apache-2.0
+- **rav1e 0.8.1**（desktop）：BSD-2-Clause
+- **ravif 0.13.0**（desktop）：BSD-3-Clause
+- **raw-window-handle 0.6.2**（desktop）：MIT OR Apache-2.0 OR Zlib
+- **rayon 1.12.0**（desktop）：MIT OR Apache-2.0
+- **rayon-core 1.13.0**（desktop）：MIT OR Apache-2.0
+- **ref-cast 1.0.27**（desktop）：MIT OR Apache-2.0
+- **ref-cast-impl 1.0.27**（desktop）：MIT OR Apache-2.0
+- **regex 1.13.2**（desktop）：MIT OR Apache-2.0
+- **regex-automata 0.4.19**（desktop）：MIT OR Apache-2.0
+- **regex-syntax 0.8.12**（desktop）：MIT OR Apache-2.0
+- **resvg 0.45.1**（desktop）：Apache-2.0 OR MIT
+- **rgb 0.8.53**（desktop）：MIT
+- **ring 0.17.14**（cli/desktop）：Apache-2.0 AND ISC
+- **roxmltree 0.20.0**（desktop）：MIT OR Apache-2.0
+- **rust-embed 8.14.0**（desktop）：MIT
+- **rust-embed-impl 8.14.0**（desktop）：MIT
+- **rust-embed-utils 8.14.0**（desktop）：MIT
+- **rustc-hash 1.1.0**（desktop）：Apache-2.0/MIT
+- **rustc-hash 2.1.3**（desktop）：Apache-2.0 OR MIT
+- **rustc_version 0.4.1**（desktop）：MIT OR Apache-2.0
+- **rustix 0.38.44**（desktop）：Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+- **rustix 1.1.6**（cli/desktop）：Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT
+- **rustls 0.23.46**（cli/desktop）：Apache-2.0 OR ISC OR MIT
+- **rustls-native-certs 0.8.5**（desktop）：Apache-2.0 OR ISC OR MIT
+- **rustls-pemfile 2.2.0**（cli/desktop）：Apache-2.0 OR ISC OR MIT
+- **rustls-pki-types 1.16.0**（cli/desktop）：MIT OR Apache-2.0
+- **rustls-webpki 0.103.17**（cli/desktop）：ISC
+- **rustversion 1.0.23**（desktop）：MIT OR Apache-2.0
+- **rustybuzz 0.20.1**（desktop）：MIT
+- **ryu 1.0.23**（desktop）：Apache-2.0 OR BSL-1.0
+- **same-file 1.0.6**（desktop）：Unlicense/MIT
+- **schemars 1.2.3**（desktop）：MIT
+- **schemars_derive 1.2.3**（desktop）：MIT
+- **scopeguard 1.2.0**（desktop）：MIT OR Apache-2.0
+- **seahash 4.1.0**（desktop）：MIT
+- **security-framework 3.7.0**（desktop）：MIT OR Apache-2.0
+- **security-framework-sys 2.17.0**（desktop）：MIT OR Apache-2.0
+- **semver 1.0.28**（cli/desktop）：MIT OR Apache-2.0
+- **serde 1.0.229**（cli/desktop）：MIT OR Apache-2.0
+- **serde_core 1.0.229**（cli/desktop）：MIT OR Apache-2.0
+- **serde_derive 1.0.229**（cli/desktop）：MIT OR Apache-2.0
+- **serde_derive_internals 0.30.0**（desktop）：MIT OR Apache-2.0
+- **serde_fmt 1.1.0**（desktop）：Apache-2.0 OR MIT
+- **serde_json 1.0.154**（cli/desktop）：MIT OR Apache-2.0
+- **serde_json_lenient 0.2.4**（desktop）：MIT/Apache-2.0
+- **serde_spanned 0.6.9**（desktop）：MIT OR Apache-2.0
+- **serde_urlencoded 0.7.1**（desktop）：MIT/Apache-2.0
+- **sha1_smol 1.0.1**（desktop）：BSD-3-Clause
+- **sha2 0.10.9**（cli/desktop）：MIT OR Apache-2.0
+- **sha2 0.11.2**（desktop）：MIT OR Apache-2.0
+- **shlex 1.3.0**（desktop）：MIT OR Apache-2.0
+- **shlex 2.0.1**（cli/desktop）：MIT OR Apache-2.0
+- **signal-hook-registry 1.4.8**（cli/desktop）：MIT OR Apache-2.0
+- **simd-adler32 0.3.10**（desktop）：MIT
+- **simd_helpers 0.1.1**（desktop）：MIT
+- **simdutf8 0.1.5**（desktop）：MIT OR Apache-2.0
+- **simplecss 0.2.2**（desktop）：Apache-2.0 OR MIT
+- **siphasher 1.0.4**（desktop）：MIT OR Apache-2.0
+- **slab 0.4.12**（desktop）：MIT
+- **slotmap 1.1.1**（desktop）：Zlib
+- **smallvec 1.16.6**（cli/desktop）：MIT OR Apache-2.0
+- **smol 2.0.2**（desktop）：Apache-2.0 OR MIT
+- **socket2 0.6.5**（cli/desktop）：MIT OR Apache-2.0
+- **spin 0.9.9**（desktop）：MIT
+- **spirv 0.3.0+sdk-1.3.268.0**（desktop）：Apache-2.0
+- **stable_deref_trait 1.2.1**（cli/desktop）：MIT OR Apache-2.0
+- **stacker 0.1.25**（desktop）：MIT OR Apache-2.0
+- **stacksafe 0.1.4**（desktop）：Apache-2.0
+- **stacksafe-macro 0.1.4**（desktop）：Apache-2.0
+- **static_assertions 1.1.0**（desktop）：MIT OR Apache-2.0
+- **strict-num 0.1.1**（desktop）：MIT
+- **strsim 0.11.1**（cli）：MIT
+- **strum 0.26.3**（desktop）：MIT
+- **strum 0.27.2**（desktop）：MIT
+- **strum_macros 0.26.4**（desktop）：MIT
+- **strum_macros 0.27.2**（desktop）：MIT
+- **subtle 2.6.1**（cli/desktop）：BSD-3-Clause
+- **sval 2.22.0**（desktop）：Apache-2.0 OR MIT
+- **sval_buffer 2.22.0**（desktop）：Apache-2.0 OR MIT
+- **sval_dynamic 2.22.0**（desktop）：Apache-2.0 OR MIT
+- **sval_fmt 2.22.0**（desktop）：Apache-2.0 OR MIT
+- **sval_json 2.22.0**（desktop）：Apache-2.0 OR MIT
+- **sval_nested 2.22.0**（desktop）：Apache-2.0 OR MIT
+- **sval_ref 2.22.0**（desktop）：Apache-2.0 OR MIT
+- **sval_serde 2.22.0**（desktop）：Apache-2.0 OR MIT
+- **svg_fmt 0.4.5**（desktop）：MIT/Apache-2.0
+- **svgtypes 0.15.3**（desktop）：Apache-2.0 OR MIT
+- **syn 1.0.109**（desktop）：MIT OR Apache-2.0
+- **syn 2.0.119**（desktop）：MIT OR Apache-2.0
+- **syn 3.0.10**（cli/desktop）：MIT OR Apache-2.0
+- **sync_wrapper 1.0.2**（desktop）：Apache-2.0
+- **synstructure 0.14.0**（cli/desktop）：MIT
+- **system-configuration 0.6.1**（desktop）：MIT OR Apache-2.0
+- **system-configuration-sys 0.6.0**（desktop）：MIT OR Apache-2.0
+- **taffy 0.9.0**（desktop）：MIT
+- **take-until 0.2.0**（desktop）：MIT
+- **tempfile 3.27.0**（cli/desktop）：MIT OR Apache-2.0
+- **termcolor 1.4.1**（desktop）：Unlicense OR MIT
+- **thiserror 1.0.69**（desktop）：MIT OR Apache-2.0
+- **thiserror 2.0.21**（desktop）：MIT OR Apache-2.0
+- **thiserror-impl 1.0.69**（desktop）：MIT OR Apache-2.0
+- **thiserror-impl 2.0.21**（desktop）：MIT OR Apache-2.0
+- **tiff 0.11.3**（desktop）：MIT
+- **time 0.3.55**（desktop）：MIT OR Apache-2.0
+- **time-core 0.1.9**（desktop）：MIT OR Apache-2.0
+- **time-macros 0.2.32**（desktop）：MIT OR Apache-2.0
+- **tiny-skia 0.11.4**（desktop）：BSD-3-Clause
+- **tiny-skia-path 0.11.4**（desktop）：BSD-3-Clause
+- **tinystr 0.8.5**（cli/desktop）：Unicode-3.0
+- **tinyvec 1.13.3**（desktop）：Zlib OR Apache-2.0 OR MIT
+- **tokio 1.54.1**（cli/desktop）：MIT
+- **tokio-macros 2.7.2**（cli）：MIT
+- **tokio-rustls 0.26.6**（cli/desktop）：MIT OR Apache-2.0
+- **tokio-socks 0.5.3**（desktop）：MIT
+- **tokio-util 0.7.20**（desktop）：MIT
+- **toml 0.8.23**（desktop）：MIT OR Apache-2.0
+- **toml_datetime 0.6.11**（desktop）：MIT OR Apache-2.0
+- **toml_edit 0.22.27**（desktop）：MIT OR Apache-2.0
+- **toml_write 0.1.2**（desktop）：MIT OR Apache-2.0
+- **tower 0.5.3**（desktop）：MIT
+- **tower-layer 0.3.3**（desktop）：MIT
+- **tower-service 0.3.3**（desktop）：MIT
+- **tracing 0.1.44**（desktop）：MIT
+- **tracing-attributes 0.1.31**（desktop）：MIT
+- **tracing-core 0.1.36**（desktop）：MIT
+- **tray-icon 0.21.3**（desktop）：MIT OR Apache-2.0
+- **try-lock 0.2.5**（cli/desktop）：MIT
+- **ttf-parser 0.25.1**（desktop）：MIT OR Apache-2.0
+- **typeid 1.0.3**（desktop）：MIT OR Apache-2.0
+- **typenum 1.20.1**（cli/desktop）：MIT OR Apache-2.0
+- **unicase 2.10.0**（desktop）：MIT OR Apache-2.0
+- **unicode-bidi 0.3.18**（desktop）：MIT OR Apache-2.0
+- **unicode-bidi-mirroring 0.4.0**（desktop）：MIT/Apache-2.0
+- **unicode-ccc 0.4.0**（desktop）：MIT/Apache-2.0
+- **unicode-ident 1.0.27**（cli/desktop）：(MIT OR Apache-2.0) AND Unicode-3.0
+- **unicode-properties 0.1.5**（desktop）：(MIT OR Apache-2.0) AND Unicode-3.0
+- **unicode-script 0.5.9**（desktop）：MIT OR Apache-2.0
+- **unicode-segmentation 1.13.3**（desktop）：MIT OR Apache-2.0
+- **unicode-vo 0.1.0**（desktop）：MIT/Apache-2.0
+- **unicode-width 0.2.3**（desktop）：MIT OR Apache-2.0
+- **untrusted 0.9.0**（cli/desktop）：ISC
+- **url 2.5.9**（cli/desktop）：MIT OR Apache-2.0
+- **usvg 0.45.1**（desktop）：Apache-2.0 OR MIT
+- **utf8_iter 1.1.0**（cli/desktop）：Apache-2.0 OR MIT
+- **utf8parse 0.2.2**（cli）：Apache-2.0 OR MIT
+- **utf_types 1.0.0**（cli/desktop）：Apache-2.0 OR MIT
+- **uuid 1.29.3**（desktop）：Apache-2.0 OR MIT
+- **v_frame 0.3.9**（desktop）：BSD-2-Clause
+- **value-bag 1.14.1**（desktop）：Apache-2.0 OR MIT
+- **value-bag-serde1 1.14.1**（desktop）：Apache-2.0 OR MIT
+- **value-bag-sval2 1.14.1**（desktop）：Apache-2.0 OR MIT
+- **version_check 0.9.5**（cli/desktop）：MIT/Apache-2.0
+- **waker-fn 1.2.0**（desktop）：Apache-2.0 OR MIT
+- **walkdir 2.5.1**（desktop）：Unlicense/MIT
+- **want 0.3.2**（cli/desktop）：MIT
+- **wasm-bindgen 0.2.130**（desktop）：MIT OR Apache-2.0
+- **wasm-bindgen-macro 0.2.130**（desktop）：MIT OR Apache-2.0
+- **wasm-bindgen-macro-support 0.2.130**（desktop）：MIT OR Apache-2.0
+- **wasm-bindgen-shared 0.2.130**（desktop）：MIT OR Apache-2.0
+- **weezl 0.1.12**（desktop）：MIT OR Apache-2.0
+- **which 6.0.3**（desktop）：MIT
+- **winnow 0.7.15**（desktop）：MIT
+- **writeable 0.6.4**（cli/desktop）：Unicode-3.0
+- **wry 0.54.2**（desktop）：Apache-2.0 OR MIT
+- **xattr 0.2.3**（desktop）：MIT/Apache-2.0
+- **xmlwriter 0.1.0**（desktop）：MIT
+- **y4m 0.8.0**（desktop）：MIT
+- **yeslogic-fontconfig-sys 6.0.2**（desktop）：MIT
+- **yoke 0.8.4**（cli/desktop）：Unicode-3.0
+- **yoke-derive 0.8.4**（cli/desktop）：Unicode-3.0
+- **zed-async-tar 0.5.0-zed**（desktop）：MIT/Apache-2.0
+- **zed-font-kit 0.14.1-zed**（desktop）：MIT OR Apache-2.0
+- **zed-reqwest 0.12.15-zed**（desktop）：MIT OR Apache-2.0
+- **zerocopy 0.8.66**（desktop）：BSD-2-Clause OR Apache-2.0 OR MIT
+- **zerocopy-derive 0.8.66**（desktop）：BSD-2-Clause OR Apache-2.0 OR MIT
+- **zerofrom 0.1.8**（cli/desktop）：Unicode-3.0
+- **zerofrom-derive 0.1.8**（cli/desktop）：Unicode-3.0
+- **zeroize 1.9.2**（cli/desktop）：Apache-2.0 OR MIT
+- **zeroize_derive 1.5.0**（desktop）：Apache-2.0 OR MIT
+- **zerotrie 0.2.5**（cli/desktop）：Unicode-3.0
+- **zerovec 0.11.9**（cli/desktop）：Unicode-3.0
+- **zerovec-derive 0.11.7**（cli/desktop）：Unicode-3.0
+- **zlib-rs 0.6.9**（desktop）：Zlib
+- **zmij 1.0.23**（cli/desktop）：MIT
+- **zune-core 0.5.4**（desktop）：MIT OR Apache-2.0 OR Zlib
+- **zune-inflate 0.2.54**（desktop）：MIT OR Apache-2.0 OR Zlib
+- **zune-jpeg 0.5.15**（desktop）：MIT OR Apache-2.0 OR Zlib

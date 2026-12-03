@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>keychain-access-groups</key><array>
+<string>$(AppIdentifierPrefix)com.bbbond.dshapp</string>
+<string>$(SHARED_KEYCHAIN_GROUP)</string>
+<string>$(VPN_KEYCHAIN_GROUP)</string>
+</array>
+<key>com.apple.developer.networking.networkextension</key><array><string>packet-tunnel-provider</string></array>
+<key>com.apple.security.application-groups</key><array><string>group.com.bbbond.dshapp</string></array>
+</dict></plist>

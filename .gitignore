@@ -1,0 +1,68 @@
+# macOS
+.DS_Store
+
+# Xcode
+ios/*.xcodeproj
+ios/**/*.xcuserdatad/
+ios/DerivedData/
+*.ipa
+*.dSYM.zip
+
+# Android / Gradle
+android/.gradle/
+android/.kotlin/
+android/build/
+android/app/build/
+android/local.properties
+*.apk.idsig
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Node（openspec 工具链本地辅助）
+node_modules/
+
+# 密钥与本地配置
+*.local
+.env
+.env.*
+!.env.example
+!.env.sample
+*.key
+*.pem
+*.p8
+*.p12
+*.pfx
+*.mobileprovision
+*.provisionprofile
+*.mobileconfig
+*.local.conf
+wg[0-9]*.conf
+wireguard*.conf
+
+# 已提交的测试证书仅供本地模拟服务使用
+!android/app/src/androidTest/assets/selfsigned.p12
+!ios/DSHAppUITests/Fixtures/server.p12
+
+# 已跟踪的 OpenSpec 工作流模板继续保留，忽略本机新生成的 DSH 数据
+/.dsh/
+.dshctl/
+remote-connections/
+
+# Android release 签名（仅本机）
+android/keystore.properties
+*.keystore
+*.jks
+
+# 本地构建产物
+dist/
+android/dist/
+*.apk
+*.dmg
+*.xcarchive/
+*.xcresult/
+*.ips
+*.crash
+*.log

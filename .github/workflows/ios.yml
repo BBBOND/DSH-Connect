@@ -1,0 +1,35 @@
+name: iOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  pull_request:
+    paths: ['ios/**', '.github/workflows/ios.yml']
+
+jobs:
+  build-test:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+      - name: Build & test (simulator)
+        working-directory: ios
+        env:
+          LIBCLANG_PATH: /Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib
+        run: |
+          destination=$(xcrun simctl list devices available | awk '/iPhone/ { print $NF }' | tr -d '()' | head -1)
+          GIT_CONFIG_COUNT=0 xcodebuild -project DSHApp.xcodeproj -scheme DSHApp \
+            -destination "platform=iOS Simulator,name=${destination}" \
+            -only-testing:DSHAppTests -buildvcs=false test | tail -30
+      - name: Leak check
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITLEAKS_LICENSE: ${{ secrets.GITLEAKS_LICENSE }}
+        continue-on-error: true
