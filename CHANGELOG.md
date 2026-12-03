@@ -2,7 +2,14 @@
 
 本项目的用户可见变更记录在此；格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
-## [0.6.13] - 2026-12-03
+## [0.6.13] - 2026-12-04
+
+### 首次公开发布
+
+- 源码以 MIT 许可公开：iOS、Android、macOS/Linux 桌面端与 `dshctl`
+- 提供可直接安装的包：Android APK、macOS DMG、Linux x86_64 tar.gz
+- iOS 需要开发者签名，仓库只提供源码与构建说明，不提供预编译安装包
+- 四个组件的版本号统一为 0.6.13（此前桌面端为 0.1.15、CLI 为 0.1.0、iOS 为 1.0）
 
 ### Android
 - 下载结果提示改为底部 Material Snackbar，不再遮挡状态栏
