@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 只暴露「保存后打开」用的缓存副本，不含应用其他数据。 -->
+    <cache-path name="downloads" path="downloads/" />
+</paths>

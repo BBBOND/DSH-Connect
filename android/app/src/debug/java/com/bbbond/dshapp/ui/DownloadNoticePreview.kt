@@ -13,7 +13,7 @@ import androidx.compose.ui.unit.dp
 @Preview(name = "Download notice", widthDp = 392, heightDp = 700, showBackground = true)
 @Composable
 private fun DownloadNoticePreview() {
-    DSHAppTheme(UiSettings(glassEnabled = true)) {
+    DSHAppTheme(UiSettings()) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
             Snackbar(
                 modifier = Modifier.align(Alignment.BottomCenter)

@@ -1,7 +1,7 @@
 package com.bbbond.dshapp.ui
 
-import android.os.Build
 import android.provider.Settings
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -21,6 +21,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.bbbond.dshapp.ui.smartisan.SColor
+import com.bbbond.dshapp.ui.smartisan.SmartisanAccent
+import com.bbbond.dshapp.ui.smartisan.SmartisanPalettes
 
 private val ExpressiveDarkColors = darkColorScheme(
     primary = Color(0xFFB4C5FF), onPrimary = Color(0xFF15265E),
@@ -86,6 +89,18 @@ fun systemAnimationsDisabled(): Boolean {
     }
 }
 
+/** Android 12+ 从壁纸动态色方案里取主色；更早的系统返回 null（回退锤子蓝）。 */
+@Composable
+private fun systemAccentPrimary(dark: Boolean): Color? {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+    val context = LocalContext.current
+    return remember(context, dark) {
+        runCatching {
+            if (dark) dynamicDarkColorScheme(context).primary else dynamicLightColorScheme(context).primary
+        }.getOrNull()
+    }
+}
+
 /** 供 Activity 同步系统栏图标明暗；与主题使用同一判定。 */
 @Composable
 fun isAppThemeDark(settings: UiSettings): Boolean = when (settings.themeMode) {
@@ -101,12 +116,15 @@ fun DSHAppTheme(settings: UiSettings = UiSettings(), content: @Composable () -> 
     val dark = isAppThemeDark(settings)
     val systemReduceMotion = systemAnimationsDisabled()
     val reduceMotion = settings.reduceMotion || systemReduceMotion
-    val colorScheme = when {
-        settings.dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ->
-            if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-        dark -> ExpressiveDarkColors
-        else -> ExpressiveLightColors
+    // Smartisan 页面使用自己的调色板（浅色/深色 + 强调色）；
+    // Material 主题只服务尚未迁移的少数错误页/门禁页。
+    val colorScheme = if (dark) ExpressiveDarkColors else ExpressiveLightColors
+    // 「系统取色」走 Material 动态色 API，只取 primary 作为 Smartisan 强调色。
+    val systemPrimary = if (settings.accent == SmartisanAccent.System) systemAccentPrimary(dark) else null
+    val palette = remember(dark, settings.accent, systemPrimary) {
+        SmartisanPalettes.build(dark, settings.accent, systemPrimary)
     }
+    androidx.compose.runtime.SideEffect { SColor.apply(palette) }
     CompositionLocalProvider(LocalReduceMotion provides reduceMotion) {
         MaterialExpressiveTheme(
             colorScheme = colorScheme,

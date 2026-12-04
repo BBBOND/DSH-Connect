@@ -14,7 +14,6 @@ import androidx.compose.runtime.remember
 import androidx.core.view.WindowCompat
 import com.bbbond.dshapp.ui.isAppThemeDark
 import com.bbbond.dshapp.ui.DSHAppTheme
-import com.bbbond.dshapp.ui.LiquidGlassRoot
 import com.bbbond.dshapp.ui.RootNav
 import com.bbbond.dshapp.ui.UiPreferences
 import com.bbbond.dshapp.ui.UiSettings
@@ -33,17 +32,16 @@ class MainActivity : ComponentActivity() {
         setContent {
             val settingsFlow = remember { UiPreferences.settings(applicationContext) }
             val settings by settingsFlow.collectAsState(initial = UiSettings())
-            val dark = isAppThemeDark(settings)
-            LaunchedEffect(dark) {
+            // 状态栏图标跟随 Smartisan 调色板的明暗；WebView 工作台按网页 theme-color 覆盖。
+            val darkTheme = isAppThemeDark(settings)
+            LaunchedEffect(darkTheme) {
                 WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !dark
-                    isAppearanceLightNavigationBars = !dark
+                    isAppearanceLightStatusBars = !darkTheme
+                    isAppearanceLightNavigationBars = !darkTheme
                 }
             }
             DSHAppTheme(settings) {
-                LiquidGlassRoot(enabled = settings.glassEnabled) {
-                    RootNav(sharedUrlHolder = sharedUrlHolder)
-                }
+                RootNav(sharedUrlHolder = sharedUrlHolder)
             }
             // 最近任务缩略图/截屏保护：仅影响本应用的窗口，不改变 WebView 内容。
             LaunchedEffect(settings.blockScreenshots) {

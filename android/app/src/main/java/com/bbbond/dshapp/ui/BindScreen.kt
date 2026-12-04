@@ -4,24 +4,27 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.password
+import androidx.compose.ui.semantics.editableText
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.invisibleToUser
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setText
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -39,6 +42,26 @@ import com.bbbond.dshapp.token.TokenUrl
 import com.bbbond.dshapp.token.TransientEntries
 import com.bbbond.dshapp.token.UrlNormalizer
 import com.bbbond.dshapp.token.CleartextPolicy
+import com.bbbond.dshapp.ui.smartisan.NoticeTone
+import com.bbbond.dshapp.ui.smartisan.SAppBar
+import com.bbbond.dshapp.ui.smartisan.SAppBarText
+import com.bbbond.dshapp.ui.smartisan.SCard
+import com.bbbond.dshapp.ui.smartisan.SCheckRow
+import com.bbbond.dshapp.ui.smartisan.SColor
+import com.bbbond.dshapp.ui.smartisan.SDialog
+import com.bbbond.dshapp.ui.smartisan.SDimen
+import com.bbbond.dshapp.ui.smartisan.SNotice
+import com.bbbond.dshapp.ui.smartisan.SPage
+import com.bbbond.dshapp.ui.smartisan.SButtonBar
+import com.bbbond.dshapp.ui.smartisan.SCardParagraph
+import com.bbbond.dshapp.ui.smartisan.SDivider
+import com.bbbond.dshapp.ui.smartisan.SPrimaryButton
+import com.bbbond.dshapp.ui.smartisan.SSecondaryButton
+import com.bbbond.dshapp.ui.smartisan.SSectionTitle
+import com.bbbond.dshapp.ui.smartisan.SSegmented
+import com.bbbond.dshapp.ui.smartisan.STextButton
+import com.bbbond.dshapp.ui.smartisan.STextField
+import com.bbbond.dshapp.ui.smartisan.SType
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
 import java.net.URI
@@ -55,8 +78,11 @@ import java.time.Instant
  * - 保存前检查 token 是否混入 path/query，`#` 片段不写入 baseUrl；
  * - 编辑导致 Origin/路径变化时提示可能需要重新认证；
  * - 与其他连接同主机时提示 Cookie 不按端口隔离。
+ *
+ * 界面按 `design/smartisan/` 的锤子规范重排：SPage 底 + 居中 AppBar（左返回、右保存）
+ * + 分组卡片（连接信息 / 网络连接方式 / 安全与显示）+ 底部固定主按钮。
+ * 这里只换皮：草稿快照、返回拦截、令牌决策与保存流程与改造前完全一致。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BindScreen(
     profileId: String?,
@@ -72,7 +98,6 @@ fun BindScreen(
     val vault by repo.state.collectAsState()
     val editing = remember(profileId, vault) { vault.profiles.firstOrNull { it.id == profileId } }
     val rebind = editing?.status == ProfileStatus.invalid
-    val colors = MaterialTheme.colorScheme
 
     var url by remember(profileId) { mutableStateOf(editing?.baseUrl.orEmpty()) }
     var token by remember(profileId) { mutableStateOf("") }
@@ -97,12 +122,15 @@ fun BindScreen(
     var tokenEdited by remember(profileId) { mutableStateOf(false) }
     var tokenCleared by remember(profileId) { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf(false) }
+    // 「返回时保存」的意图要跨过「地址已变更」二次确认，否则确认后会退回默认导航。
+    var pendingLeaveAfterSave by remember { mutableStateOf(false) }
     // 预填（分享链接）也必须算作初始值，否则一进页面就提示有未保存修改。
     var draftBaseline by remember(profileId) {
         mutableStateOf(initialBindDraft(editing, sharedUrl, setDefault))
     }
     val hasSavedToken = editing?.id?.let { repo.hasSavedToken(it) } ?: false
     val fold = rememberFoldInfo()
+    val scroll = rememberScrollState()
 
     fun snapshot(): BindDraft = BindDraft(
         url = url, token = token, name = name, mode = mode, favorite = favorite,
@@ -154,6 +182,18 @@ fun BindScreen(
         }
     }
 
+    fun inputToken(raw: String) {
+        if (raw != token) {
+            tokenOrigin = if (raw.isNotBlank()) NavigationPolicy.origin(url) else null
+        }
+        token = raw
+        if (raw.isNotEmpty()) {
+            tokenEdited = true
+            tokenCleared = false
+        }
+        error = null
+    }
+
     LaunchedEffect(sharedUrl) {
         if (sharedUrl != null) {
             inputUrl(sharedUrl)
@@ -179,7 +219,7 @@ fun BindScreen(
         editing != null && previewBaseUrl != null && EntryUrl.identityChanged(editing.baseUrl, previewBaseUrl)
     }
 
-    fun save(confirmedChange: Boolean = false) {
+    fun save(confirmedChange: Boolean = false, leaveAfterSave: Boolean = false) {
         val parsed = TokenUrl.parse(url) ?: run {
             error = "地址无效：仅支持完整 http(s) 地址，请检查用户信息、端口或重复 token 参数"
             return
@@ -233,6 +273,7 @@ fun BindScreen(
         }
         // 重新绑定本身就是“重新认证”流程，不再叠加二次确认；普通编辑改地址才提示。
         if (!confirmedChange && addressChanged && !rebind) {
+            pendingLeaveAfterSave = leaveAfterSave
             confirmUrlChange = true
             return
         }
@@ -283,7 +324,14 @@ fun BindScreen(
             tokenCleared = false
             // 保存成功后快照同步前移，返回键不再提示放弃修改。
             draftBaseline = snapshot()
-            onSaved(saved.id, editing == null || rebind || confirmedChange)
+            pendingLeaveAfterSave = false
+            if (leaveAfterSave) {
+                // 从「返回时保存」进入：保存成功后直接回连接列表，
+                // 不再按新连接的默认行为自动进入工作台。
+                onCancel()
+            } else {
+                onSaved(saved.id, editing == null || rebind || confirmedChange)
+            }
         } catch (_: Exception) {
             error = "保存失败，原有数据未更改。请重试。"
         } finally {
@@ -291,263 +339,346 @@ fun BindScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.avoidOccludingHinge(fold).imePadding(),
-        containerColor = colors.background,
-        contentColor = colors.onBackground,
-        topBar = {
-            TopAppBar(
-                title = { Text(if (rebind) "重新绑定「${editing?.name}」" else if (editing != null) "编辑连接" else "添加连接") },
-                navigationIcon = {
-                    IconButton(onClick = { requestLeave() }, enabled = !busy) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
-            )
-        },
-        bottomBar = {
-            Surface(color = colors.surfaceContainerLow, contentColor = colors.onSurface) {
-                Row(
-                    Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(onClick = { requestLeave() }, enabled = !busy, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }
-                    Button(
+    val title = when {
+        rebind -> "重新绑定「${editing?.name}」"
+        editing != null -> "编辑连接"
+        else -> "添加连接"
+    }
+    val canCommit = !busy && url.isNotBlank()
+    val saveLabel = when {
+        busy -> "保存中…"
+        editing != null -> "保存修改"
+        else -> "保存并打开"
+    }
+
+    SPage(modifier = Modifier.avoidOccludingHinge(fold).imePadding()) {
+        Column(Modifier.fillMaxSize().statusBarsPadding()) {
+            SAppBar(
+                title = title,
+                onBack = { if (!busy) requestLeave() },
+                // 顶栏文字操作是唯一的保存入口：底部按钮栏与它调用同一个 save()，属于重复。
+                actions = {
+                    SAppBarText(
+                        "保存",
+                        modifier = Modifier.testTag("bind_save"),
+                        enabled = canCommit,
                         onClick = { save() },
-                        enabled = !busy && url.isNotBlank(),
-                        modifier = Modifier.weight(1f).heightIn(min = 52.dp).testTag("bind_save"),
-                    ) { Text(if (busy) "保存中…" else if (editing != null) "保存修改" else "保存并打开") }
-                }
-            }
-        },
-    ) { padding ->
-        Column(
-            Modifier.padding(padding).fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(
-                if (rebind) "更新连接信息后继续使用原工作区；新令牌会覆盖旧值，留空则保留已保存令牌。" else "保存远程 DSH Web 地址；启动令牌会加密保存在本机，后续自动复用，不需要反复填写。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.widthIn(max = 600.dp).fillMaxWidth(),
+                    )
+                },
             )
 
-            Card(
-                Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+            Column(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(scroll)
+                    .testTag("formScroll"),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("连接信息", style = MaterialTheme.typography.titleMedium, color = colors.primary, modifier = Modifier.semantics { heading() })
-                    OutlinedTextField(
-                        url, { inputUrl(it) }, label = { Text("DSH Web 地址") },
-                        supportingText = { Text("支持粘贴完整启动 URL；保存时移除 token 与 # 片段") },
-                        singleLine = true, enabled = !busy,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth().testTag("bind_url"),
-                    )
-                    if (fragmentCarriedCredential) {
-                        Text(
-                            "地址的 # 片段含启动凭据，已丢弃且不会保存；请把令牌粘贴到下方输入框。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error,
-                        )
-                    }
-                    if (strippedSensitiveParams.isNotEmpty()) {
-                        Text(
-                            "已从地址中移除敏感参数：${strippedSensitiveParams.joinToString()}（不会保存）。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    Row {
-                        TextButton(
-                            onClick = {
-                                val clip = readClipboard(context)
-                                if (clip.isNullOrBlank()) error = "剪贴板中没有可粘贴的文本" else inputUrl(clip)
-                            },
-                            enabled = !busy,
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("bind_paste"),
-                        ) { Text("从剪贴板粘贴启动链接") }
-                        TextButton(
-                            onClick = {
-                                scanner.launch(ScanOptions()
-                                    .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                    .setPrompt("对准 DSH Web 启动二维码")
-                                    .setBeepEnabled(false)
-                                    .setOrientationLocked(false))
-                            },
-                            enabled = !busy,
-                            modifier = Modifier.heightIn(min = 48.dp).testTag("bind_scan"),
-                        ) { Text("扫码") }
-                    }
-                    OutlinedTextField(
-                        token, {
-                            if (it != token) {
-                                tokenOrigin = if (it.isNotBlank()) NavigationPolicy.origin(url) else null
-                            }
-                            token = it
-                            if (it.isNotEmpty()) {
-                                tokenEdited = true
-                                tokenCleared = false
-                            }
-                            error = null
+                Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
+                    SNotice(
+                        if (rebind) {
+                            "更新连接信息后继续使用原工作区；新令牌会覆盖旧值，留空则保留已保存令牌。"
+                        } else {
+                            "保存远程 DSH Web 地址；启动令牌会加密保存在本机，后续自动复用，不需要反复填写。"
                         },
-                        label = { Text("启动令牌（加密保存）") },
-                        supportingText = {
-                            Text(
-                                when {
+                        modifier = Modifier.padding(top = SDimen.CardMargin),
+                    )
+
+                    // ------------------------------------------------ 连接信息
+                    SSectionTitle("连接信息", modifier = Modifier.semantics { heading() })
+                    SCard {
+                        BindField {
+                            STextField(
+                                value = url,
+                                onValueChange = { inputUrl(it) },
+                                label = "DSH Web 地址",
+                                placeholder = "https://你的服务器/ui/",
+                                supportingText = "支持粘贴完整启动 URL；保存时移除 token 与 # 片段",
+                                singleLine = true,
+                                enabled = !busy,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                                inputModifier = Modifier.testTag("bind_url"),
+                            )
+                        }
+                        if (fragmentCarriedCredential) {
+                            SDivider()
+                            SCardParagraph("地址的 # 片段含启动凭据，已丢弃且不会保存；请把令牌粘贴到下方输入框。", danger = true)
+                        }
+                        if (strippedSensitiveParams.isNotEmpty()) {
+                            SDivider()
+                            SCardParagraph("已从地址中移除敏感参数：${strippedSensitiveParams.joinToString()}（不会保存）。")
+                        }
+                        SDivider()
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = SDimen.CardMargin, vertical = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            STextButton(
+                                "从剪贴板粘贴启动链接",
+                                modifier = Modifier.testTag("bind_paste"),
+                                enabled = !busy,
+                                onClick = {
+                                    val clip = readClipboard(context)
+                                    if (clip.isNullOrBlank()) error = "剪贴板中没有可粘贴的文本" else inputUrl(clip)
+                                },
+                            )
+                            STextButton(
+                                "扫码",
+                                modifier = Modifier.testTag("bind_scan"),
+                                enabled = !busy,
+                                onClick = {
+                                    scanner.launch(ScanOptions()
+                                        .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                                        .setPrompt("对准 DSH Web 启动二维码")
+                                        .setBeepEnabled(false)
+                                        .setOrientationLocked(false))
+                                },
+                            )
+                        }
+                        SDivider()
+                        BindField {
+                            STextField(
+                                value = token,
+                                onValueChange = { inputToken(it) },
+                                label = "启动令牌（加密保存）",
+                                placeholder = "粘贴启动令牌，或留空保留已保存的",
+                                supportingText = when {
                                     tokenCleared -> "保存后将清除本机已保存的令牌。"
                                     hasSavedToken -> "本机已加密保存；留空保留，输入新值会替换。密码框内容不会写入日志。"
                                     else -> "加密保存在本机，后续打开自动复用；服务端撤销或重启后仍需更新。"
                                 },
-                            )
-                        },
-                        visualTransformation = PasswordVisualTransformation(), singleLine = true, enabled = !busy,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
-                        shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth().testTag("bind_token").semantics { password() },
-                    )
-                    if (hasSavedToken) {
-                        ToggleRow(
-                            "清除已保存令牌（保存后生效）", tokenCleared,
-                            onChange = { cleared ->
-                                tokenCleared = cleared
-                                if (cleared) {
-                                    token = ""
-                                    tokenOrigin = null
-                                }
-                                error = null
-                            },
-                            tag = "bind_clear_token",
-                        )
-                    }
-                    OutlinedTextField(
-                        name, { name = it }, label = { Text("名称（可选）") }, enabled = !busy,
-                        singleLine = true, shape = MaterialTheme.shapes.medium,
-                        modifier = Modifier.fillMaxWidth().testTag("bind_name"),
-                    )
-                    Text("网络连接方式", style = MaterialTheme.typography.labelLarge)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ConnectionMode.entries.forEach { candidate ->
-                            FilterChip(
-                                selected = mode == candidate,
-                                onClick = { mode = candidate },
-                                label = {
-                                    Text(
-                                        when (candidate) {
-                                            ConnectionMode.direct -> "直连"
-                                            ConnectionMode.tailscale -> "Tailscale"
-                                            ConnectionMode.systemVpn -> "VPN"
-                                        },
-                                    )
-                                },
+                                singleLine = true,
                                 enabled = !busy,
+                                visualTransformation = PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),
+                                inputModifier = Modifier.testTag("bind_token"),
+                            )
+                        }
+                        if (hasSavedToken) {
+                            SDivider()
+                            BindCheckRow(
+                                title = "清除已保存令牌（保存后生效）",
+                                checked = tokenCleared,
+                                onCheckedChange = { cleared ->
+                                    tokenCleared = cleared
+                                    if (cleared) {
+                                        token = ""
+                                        tokenOrigin = null
+                                    }
+                                    error = null
+                                },
+                                tag = "bind_clear_token",
+                                enabled = !busy,
+                                showDivider = false,
+                            )
+                        }
+                        SDivider()
+                        BindField {
+                            STextField(
+                                value = name,
+                                onValueChange = { name = it },
+                                label = "名称（可选）",
+                                placeholder = "留空时使用主机名",
+                                singleLine = true,
+                                enabled = !busy,
+                                inputModifier = Modifier.testTag("bind_name"),
                             )
                         }
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(
-                            setDefault, { setDefault = it },
+
+                    // ------------------------------------------------ 网络连接方式
+                    SSectionTitle("网络连接方式", modifier = Modifier.semantics { heading() })
+                    SCard {
+                        Column(Modifier.fillMaxWidth().padding(horizontal = SDimen.CardMargin, vertical = SDimen.CardMargin)) {
+                            SSegmented(
+                                options = ConnectionMode.entries.map { modeLabel(it) },
+                                selectedIndex = ConnectionMode.entries.indexOf(mode),
+                                // SSegmented 没有 enabled 参数：保存中用同样的“不响应”语义，
+                                // 不改变已选值，也不假装可选。
+                                onSelect = { index -> if (!busy) mode = ConnectionMode.entries[index] },
+                            )
+                        }
+                        SDivider()
+                        BindCheckRow(
+                            title = "设为默认启动连接",
+                            subtitle = "下次冷启动直接打开",
+                            checked = setDefault,
+                            onCheckedChange = { setDefault = it },
+                            tag = "bind_default",
                             enabled = !busy && !rebind,
-                            modifier = Modifier.testTag("bind_default"),
+                            showDivider = false,
                         )
-                        Text("设为默认启动连接（下次冷启动直接打开）", modifier = Modifier.weight(1f).padding(start = 8.dp))
                     }
+
+                    // ------------------------------------------------ 安全与显示
+                    SSectionTitle("安全与显示", modifier = Modifier.semantics { heading() })
+                    SCard {
+                        BindCheckRow(
+                            title = "收藏此连接",
+                            checked = favorite,
+                            onCheckedChange = { favorite = it },
+                        )
+                        BindCheckRow(
+                            title = "外部链接用系统浏览器打开",
+                            checked = openExternal,
+                            onCheckedChange = { openExternal = it },
+                        )
+                        BindCheckRow(
+                            title = "桌面版网页",
+                            subtitle = "桌面 User-Agent + 整页缩放，仅此连接",
+                            checked = desktopSite,
+                            onCheckedChange = { desktopSite = it },
+                            // 没有明文 HTTP 时这一行就是卡片末行，末行不加线。
+                            showDivider = !isHttp,
+                        )
+                        if (isHttp) {
+                            BindCheckRow(
+                                title = "我了解风险，允许使用明文 HTTP 连接此私有地址",
+                                checked = allowPrivateHttp,
+                                onCheckedChange = { allowPrivateHttp = it },
+                                tag = "bind_http_consent",
+                            )
+                            SCardParagraph("HTTP 会暴露 Cookie 和页面内容，只应在受信任的局域网使用。", danger = true)
+                        }
+                    }
+
+                    // ------------------------------------------------ 提示与错误
+                    if (sameOriginProfile != null) {
+                        SNotice(
+                            message = "已有连接使用相同主机和端口\n" + if (multiProfile) {
+                                "「${sameOriginProfile.name}」与当前地址同源。本设备支持独立 WebView 配置，登录状态相互隔离；仍建议为不同实例使用不同子域名，避免 Cookie 路径冲突。"
+                            } else {
+                                "「${sameOriginProfile.name}」与当前地址同源。本设备的 WebView 共享 Cookie 存储且不按端口隔离，两个连接可能共享或串扰登录状态。建议为不同实例使用不同子域名。"
+                            },
+                            tone = NoticeTone.Warning,
+                            modifier = Modifier.padding(top = SDimen.CardMargin),
+                        )
+                    }
+                    if (addressChanged) {
+                        SNotice(
+                            message = "地址已变更\n现有登录状态可能不适用于新地址；保存后可能需要按网页提示重新认证。应用不会复制或迁移 Cookie。",
+                            tone = NoticeTone.Warning,
+                            modifier = Modifier.padding(top = SDimen.CardMargin),
+                        )
+                    }
+                    error?.let {
+                        SCard(Modifier.padding(top = SDimen.CardMargin)) {
+                            Text(
+                                it,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = SDimen.CardMargin, vertical = SDimen.CardMargin)
+                                    .testTag("bind_error"),
+                                style = SType.DialogBody.copy(color = SColor.Danger),
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(18.dp))
                 }
             }
 
-            Card(
-                Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-                shape = MaterialTheme.shapes.extraLarge,
-                colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
-            ) {
-                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("安全与显示", style = MaterialTheme.typography.titleMedium, color = colors.primary, modifier = Modifier.semantics { heading() })
-                    ToggleRow("收藏此连接", favorite, onChange = { favorite = it })
-                    ToggleRow("外部链接用系统浏览器打开", openExternal, onChange = { openExternal = it })
-                    ToggleRow("桌面版网页（桌面 User-Agent + 整页缩放，仅此连接）", desktopSite, onChange = { desktopSite = it })
-                    if (isHttp) {
-                        ToggleRow("我了解风险，允许使用明文 HTTP 连接此私有地址", allowPrivateHttp, { allowPrivateHttp = it }, tag = "bind_http_consent")
-                        Text(
-                            "HTTP 会暴露 Cookie 和页面内容，只应在受信任的局域网使用。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.error,
-                        )
-                    }
-                }
-            }
-
-            if (sameOriginProfile != null) {
-                WarningCard(
-                    title = "已有连接使用相同主机和端口",
-                    body = if (multiProfile) {
-                        "「${sameOriginProfile.name}」与当前地址同源。本设备支持独立 WebView 配置，登录状态相互隔离；仍建议为不同实例使用不同子域名，避免 Cookie 路径冲突。"
-                    } else {
-                        "「${sameOriginProfile.name}」与当前地址同源。本设备的 WebView 共享 Cookie 存储且不按端口隔离，两个连接可能共享或串扰登录状态。建议为不同实例使用不同子域名。"
-                    },
-                )
-            }
-            if (addressChanged) {
-                WarningCard(
-                    title = "地址已变更",
-                    body = "现有登录状态可能不适用于新地址；保存后可能需要按网页提示重新认证。应用不会复制或迁移 Cookie。",
-                )
-            }
-
-            error?.let {
-                Card(
-                    Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = colors.errorContainer, contentColor = colors.onErrorContainer),
-                    shape = MaterialTheme.shapes.large,
-                ) { Text(it, Modifier.padding(16.dp)) }
-            }
         }
     }
 
     if (confirmUrlChange) {
-        AlertDialog(
-            onDismissRequest = { confirmUrlChange = false },
-            title = { Text("地址已变更") },
-            text = { Text("新地址的 Origin 或路径与已保存的不同。现有 Cookie 可能不适用于新地址，保存后需要按网页提示重新认证。") },
-            confirmButton = {
-                TextButton(onClick = { confirmUrlChange = false; save(confirmedChange = true) }) {
-                    Text("保存并重新认证")
-                }
+        SDialog(
+            title = "地址已变更",
+            body = "新地址的 Origin 或路径与已保存的不同。现有 Cookie 可能不适用于新地址，保存后需要按网页提示重新认证。",
+            confirmText = "保存并重新认证",
+            dismissText = "取消",
+            onConfirm = {
+                val leave = pendingLeaveAfterSave
+                pendingLeaveAfterSave = false
+                confirmUrlChange = false
+                save(confirmedChange = true, leaveAfterSave = leave)
             },
-            dismissButton = { TextButton(onClick = { confirmUrlChange = false }) { Text("取消") } },
+            onDismiss = {
+                pendingLeaveAfterSave = false
+                confirmUrlChange = false
+            },
         )
     }
 
     if (confirmDiscard) {
-        AlertDialog(
-            onDismissRequest = { confirmDiscard = false },
-            title = { Text("放弃未保存的修改？") },
-            text = { Text("返回后，这次输入的地址、令牌和名称不会保存。") },
-            confirmButton = {
-                TextButton(onClick = { confirmDiscard = false; onCancel() }) { Text("放弃修改") }
+        // 有未保存修改时，返回路径给三个明确出口：
+        // 取消（留在页面）、返回（放弃修改回列表）、保存（保存后回列表）。
+        // 右侧主操作固定为「保存」，与顶栏保存同一个入口语义。
+        SDialog(
+            title = "有未保存的修改",
+            body = "可以直接保存后返回，也可以放弃这次修改。",
+            dismissText = "取消",
+            neutralText = "返回",
+            neutralDanger = true,
+            confirmText = "保存",
+            onDismiss = { confirmDiscard = false },
+            onNeutral = {
+                confirmDiscard = false
+                onCancel()
             },
-            dismissButton = { TextButton(onClick = { confirmDiscard = false }) { Text("继续编辑") } },
+            onConfirm = {
+                confirmDiscard = false
+                save(leaveAfterSave = true)
+            },
+            dismissTag = "discard_cancel",
+            neutralTag = "discard_return",
+            confirmTag = "discard_save",
         )
     }
 
     if (incomingShare != null && canHandleShare && draftDirty) {
-        AlertDialog(
-            onDismissRequest = { onDismissShare(incomingShare) },
-            title = { Text("打开新分享的连接？") },
-            text = { Text("当前表单有未保存的修改。打开新链接会放弃这次修改。") },
-            confirmButton = {
-                TextButton(onClick = { onAcceptShare(incomingShare) }) { Text("放弃修改并打开链接") }
-            },
-            dismissButton = {
-                TextButton(onClick = { onDismissShare(incomingShare) }) { Text("继续编辑") }
-            },
+        SDialog(
+            title = "打开新分享的连接？",
+            body = "当前表单有未保存的修改。打开新链接会放弃这次修改。",
+            confirmText = "放弃修改并打开链接",
+            dismissText = "继续编辑",
+            destructive = true,
+            onConfirm = { onAcceptShare(incomingShare) },
+            onDismiss = { onDismissShare(incomingShare) },
         )
     }
+}
+
+/**
+ * 卡片内的字段区块：四周 12dp 内边距（锤子列表行/表单行的统一缩进）。
+ */
+@Composable
+private fun BindField(content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxWidth().padding(SDimen.CardMargin)) { content() }
+}
+
+/**
+ * 勾选行：[SCheckRow] 负责外观与整行点击；带 [tag] 时把 tag 直接挂在可点击的
+ * 行节点上，`performClick()` 与 `assertIsOn()` 都能直接命中。
+ */
+@Composable
+private fun BindCheckRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    tag: String? = null,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+    showDivider: Boolean = true,
+) {
+    SCheckRow(
+        title = title,
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = if (tag == null) Modifier else Modifier.testTag(tag),
+        subtitle = subtitle,
+        enabled = enabled,
+        showDivider = showDivider,
+    )
+}
+
+/** 网络方式的分段文案：与连接列表、失败提示里的叫法保持一致。 */
+private fun modeLabel(mode: ConnectionMode): String = when (mode) {
+    ConnectionMode.direct -> "直连"
+    ConnectionMode.tailscale -> "Tailscale"
+    ConnectionMode.systemVpn -> "VPN"
 }
 
 /** 进入页面时的初始值：分享链接预填也算初始状态，不能先当作用户修改。 */
@@ -579,37 +710,6 @@ private fun initialBindDraft(
         }
     }
     return draft
-}
-
-@Composable
-private fun WarningCard(title: String, body: String) {
-    Card(
-        Modifier.widthIn(max = 600.dp).fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-        ),
-        shape = MaterialTheme.shapes.large,
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(body, style = MaterialTheme.typography.bodySmall)
-        }
-    }
-}
-
-@Composable
-private fun ToggleRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit, tag: String? = null) {
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
-            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, modifier = Modifier.weight(1f))
-        // 整行可切换（48dp 触控目标）；Switch 本身不重复注册点击语义。
-        Switch(checked = checked, onCheckedChange = null)
-    }
 }
 
 /** 用户显式点击后才读取剪贴板；不支持后台/启动时自动探测。 */

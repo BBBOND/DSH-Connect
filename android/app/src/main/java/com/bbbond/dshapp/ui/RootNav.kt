@@ -1,5 +1,7 @@
 package com.bbbond.dshapp.ui
 
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -146,27 +148,27 @@ fun RootNav(navController: NavHostController = rememberNavController(), sharedUr
             else -> openSharedForm(url)
         }
     }
-    // 页面转场以水平滑动为主，淡入/淡出只做辅助；Android 14+ 的系统返回手势
-    // （预测性返回）会驱动同一套 enter/pop 转场，因此不能再只给默认的淡入淡出。
-    val motion = MaterialTheme.motionScheme
+    // 转场按 Smartisan OS 规范：层级页横推 300ms（新页先滑入空白、内容后 40% 淡入），
+    // 返回 270ms 减速；设置这类全屏页从底部升起 300ms，下面的页不动。
+    // Android 14+ 的预测性返回会驱动同一套 enter/pop 转场，不要在这里拦截返回。
+    val smooth = CubicBezierEasing(0.4f, 0f, 0.6f, 1f)      // ≈ (1 − cos πt)/2
+    val decelerate = CubicBezierEasing(0.33f, 1f, 0.68f, 1f) // decelerate cubic
     NavHost(
         navController,
         startDestination = Routes.PROFILE_LIST,
         enterTransition = {
-            slideInHorizontally(motion.defaultSpatialSpec<IntOffset>()) { it } +
-                fadeIn(motion.defaultEffectsSpec())
+            slideInHorizontally(tween(300, easing = smooth)) { it } +
+                fadeIn(tween(120, delayMillis = 180))
         },
         exitTransition = {
-            slideOutHorizontally(motion.defaultSpatialSpec<IntOffset>()) { -it / 4 } +
-                fadeOut(motion.defaultEffectsSpec())
+            slideOutHorizontally(tween(300, easing = smooth)) { -it / 3 }
         },
         popEnterTransition = {
-            slideInHorizontally(motion.defaultSpatialSpec<IntOffset>()) { -it / 4 } +
-                fadeIn(motion.defaultEffectsSpec())
+            slideInHorizontally(tween(270, easing = decelerate)) { -it / 3 }
         },
         popExitTransition = {
-            slideOutHorizontally(motion.defaultSpatialSpec<IntOffset>()) { it } +
-                fadeOut(motion.defaultEffectsSpec())
+            slideOutHorizontally(tween(270, easing = decelerate)) { it } +
+                fadeOut(tween(90, delayMillis = 180))
         },
     ) {
         composable(Routes.PROFILE_LIST) {
@@ -209,6 +211,7 @@ fun RootNav(navController: NavHostController = rememberNavController(), sharedUr
                 onCancel = { navController.popBackStack() },
             )
         }
+        // 设置页与其它层级页使用同一套水平转场：进从右向左、退向左，不再从底部升起。
         composable(Routes.SETTINGS) {
             SettingsScreen(onBack = { navController.popBackStack() })
         }

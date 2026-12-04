@@ -34,16 +34,18 @@ private fun CardsPreview() {
         sampleProfile("Office", "https://office.example.com/ui/", favorite = true),
         sampleProfile("Lab", "https://lab.example.com/ui/"),
     )
-    DSHAppTheme(UiSettings(glassEnabled = true)) {
+    DSHAppTheme(UiSettings()) {
         Surface(Modifier.fillMaxSize()) {
             Column(
                 Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 profiles.forEachIndexed { index, profile ->
-                    ConnectionCard(
+                    ConnectionRow(
                         profile = profile,
                         isDefault = index == 0,
+                        isFirst = index == 0,
+                        isLast = index == profiles.lastIndex,
                         onOpen = {},
                         onEdit = {},
                         onCopyAddress = {},

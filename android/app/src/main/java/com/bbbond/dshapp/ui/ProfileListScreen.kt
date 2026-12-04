@@ -4,9 +4,12 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -24,6 +27,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -40,6 +44,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -52,6 +58,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import com.bbbond.dshapp.R
 import com.bbbond.dshapp.model.ConnectionMode
 import com.bbbond.dshapp.model.ConnectionProfile
@@ -59,6 +67,25 @@ import com.bbbond.dshapp.model.ProfileStatus
 import com.bbbond.dshapp.store.MigrationIssue
 import com.bbbond.dshapp.store.ProfileRepository
 import com.bbbond.dshapp.token.UrlNormalizer
+import com.bbbond.dshapp.ui.smartisan.SAppBar
+import com.bbbond.dshapp.ui.smartisan.SAppBarText
+import com.bbbond.dshapp.ui.smartisan.SBarIcon
+import com.bbbond.dshapp.ui.smartisan.SMenu
+import com.bbbond.dshapp.ui.smartisan.SMenuDivider
+import com.bbbond.dshapp.ui.smartisan.SMenuItem
+import com.bbbond.dshapp.ui.smartisan.SCard
+import com.bbbond.dshapp.ui.smartisan.SChevron
+import com.bbbond.dshapp.ui.smartisan.SColor
+import com.bbbond.dshapp.ui.smartisan.SDialog
+import com.bbbond.dshapp.ui.smartisan.SEmptyState
+import com.bbbond.dshapp.ui.smartisan.SNotice
+import com.bbbond.dshapp.ui.smartisan.SPage
+import com.bbbond.dshapp.ui.smartisan.SPrimaryButton
+import com.bbbond.dshapp.ui.smartisan.SSecondaryButton
+import com.bbbond.dshapp.ui.smartisan.SPressable
+import com.bbbond.dshapp.ui.smartisan.SSectionTitle
+import com.bbbond.dshapp.ui.smartisan.SType
+import com.bbbond.dshapp.ui.smartisan.SToastHost
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.ZoneId
@@ -98,7 +125,7 @@ fun ProfileListScreen(
     }
     // 双栏选中项跨旋转/进程重建保留；默认连接作为初始选中。
     var selectedProfileId by rememberSaveable { mutableStateOf<String?>(null) }
-    val gridState = rememberLazyGridState()
+    val gridState = rememberLazyListState()
     val sidebarState = rememberLazyListState()
     val orderedProfiles = state.orderedProfiles
     val profileIds = state.profiles.map { it.id }
@@ -141,125 +168,113 @@ fun ProfileListScreen(
         val layout = remember(maxWidth, maxHeight, foldSpan, fontScale) {
             resolveHomeLayout(maxWidth.value, maxHeight.value, foldSpan, fontScale)
         }
-        // 滚动时收起标题栏，把纵向空间让给列表；回到顶部立即恢复。
-        val topBarScroll = TopAppBarDefaults.enterAlwaysScrollBehavior()
-        Scaffold(
-            modifier = Modifier.fillMaxSize().homeContentInsets(layout)
-                .nestedScroll(topBarScroll.nestedScrollConnection),
-            containerColor = Color.Transparent,
-            topBar = {
-                // 纵向折痕双栏时，顶部栏会横跨铰链；改由侧栏顶部承载标题与设置入口。
+        SPage(modifier = Modifier.fillMaxSize().homeContentInsets(layout)) {
+            Column(Modifier.fillMaxSize().statusBarsPadding()) {
+                // 纵向折痕双栏时顶部栏会横跨铰链，改由侧栏顶部承载标题与设置入口。
                 if (layout.mode != HomeLayoutMode.FoldDualPane) {
-                    TopAppBar(
-                        title = { Text(stringResource(R.string.app_name)) },
+                    SAppBar(
+                        title = stringResource(R.string.app_name),
                         actions = {
-                            IconButton(onClick = onSettings, modifier = Modifier.heightIn(min = 48.dp)) {
-                                Icon(Icons.Default.Settings, contentDescription = "设置")
-                            }
-                        },
-                        // 静止时融进液态玻璃背景；滚动后由 M3 自动切换为不透明容器色。
-                        colors = TopAppBarDefaults.topAppBarColors(
-                            containerColor = Color.Transparent,
-                            scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        ),
-                        scrollBehavior = topBarScroll,
-                    )
-                }
-            },
-            snackbarHost = { SnackbarHost(snackbar) },
-            floatingActionButton = {
-                ExtendedFloatingActionButton(
-                    onClick = onAdd,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) },
-                    text = { Text("添加连接") },
-                )
-            },
-        ) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding)) {
-                if (layout.isDualPane) {
-                    ConnectionHomeDualPane(
-                        layout = layout,
-                        profiles = orderedProfiles,
-                        defaultProfileId = state.defaultProfileId,
-                        selectedProfileId = selectedProfileId,
-                        sidebarState = sidebarState,
-                        migrationIssue = migrationIssue,
-                        isolationNotice = isolationNotice,
-                        onSelect = { selected -> selectedProfileId = selected },
-                        onOpen = onOpen,
-                        onEdit = onEdit,
-                        onCopyAddress = ::copyAddress,
-                        onToggleFavorite = { profile ->
-                            if (!repo.toggleFavorite(profile.id)) {
-                                scope.launch { snackbar.showSnackbar("收藏状态保存失败，未更改") }
-                            }
-                        },
-                        onSetDefault = { profile ->
-                            if (state.defaultProfileId == profile.id) {
-                                if (!repo.clearDefault()) scope.launch { snackbar.showSnackbar("取消默认失败，未更改") }
-                            } else {
-                                changeDefault(profile.id)
-                            }
-                        },
-                        onClearSession = { profile -> pendingClearSessionId = profile.id },
-                        onDelete = { profile -> pendingDeleteId = profile.id },
-                        onRetryMigration = retryMigration,
-                        onDismissMigration = { migrationIssue = null },
-                        onSettings = onSettings,
-                    )
-                } else {
-                    // 自适应列数：按单卡最小可读宽度推列，折叠/平板/分屏自动得到合适列数。
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 320.dp),
-                        state = gridState,
-                        modifier = Modifier.fillMaxSize().testTag("profile_grid"),
-                        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 104.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        if (orderedProfiles.isEmpty()) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                EmptyConnectionsCard()
-                            }
-                        }
-                        migrationIssue?.let { issue ->
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                MigrationNoticeCard(
-                                    message = issue.message ?: "旧加密库迁移未完成，当前连接数据仍可使用。",
-                                    onRetry = retryMigration,
-                                    onDismiss = { migrationIssue = null },
+                            SBarIcon(contentDescription = "设置", onClick = onSettings) {
+                                Icon(
+                                    Icons.Default.Settings,
+                                    contentDescription = null,
+                                    tint = SColor.TextTitle,
+                                    modifier = Modifier.size(22.dp),
                                 )
                             }
-                        }
-                        isolationNotice?.let { notice ->
-                            item(span = { GridItemSpan(maxLineSpan) }) {
-                                IsolationNoticeCard(notice)
+                        },
+                    )
+                }
+                Box(Modifier.weight(1f)) {
+                    if (layout.isDualPane) {
+                        ConnectionHomeDualPane(
+                            layout = layout,
+                            profiles = orderedProfiles,
+                            defaultProfileId = state.defaultProfileId,
+                            selectedProfileId = selectedProfileId,
+                            sidebarState = sidebarState,
+                            migrationIssue = migrationIssue,
+                            isolationNotice = isolationNotice,
+                            onSelect = { selected -> selectedProfileId = selected },
+                            onOpen = onOpen,
+                            onEdit = onEdit,
+                            onCopyAddress = ::copyAddress,
+                            onToggleFavorite = { profile ->
+                                if (!repo.toggleFavorite(profile.id)) {
+                                    scope.launch { snackbar.showSnackbar("收藏状态保存失败，未更改") }
+                                }
+                            },
+                            onSetDefault = { profile ->
+                                if (state.defaultProfileId == profile.id) {
+                                    if (!repo.clearDefault()) scope.launch { snackbar.showSnackbar("取消默认失败，未更改") }
+                                } else changeDefault(profile.id)
+                            },
+                            onClearSession = { profile -> pendingClearSessionId = profile.id },
+                            onDelete = { profile -> pendingDeleteId = profile.id },
+                            onRetryMigration = retryMigration,
+                            onDismissMigration = { migrationIssue = null },
+                            onSettings = onSettings,
+                        )
+                    } else {
+                        // 通栏列表：行高 60dp，分隔线缩进 12dp，分组首尾行圆角。
+                        LazyColumn(
+                            state = gridState,
+                            modifier = Modifier.fillMaxSize().testTag("profile_grid"),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
+                        ) {
+                            if (orderedProfiles.isEmpty()) {
+                                item {
+                                    SEmptyState(
+                                        title = "还没有连接",
+                                        description = "添加一个 DSH Web 地址，或扫描终端打印的启动二维码。",
+                                        actionText = "添加连接",
+                                        onAction = onAdd,
+                                    )
+                                }
+                            }
+                            migrationIssue?.let { issue ->
+                                item {
+                                    SNotice(
+                                        message = issue.message ?: "旧加密库迁移未完成，当前连接数据仍可使用。",
+                                        onRetry = retryMigration,
+                                        onDismiss = { migrationIssue = null },
+                                    )
+                                }
+                            }
+                            isolationNotice?.let { notice ->
+                                item { SNotice(notice) }
+                            }
+                            if (orderedProfiles.isNotEmpty()) {
+                                item { SSectionTitle("已保存连接") }
+                                itemsIndexed(orderedProfiles, key = { _, profile -> profile.id }) { index, profile ->
+                                    ConnectionRow(
+                                        profile = profile,
+                                        isDefault = state.defaultProfileId == profile.id,
+                                        isFirst = index == 0,
+                                        isLast = index == orderedProfiles.lastIndex,
+                                        onOpen = { onOpen(profile.id) },
+                                        onEdit = { onEdit(profile.id) },
+                                        onCopyAddress = { copyAddress(profile) },
+                                        onToggleFavorite = {
+                                            if (!repo.toggleFavorite(profile.id)) {
+                                                scope.launch { snackbar.showSnackbar("收藏状态保存失败，未更改") }
+                                            }
+                                        },
+                                        onSetDefault = {
+                                            if (state.defaultProfileId == profile.id) {
+                                                if (!repo.clearDefault()) scope.launch { snackbar.showSnackbar("取消默认失败，未更改") }
+                                            } else changeDefault(profile.id)
+                                        },
+                                        onClearSession = { pendingClearSessionId = profile.id },
+                                        onDelete = { pendingDeleteId = profile.id },
+                                    )
+                                }
+                                item { AddConnectionRow(onAdd) }
                             }
                         }
-                        items(orderedProfiles, key = { it.id }) { profile ->
-                            ConnectionCard(
-                                profile = profile,
-                                isDefault = state.defaultProfileId == profile.id,
-                                onOpen = { onOpen(profile.id) },
-                                onEdit = { onEdit(profile.id) },
-                                onCopyAddress = { copyAddress(profile) },
-                                onToggleFavorite = {
-                                    if (!repo.toggleFavorite(profile.id)) {
-                                        scope.launch { snackbar.showSnackbar("收藏状态保存失败，未更改") }
-                                    }
-                                },
-                                onSetDefault = {
-                                    if (state.defaultProfileId == profile.id) {
-                                        if (!repo.clearDefault()) scope.launch { snackbar.showSnackbar("取消默认失败，未更改") }
-                                    } else changeDefault(profile.id)
-                                },
-                                onClearSession = { pendingClearSessionId = profile.id },
-                                onDelete = { pendingDeleteId = profile.id },
-                            )
-                        }
                     }
+                    SToastHost(snackbar)
                 }
             }
         }
@@ -269,88 +284,71 @@ fun ProfileListScreen(
     pendingClearSession?.let { target ->
         if (!multiProfile) {
             // 共享 WebView 存储无法只清理一个 Origin：直接说明范围，不执行会误伤同主机连接的操作。
-            AlertDialog(
-                onDismissRequest = { pendingClearSessionId = null },
-                title = { Text("无法只清除此连接") },
-                text = {
-                    Text(
-                        "当前设备的 System WebView 共享 Cookie 存储，无法只针对一个连接清理登录状态。" +
-                            "强制清理会同时退出同主机（不同端口）的其他连接。" +
-                            "如果确认要退出全部登录，请使用设置中的“清除所有网页数据”。",
-                    )
-                },
-                confirmButton = {
-                    TextButton(onClick = { pendingClearSessionId = null; onSettings() }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Text("打开设置")
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { pendingClearSessionId = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") }
-                },
+            SDialog(
+                title = "无法只清除此连接",
+                body = "当前设备的 System WebView 共享 Cookie 存储，无法只针对一个连接清理登录状态。" +
+                    "强制清理会同时退出同主机（不同端口）的其他连接。" +
+                    "如果确认要退出全部登录，请使用设置中的“清除所有网页数据”。",
+                confirmText = "打开设置",
+                dismissText = "取消",
+                onConfirm = { pendingClearSessionId = null; onSettings() },
+                onDismiss = { pendingClearSessionId = null },
             )
         } else {
-            AlertDialog(
-                onDismissRequest = { pendingClearSessionId = null },
-                title = { Text("清除此连接的登录状态？") },
-                text = {
-                    Text(
-                        "只清理「${target.name}」自己的独立 WebView 配置（Cookie / 站点存储 / IndexedDB），" +
-                            "不会影响其他连接。连接配置保留。",
-                    )
+            SDialog(
+                title = "清除此连接的登录状态？",
+                body = "只清理「${target.name}」自己的独立 WebView 配置（Cookie / 站点存储 / IndexedDB），" +
+                    "不会影响其他连接。连接配置保留。",
+                confirmText = "清除",
+                dismissText = "取消",
+                destructive = true,
+                onConfirm = {
+                    pendingClearSessionId = null
+                    val cleared = WebViewSessions.clearProfile(context, target.id, target.baseUrl)
+                    scope.launch {
+                        snackbar.showSnackbar(
+                            if (cleared) "已清除「${target.name}」的登录状态；连接配置保留"
+                            else "无法自动清理该连接的网页数据，可在设置中手动处理",
+                        )
+                    }
                 },
-                confirmButton = {
-                    TextButton(onClick = {
-                        pendingClearSessionId = null
-                        val cleared = WebViewSessions.clearProfile(context, target.id, target.baseUrl)
-                        scope.launch {
-                            snackbar.showSnackbar(
-                                if (cleared) "已清除「${target.name}」的登录状态；连接配置保留"
-                                else "无法自动清理该连接的网页数据，可在设置中手动处理",
-                            )
-                        }
-                    }, modifier = Modifier.heightIn(min = 48.dp)) { Text("清除", color = MaterialTheme.colorScheme.error) }
-                },
-                dismissButton = { TextButton(onClick = { pendingClearSessionId = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") } },
+                onDismiss = { pendingClearSessionId = null },
             )
         }
     }
 
     val pendingDelete = state.profiles.firstOrNull { it.id == pendingDeleteId }
     pendingDelete?.let { target ->
-        AlertDialog(
-            onDismissRequest = { pendingDeleteId = null },
-            title = { Text("删除连接？") },
-            text = {
-                Text(
-                    "只移除「${target.name}」的配置与本应用保存的该连接凭据。" +
-                        if (multiProfile) {
-                            "本设备支持独立 WebView 配置，会同时清理该连接自己的网页数据，其他连接不受影响。"
-                        } else {
-                            "本设备共享 WebView 存储，为避免误伤同主机的其他连接，删除时保留全部网页 Cookie 与站点数据；如需清除登录，请在该连接菜单或设置中明确操作。"
-                        },
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    pendingDeleteId = null
-                    if (!repo.remove(target.id)) {
-                        scope.launch { snackbar.showSnackbar("删除失败：${repo.lastWriteError?.message ?: "存储错误"}，配置保留") }
-                    } else {
-                        val cleared = WebViewSessions.deleteProfileData(context, target.id, target.baseUrl)
-                        scope.launch {
-                            snackbar.showSnackbar(
-                                when {
-                                    !multiProfile ->
-                                        "配置已删除；共享网页数据未清理，如需清登录请在设置或该连接菜单明确操作"
-                                    cleared -> "已删除「${target.name}」及其独立 WebView 数据"
-                                    else -> "已删除「${target.name}」的配置；独立 WebView 数据未能完全清理，可在设置中手动处理"
-                                },
-                            )
-                        }
+        SDialog(
+            title = "删除连接？",
+            body = "只移除「${target.name}」的配置与本应用保存的该连接凭据。" +
+                if (multiProfile) {
+                    "本设备支持独立 WebView 配置，会同时清理该连接自己的网页数据，其他连接不受影响。"
+                } else {
+                    "本设备共享 WebView 存储，为避免误伤同主机的其他连接，删除时保留全部网页 Cookie 与站点数据；如需清除登录，请在该连接菜单或设置中明确操作。"
+                },
+            confirmText = "删除",
+            dismissText = "取消",
+            destructive = true,
+            onConfirm = {
+                pendingDeleteId = null
+                if (!repo.remove(target.id)) {
+                    scope.launch { snackbar.showSnackbar("删除失败：${repo.lastWriteError?.message ?: "存储错误"}，配置保留") }
+                } else {
+                    val cleared = WebViewSessions.deleteProfileData(context, target.id, target.baseUrl)
+                    scope.launch {
+                        snackbar.showSnackbar(
+                            when {
+                                !multiProfile ->
+                                    "配置已删除；共享网页数据未清理，如需清登录请在设置或该连接菜单明确操作"
+                                cleared -> "已删除「${target.name}」及其独立 WebView 数据"
+                                else -> "已删除「${target.name}」的配置；独立 WebView 数据未能完全清理，可在设置中手动处理"
+                            },
+                        )
                     }
-                }, modifier = Modifier.heightIn(min = 48.dp)) { Text("删除", color = MaterialTheme.colorScheme.error) }
+                }
             },
-            dismissButton = { TextButton(onClick = { pendingDeleteId = null }, modifier = Modifier.heightIn(min = 48.dp)) { Text("取消") } },
+            onDismiss = { pendingDeleteId = null },
         )
     }
 }
@@ -411,31 +409,35 @@ fun ConnectionHomeDualPane(
                 ) {
                     Text(
                         stringResource(R.string.app_name),
-                        style = MaterialTheme.typography.titleMedium,
+                        style = SType.RowTitle.copy(
+                            fontSize = 17.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            color = SColor.TextTitle,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(
-                        onClick = onSettings,
-                        modifier = Modifier.heightIn(min = 48.dp).testTag("sidebar_settings"),
-                    ) {
-                        Icon(Icons.Default.Settings, contentDescription = "设置")
+                    SBarIcon(contentDescription = "设置", onClick = onSettings, modifier = Modifier.testTag("sidebar_settings")) {
+                        Icon(
+                            Icons.Default.Settings,
+                            contentDescription = null,
+                            tint = SColor.TextTitle,
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
                 }
             }
             Text(
                 "已保存连接",
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp).semantics { heading() },
+                style = SType.SectionTitle,
+                modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp).semantics { heading() },
             )
             if (profiles.isEmpty()) {
                 Text(
                     "还没有连接，点击右下角「添加连接」开始。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                    style = SType.Hint,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                 )
             }
             LazyColumn(
@@ -460,8 +462,9 @@ fun ConnectionHomeDualPane(
                 .fillMaxHeight()
                 // 横向折痕时详情内容（含背景）只落在较高一侧；列表仍保持全高。
                 .padding(top = layout.detailTopInsetDp.dp, bottom = layout.detailBottomInsetDp.dp)
-                .clip(MaterialTheme.shapes.extraLarge)
-                .background(MaterialTheme.colorScheme.surfaceContainerLow),
+                .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+                .background(SColor.Card)
+                .border(0.8.dp, SColor.Border, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
         ) {
             Column(
                 modifier = Modifier
@@ -508,13 +511,13 @@ private fun MigrationNoticeCardHost(
     onDismiss: () -> Unit,
 ) {
     migrationIssue?.let { issue ->
-        MigrationNoticeCard(
+        SNotice(
             message = issue.message ?: "旧加密库迁移未完成，当前连接数据仍可使用。",
             onRetry = onRetry,
             onDismiss = onDismiss,
         )
     }
-    isolationNotice?.let { notice -> IsolationNoticeCard(notice) }
+    isolationNotice?.let { SNotice(it) }
 }
 
 @Composable
@@ -524,51 +527,77 @@ private fun ConnectionSidebarRow(
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val bg = when {
+        pressed || isSelected -> SColor.ListPressed
+        else -> Color.Transparent
+    }
+    val fg = if (pressed || isSelected) Color.White else Color.Unspecified
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(MaterialTheme.shapes.large)
-            .background(if (isSelected) colors.primaryContainer.copy(alpha = 0.55f) else Color.Transparent)
-            .selectable(selected = isSelected, role = Role.Button, onClick = onClick)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+            .background(bg)
+            .selectable(
+                selected = isSelected,
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .testTag("sidebar_row_${profile.id}")
-            .padding(horizontal = 10.dp, vertical = 12.dp),
+            .padding(horizontal = 10.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Icon(
-            if (profile.connectionMode == ConnectionMode.direct) Icons.Outlined.Public else Icons.Outlined.VpnKey,
-            contentDescription = null,
-            tint = colors.primary,
-            modifier = Modifier.size(20.dp),
-        )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.material3.LocalContentColor provides fg
+        ) {
+            Icon(
+                if (profile.connectionMode == ConnectionMode.direct) Icons.Outlined.Public else Icons.Outlined.VpnKey,
+                contentDescription = null,
+                tint = if (pressed || isSelected) Color.White else SColor.IconGray,
+                modifier = Modifier.size(18.dp),
+            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        profile.name,
+                        style = SType.RowTitle.copy(
+                            fontSize = 15.sp,
+                            color = if (pressed || isSelected) Color.White else SColor.TextBody,
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).testTag("profile_name_${profile.id}"),
+                    )
+                    if (isDefault) {
+                        Text(
+                            "默认",
+                            style = SType.Hint.copy(
+                                fontSize = 11.sp,
+                                color = if (pressed || isSelected) Color.White else SColor.TextSubtitle,
+                            ),
+                            modifier = Modifier.padding(start = 6.dp),
+                        )
+                    }
+                }
                 Text(
-                    profile.name,
-                    style = MaterialTheme.typography.titleSmall,
+                    UrlNormalizer.displayAddress(profile.baseUrl) ?: "地址无效，请编辑连接",
+                    style = SType.Hint.copy(
+                        fontSize = 11.sp,
+                        color = if (pressed || isSelected) Color.White else SColor.TextSubtitle,
+                    ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).testTag("profile_name_${profile.id}"),
                 )
-                if (isDefault) {
+                if (profile.status == ProfileStatus.invalid) {
                     Text(
-                        "默认",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.primary,
-                        modifier = Modifier.padding(start = 6.dp),
+                        "需重新认证",
+                        style = SType.Hint.copy(fontSize = 11.sp, color = if (pressed || isSelected) Color.White else SColor.Danger),
                     )
                 }
-            }
-            Text(
-                UrlNormalizer.displayAddress(profile.baseUrl) ?: "地址无效，请编辑连接",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (profile.status == ProfileStatus.invalid) {
-                Text("需重新认证", style = MaterialTheme.typography.labelSmall, color = colors.error)
             }
         }
     }
@@ -586,96 +615,86 @@ private fun ConnectionDetailContent(
     onClearSession: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(
                 if (profile.connectionMode == ConnectionMode.direct) Icons.Outlined.Public else Icons.Outlined.VpnKey,
                 contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(36.dp),
+                tint = SColor.IconGray,
+                modifier = Modifier.size(28.dp),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         profile.name,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = androidx.compose.ui.text.TextStyle(
+                            fontSize = 20.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            color = SColor.TextBody,
+                        ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f, fill = false),
                     )
                     if (isDefault) {
-                        Surface(
-                            shape = CircleShape,
-                            color = colors.primaryContainer,
-                            contentColor = colors.onPrimaryContainer,
-                            modifier = Modifier
-                                .padding(start = 8.dp)
-                                .semantics { contentDescription = "默认启动连接" },
-                        ) {
-                            Text("默认", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
-                        }
+                        Text(
+                            "默认",
+                            style = SType.Hint.copy(fontSize = 11.sp, color = SColor.TextSubtitle),
+                            modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = "默认启动连接" },
+                        )
                     }
                 }
-                Text(modeLabel(profile.connectionMode), style = MaterialTheme.typography.labelMedium, color = colors.primary)
+                Text(modeLabel(profile.connectionMode), style = SType.Hint.copy(fontSize = 12.sp, color = SColor.BlueText))
             }
-            IconButton(onClick = onCopyAddress, modifier = Modifier.size(48.dp).testTag("detail_copy_address")) {
-                Icon(Icons.Default.ContentCopy, contentDescription = "复制地址")
+            SBarIcon(contentDescription = "复制地址", onClick = onCopyAddress, modifier = Modifier.testTag("detail_copy_address")) {
+                Icon(Icons.Default.ContentCopy, contentDescription = null, tint = SColor.TextTitle, modifier = Modifier.size(20.dp))
             }
         }
         Text(
             UrlNormalizer.displayAddress(profile.baseUrl) ?: "地址无效，请编辑连接",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSurfaceVariant,
+            style = SType.RowSubtitle.copy(fontSize = 13.sp),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         profile.lastOpenedAt?.let {
-            Text("上次访问 ${formatLastOpened(it)}", style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+            Text("上次访问 ${formatLastOpened(it)}", style = SType.Hint)
         }
         if (profile.status == ProfileStatus.invalid) {
-            Text("需重新认证", style = MaterialTheme.typography.labelMedium, color = colors.error)
+            Text("需重新认证", style = SType.Hint.copy(color = SColor.Danger))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Button(
-                onClick = onOpen,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("detail_open"),
-            ) { Text("打开") }
-            OutlinedButton(
-                onClick = onEdit,
-                modifier = Modifier.heightIn(min = 48.dp).testTag("detail_edit"),
-            ) { Text("编辑") }
+            SPrimaryButton("打开", modifier = Modifier.weight(1f).testTag("detail_open"), onClick = onOpen)
+            SSecondaryButton("编辑", modifier = Modifier.weight(1f).testTag("detail_edit"), onClick = onEdit)
         }
-        HorizontalDivider()
-        Text("连接管理", style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+        Box(Modifier.fillMaxWidth().height(0.8.dp).background(SColor.Divider))
+        Text("连接管理", style = SType.SectionTitle, modifier = Modifier.semantics { heading() })
         DetailAction(
             tag = "detail_default",
             label = if (isDefault) "取消默认" else "设为默认",
-            tint = colors.onSurface,
+            tint = SColor.TextBody,
             onClick = onSetDefault,
         )
         DetailAction(
             tag = "detail_favorite",
             label = if (profile.favorite) "取消收藏" else "收藏",
-            tint = colors.onSurface,
+            tint = SColor.TextBody,
             onClick = onToggleFavorite,
         )
         DetailAction(
             tag = "detail_clear_session",
             label = "清除此连接的登录状态",
-            tint = colors.onSurface,
+            tint = SColor.TextBody,
             onClick = onClearSession,
         )
         DetailAction(
             tag = "detail_delete",
             label = "删除",
-            tint = colors.error,
+            tint = SColor.Danger,
             onClick = onDelete,
         )
         Text(
             "首次连接可能需要在 DSH Web 中完成登录",
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.onSurfaceVariant,
+            style = SType.Hint,
         )
     }
 }
@@ -687,85 +706,43 @@ private fun DetailAction(
     tint: Color,
     onClick: () -> Unit,
 ) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag(tag),
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+            .background(if (pressed) SColor.ListPressed else Color.Transparent)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .testTag(tag)
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = tint, style = MaterialTheme.typography.bodyLarge)
-        }
+        Text(
+            label,
+            style = SType.RowTitle.copy(
+                fontSize = 15.sp,
+                color = if (pressed) Color.White else tint,
+            ),
+        )
     }
 }
 
 @Composable
 internal fun EmptyConnectionsCard() {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-    ) {
-        Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("还没有连接", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
-            Text(
-                "添加一个 DSH Web 地址，开始远程使用。启动令牌会加密保存在本机，供后续登录复用。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "可直连，也可通过 Tailscale、WireGuard 或已连接的系统 VPN 访问。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
+    SEmptyState(
+        title = "还没有连接",
+        description = "添加一个 DSH Web 地址，或扫描终端打印的启动二维码。",
+    )
 }
 
 @Composable
-private fun MigrationNoticeCard(message: String, onRetry: () -> Unit, onDismiss: () -> Unit) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-        ),
-    ) {
-        Row(
-            Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text("旧数据迁移提示", style = MaterialTheme.typography.titleSmall)
-                Text(message, style = MaterialTheme.typography.bodySmall)
-            }
-            TextButton(onClick = onRetry, modifier = Modifier.heightIn(min = 48.dp)) { Text("重试") }
-            IconButton(onClick = onDismiss, modifier = Modifier.heightIn(min = 48.dp)) {
-                Icon(Icons.Default.Close, contentDescription = "关闭迁移提示")
-            }
-        }
-    }
-}
-
-@Composable
-private fun IsolationNoticeCard(text: String) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-        ),
-    ) {
-        Text(text, Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-internal fun ConnectionCard(
+internal fun ConnectionRow(
     profile: ConnectionProfile,
     isDefault: Boolean,
+    isFirst: Boolean,
+    isLast: Boolean,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
     onCopyAddress: () -> Unit,
@@ -774,165 +751,198 @@ internal fun ConnectionCard(
     onClearSession: () -> Unit,
     onDelete: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
     var menuOpen by rememberSaveable { mutableStateOf(false) }
-    val shape = MaterialTheme.shapes.extraLarge
-    Box {
-        Card(
-            // 先按卡片圆角裁剪，再挂点击：否则水波纹会被裁成直角矩形，与圆角卡片对不上。
-            modifier = Modifier
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val shape = when {
+        isFirst && isLast -> androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
+        isFirst -> androidx.compose.foundation.shape.RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
+        isLast -> androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)
+        else -> androidx.compose.ui.graphics.RectangleShape
+    }
+    val fg = if (pressed) Color.White else Color.Unspecified
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp)
+            .clip(shape)
+            .background(if (pressed) SColor.ListPressed else SColor.Card)
+            .drawBehind {
+                // 分组卡片只画外轮廓：行与行之间由下一行的上边线承担，
+                // 避免相邻两行各画一条边造成 1.6dp 的粗线。
+                val stroke = 0.8.dp.toPx()
+                val half = stroke / 2f
+                val w = size.width
+                val h = size.height
+                drawLine(SColor.Border, Offset(half, 0f), Offset(half, h), stroke)
+                drawLine(SColor.Border, Offset(w - half, 0f), Offset(w - half, h), stroke)
+                if (!isFirst) drawLine(SColor.Border, Offset(0f, half), Offset(w, half), stroke)
+                if (isLast) drawLine(SColor.Border, Offset(0f, h - half), Offset(w, h - half), stroke)
+            },
+    ) {
+        Row(
+            Modifier
                 .fillMaxWidth()
-                .testTag("profile_item_${profile.id}")
-                .clip(shape)
+                .heightIn(min = 60.dp)
                 .combinedClickable(
+                    interactionSource = interaction,
+                    indication = null,
                     onClickLabel = "打开",
                     onLongClickLabel = "管理",
                     onClick = onOpen,
                     onLongClick = { menuOpen = true },
-                ),
-            shape = shape,
-            colors = CardDefaults.cardColors(containerColor = colors.surfaceContainerLow),
+                )
+                .testTag("profile_item_${profile.id}")
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                profile.name,
-                                style = MaterialTheme.typography.titleMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false).testTag("profile_name_${profile.id}"),
-                            )
-                            if (isDefault) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = colors.primaryContainer,
-                                    contentColor = colors.onPrimaryContainer,
-                                    modifier = Modifier
-                                        .padding(start = 8.dp)
-                                        .semantics { contentDescription = "默认启动连接" },
-                                ) {
-                                    Text("默认", Modifier.padding(horizontal = 8.dp, vertical = 3.dp), style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                        Text(
-                            UrlNormalizer.displayAddress(profile.baseUrl) ?: "地址无效，请编辑连接",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                if (profile.connectionMode == ConnectionMode.direct) Icons.Outlined.Public else Icons.Outlined.VpnKey,
-                                contentDescription = null,
-                                tint = colors.primary,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Text(modeLabel(profile.connectionMode), style = MaterialTheme.typography.labelMedium, color = colors.primary)
-                            profile.lastOpenedAt?.let {
-                                Text(
-                                    "上次访问 ${formatLastOpened(it)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.onSurfaceVariant,
-                                )
-                            }
-                            if (profile.status == ProfileStatus.invalid) {
-                                Text("需重新认证", style = MaterialTheme.typography.labelMedium, color = colors.error)
-                            }
-                        }
-                    }
-                        Box {
-                            IconButton(
-                                onClick = { menuOpen = true },
-                                modifier = Modifier.size(48.dp).testTag("profile_menu_${profile.id}"),
-                            ) {
-                                Icon(
-                                    Icons.Default.MoreVert,
-                                    contentDescription = "管理「${profile.name}」",
-                                )
-                            }
-                            DropdownMenu(
-                                expanded = menuOpen,
-                                onDismissRequest = { menuOpen = false },
-                                shape = MaterialTheme.shapes.medium,
-                            ) {
-                                ProfileMenuItem(
-                                    label = "打开",
-                                    icon = Icons.Outlined.OpenInNew,
-                                    tag = "menu_open",
-                                ) { menuOpen = false; onOpen() }
-                                ProfileMenuItem(
-                                    label = "编辑",
-                                    icon = Icons.Outlined.Edit,
-                                    tag = "menu_edit",
-                                ) { menuOpen = false; onEdit() }
-                                ProfileMenuItem(
-                                    label = if (isDefault) "取消默认" else "设为默认",
-                                    icon = if (isDefault) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                    tag = "menu_default",
-                                ) { menuOpen = false; onSetDefault() }
-                                ProfileMenuItem(
-                                    label = "复制地址",
-                                    icon = Icons.Outlined.ContentCopy,
-                                    tag = "menu_copy_address",
-                                ) { menuOpen = false; onCopyAddress() }
-                                ProfileMenuItem(
-                                    label = if (profile.favorite) "取消收藏" else "收藏",
-                                    icon = if (profile.favorite) Icons.Filled.Star else Icons.Outlined.StarOutline,
-                                    tag = "menu_favorite",
-                                ) { menuOpen = false; onToggleFavorite() }
-                                ProfileMenuItem(
-                                    label = "清除登录状态",
-                                    icon = Icons.Outlined.Logout,
-                                    tag = "menu_clear_session",
-                                ) { menuOpen = false; onClearSession() }
-                                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                                ProfileMenuItem(
-                                    label = "删除连接",
-                                    icon = Icons.Outlined.Delete,
-                                    tag = "menu_delete",
-                                    tint = colors.error,
-                                ) { menuOpen = false; onDelete() }
-                            }
-                        }
-                }
+            // 36dp 首字母圆牌：锤子列表的左侧图标位。
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                    .background(if (pressed) SColor.AvatarPressed else SColor.AvatarBg),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    profile.name.take(1).uppercase(),
+                    style = androidx.compose.ui.text.TextStyle(
+                        fontSize = 16.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        color = if (pressed) Color.White else SColor.TextSubtitle,
+                    ),
+                )
+            }
+            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) { Text("打开") }
-                    Spacer(Modifier.weight(1f))
-                    IconButton(onClick = onToggleFavorite, modifier = Modifier.size(48.dp)) {
-                        Icon(
-                            if (profile.favorite) Icons.Default.Star else Icons.Outlined.StarOutline,
-                            contentDescription = if (profile.favorite) "取消收藏" else "收藏",
-                            tint = if (profile.favorite) colors.primary else colors.onSurfaceVariant,
+                    Text(
+                        profile.name,
+                        style = if (pressed) SType.RowTitlePressed else SType.RowTitle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).testTag("profile_name_${profile.id}"),
+                    )
+                    if (isDefault) {
+                        Text(
+                            "默认",
+                            style = SType.Hint.copy(
+                                fontSize = 11.sp,
+                                color = if (pressed) Color.White else SColor.TextSubtitle,
+                            ),
+                            modifier = Modifier.padding(start = 8.dp),
                         )
                     }
+                    profile.status.takeIf { it == ProfileStatus.invalid }?.let {
+                        Text(
+                            "需重新认证",
+                            style = SType.Hint.copy(fontSize = 11.sp, color = if (pressed) Color.White else SColor.Danger),
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
+                }
+                Text(
+                    UrlNormalizer.displayAddress(profile.baseUrl) ?: "地址无效，请编辑连接",
+                    style = SType.RowSubtitle.copy(color = if (pressed) Color.White else SColor.TextSubtitle),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            // 菜单必须和触发它的按钮放进同一个 Box：DropdownMenu 用父节点左上角做锚点，
+            // 放到行外层会让菜单从卡片左边弹出来。
+            Box {
+                SBarIcon(
+                    contentDescription = "管理",
+                    onClick = { menuOpen = true },
+                    modifier = Modifier.testTag("profile_menu_${profile.id}"),
+                    size = 36.dp,
+                ) {
+                    Icon(
+                        Icons.Default.MoreVert,
+                        contentDescription = null,
+                        tint = if (pressed) Color.White else SColor.Arrow,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                SMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    SMenuItem("打开", tag = "menu_open") { menuOpen = false; onOpen() }
+                    SMenuItem("编辑", tag = "menu_edit") { menuOpen = false; onEdit() }
+                    SMenuItem(if (isDefault) "取消默认" else "设为默认", tag = "menu_default") { menuOpen = false; onSetDefault() }
+                    SMenuItem(if (profile.favorite) "取消收藏" else "收藏", tag = "menu_favorite") { menuOpen = false; onToggleFavorite() }
+                    SMenuItem("复制地址", tag = "menu_copy") { menuOpen = false; onCopyAddress() }
+                    SMenuItem("清除登录状态", tag = "menu_clear_session") { menuOpen = false; onClearSession() }
+                    SMenuDivider()
+                    SMenuItem("删除连接", danger = true, tag = "menu_delete") { menuOpen = false; onDelete() }
                 }
             }
+            Icon(
+                Icons.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = if (pressed) Color.White else SColor.Arrow,
+                modifier = Modifier.size(18.dp),
+            )
         }
-
     }
 }
 
-/**
- * Material 3 菜单项：48dp 行高、labelLarge 文字、24dp 前置图标。
- * 容器色/圆角/阴影交给 [DropdownMenu] 与主题 token，不再自定义玻璃材质。
- */
+/** 列表末尾的「添加连接」行：文字居中，不加图标，避免整组被图标顶偏。 */
+@Composable
+private fun AddConnectionRow(onAdd: () -> Unit) {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 14.dp)
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
+            .background(SColor.Card)
+            .border(0.8.dp, SColor.Border, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
+    ) {
+        SPressable(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { pressed ->
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 54.dp)
+                    .background(if (pressed) SColor.ListPressed else Color.Transparent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    "添加连接",
+                    style = SType.RowTitle.copy(
+                        fontSize = 15.sp,
+                        color = if (pressed) Color.White else SColor.TextTitle,
+                    ),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun ProfileMenuItem(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     tag: String,
-    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    danger: Boolean = false,
     onClick: () -> Unit,
 ) {
     DropdownMenuItem(
-        text = { Text(label, style = MaterialTheme.typography.labelLarge) },
-        leadingIcon = { Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(22.dp)) },
+        text = {
+            Text(
+                label,
+                style = SType.RowTitle.copy(
+                    fontSize = 14.sp,
+                    color = if (danger) SColor.Danger else SColor.TextBody,
+                ),
+            )
+        },
+        leadingIcon = {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = if (danger) SColor.Danger else SColor.IconGray,
+                modifier = Modifier.size(20.dp),
+            )
+        },
         onClick = onClick,
-        modifier = Modifier.heightIn(min = 48.dp).testTag(tag),
+        modifier = Modifier.heightIn(min = 42.dp).testTag(tag),
     )
 }
 

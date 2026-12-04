@@ -13,7 +13,6 @@ androidxTestExtJunit = "1.2.1"
 androidxTestCore = "1.6.1"
 uiautomator = "2.3.0"
 espresso = "3.7.0"
-backdrop = "1.0.2"
 
 [libraries]
 wireguard-tunnel = { module = "com.wireguard.android:tunnel", version = "1.0.20260102" }
@@ -42,7 +41,6 @@ androidx-test-ext-junit = { group = "androidx.test.ext", name = "junit", version
 androidx-test-core = { group = "androidx.test", name = "core", version.ref = "androidxTestCore" }
 androidx-test-uiautomator = { group = "androidx.test.uiautomator", name = "uiautomator", version.ref = "uiautomator" }
 androidx-test-espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espresso" }
-kyant-backdrop = { group = "io.github.kyant0", name = "backdrop", version.ref = "backdrop" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 [plugins]

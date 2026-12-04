@@ -2,18 +2,19 @@ package com.bbbond.dshapp.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.content.pm.PackageManager
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
-import android.webkit.HttpAuthHandler
 import android.provider.Settings
 import android.view.ViewGroup
+import android.webkit.HttpAuthHandler
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
@@ -27,35 +28,70 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.*
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import com.bbbond.dshapp.model.ConnectionProfile
 import com.bbbond.dshapp.model.ConnectionMode
+import com.bbbond.dshapp.model.ConnectionProfile
 import com.bbbond.dshapp.store.ProfileRepository
 import com.bbbond.dshapp.token.NavigationPolicy
-import com.bbbond.dshapp.token.UrlNormalizer
 import com.bbbond.dshapp.token.TokenUrl
 import com.bbbond.dshapp.token.TransientEntries
+import com.bbbond.dshapp.token.UrlNormalizer
+import com.bbbond.dshapp.ui.smartisan.SColor
+import com.bbbond.dshapp.ui.smartisan.SDialog
+import com.bbbond.dshapp.ui.smartisan.SDimen
+import com.bbbond.dshapp.ui.smartisan.SPage
+import com.bbbond.dshapp.ui.smartisan.SPressable
+import com.bbbond.dshapp.ui.smartisan.SPrimaryButton
+import com.bbbond.dshapp.ui.smartisan.SShape
+import com.bbbond.dshapp.ui.smartisan.STextButton
 import com.bbbond.dshapp.web.*
-import kotlinx.coroutines.launch
+import com.bbbond.dshapp.web.ThemeColorBridge
 import java.io.ByteArrayInputStream
 import java.net.HttpURLConnection
 import java.net.Proxy
 import java.util.Collections
 import java.util.WeakHashMap
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun WebViewScreen(profileId: String, onRebind: (String) -> Unit, onExit: () -> Unit) {
@@ -63,10 +99,18 @@ fun WebViewScreen(profileId: String, onRebind: (String) -> Unit, onExit: () -> U
     val state by repo.state.collectAsState()
     val profile = state.profiles.firstOrNull { it.id == profileId }
     if (profile == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("连接配置已删除")
-                TextButton(onClick = onExit) { Text("返回连接列表") }
+        SPage {
+            Column(
+                Modifier.fillMaxSize().padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Text(
+                    "连接配置已删除",
+                    style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = SColor.TextTitle),
+                )
+                Spacer(Modifier.height(12.dp))
+                STextButton("返回连接列表", onClick = onExit)
             }
         }
         return
@@ -82,6 +126,17 @@ fun WebViewScreen(profileId: String, onRebind: (String) -> Unit, onExit: () -> U
             }
         }
     }
+}
+
+
+/** 从 Compose 的 Context 链里找到宿主 Activity（LocalView 的 context 常被主题包装）。 */
+private fun Context.findActivity(): Activity? {
+    var context: Context? = this
+    while (context is ContextWrapper) {
+        if (context is Activity) return context
+        context = context.baseContext
+    }
+    return context as? Activity
 }
 
 private class WorkspaceState {
@@ -106,6 +161,8 @@ private class WorkspaceState {
     var confirmExit by mutableStateOf(false)
     /** 仅由工厂线程写入的普通字段；在回调里再转成 Compose 状态，避免组合期写状态。 */
     var isolationFailed = false
+    /** 网页通过 `<meta name="theme-color">` 声明的状态栏底色；null 表示回退到应用页面底色。 */
+    var themeColor by mutableStateOf<Int?>(null)
 }
 
 /**
@@ -148,6 +205,8 @@ private fun HostedWebView(
     var pendingDownload by remember { mutableStateOf<DownloadSpec?>(null) }
     var pendingDownloadAgent by remember { mutableStateOf<String?>(null) }
     var downloadMessage by remember { mutableStateOf<String?>(null) }
+    // 刚刚保存成功的文件：提示条上的「打开」用它交给系统选择器。
+    var lastSaved by remember { mutableStateOf<SavedFile?>(null) }
     var downloadFallbackAvailable by remember { mutableStateOf(false) }
     val downloadSnackbar = remember { SnackbarHostState() }
     var lastUrl by rememberSaveable(p.id) { mutableStateOf<String?>(null) }
@@ -205,7 +264,11 @@ private fun HostedWebView(
         )
         downloadScope.launch {
             downloadMessage = "正在下载…"
+            lastSaved = null
             val result = coordinator.save(spec, target, userAgent)
+            if (result.outcome == DownloadOutcome.SAVED) {
+                lastSaved = SavedFile(target, spec.mimeType, spec.suggestedName)
+            }
             downloadMessage = result.message
             downloadFallbackAvailable = false
         }
@@ -238,23 +301,53 @@ private fun HostedWebView(
         if (!opened) downloadMessage = "没有可以打开此链接的应用"
     }
 
+    fun openSaved(file: SavedFile) {
+        lastSaved = null
+        downloadScope.launch {
+            downloadMessage = "正在准备打开…"
+            val opened = SavedFileOpener.open(context, file)
+            when (opened) {
+                OpenSavedResult.OPENED -> {
+                    // 系统选择器已接管，不需要再留提示。
+                    downloadSnackbar.currentSnackbarData?.dismiss()
+                    downloadMessage = null
+                }
+                OpenSavedResult.NO_HANDLER -> downloadMessage = "没有可以打开此文件的应用"
+                OpenSavedResult.COPY_FAILED -> downloadMessage = "无法读取已保存的文件，请重新下载"
+                OpenSavedResult.SOURCE_UNREADABLE -> downloadMessage = "保存位置已失效，请重新下载"
+            }
+        }
+    }
+
     // 下载状态使用 Material Snackbar：短暂结果自动消失，下载中与需要用户操作的提示保持显示。
-    LaunchedEffect(downloadMessage, downloadFallbackAvailable) {
+    LaunchedEffect(downloadMessage, downloadFallbackAvailable, lastSaved) {
         val message = downloadMessage ?: return@LaunchedEffect
         val hasFallback = downloadFallbackAvailable
+        val savedFile = lastSaved
+        val canOpen = !hasFallback && message == "已保存到所选位置" && savedFile != null
         val result = downloadSnackbar.showSnackbar(
             message = message,
-            actionLabel = if (hasFallback) "在浏览器打开" else null,
+            actionLabel = when {
+                hasFallback -> "在浏览器打开"
+                canOpen -> "打开"
+                else -> null
+            },
             withDismissAction = true,
             duration = when {
-                hasFallback || message == "正在下载…" -> SnackbarDuration.Indefinite
-                message == "已取消下载" || message == "已保存到所选位置" -> SnackbarDuration.Short
+                hasFallback || message == "正在下载…" || message == "正在准备打开…" -> SnackbarDuration.Indefinite
+                message == "已取消下载" -> SnackbarDuration.Short
+                canOpen -> SnackbarDuration.Long
                 else -> SnackbarDuration.Long
             },
         )
         if (downloadMessage == message) downloadMessage = null
         downloadFallbackAvailable = false
-        if (hasFallback && result == SnackbarResult.ActionPerformed) external(p.baseUrl)
+        if (result == SnackbarResult.ActionPerformed) {
+            when {
+                hasFallback -> external(p.baseUrl)
+                canOpen -> savedFile?.let { openSaved(it) }
+            }
+        }
     }
 
     fun openSettings(action: String) {
@@ -312,6 +405,9 @@ private fun HostedWebView(
             context.contentResolver.openOutputStream(target, "w")?.use { it.write(pending.bytes) }
                 ?: error("无法打开目标文件")
         }.isSuccess
+        if (saved) {
+            lastSaved = SavedFile(target, pending.mimeType, pending.fileName)
+        }
         downloadMessage = if (saved) "已保存到所选位置" else "保存失败，请重试"
     }
 
@@ -378,21 +474,42 @@ private fun HostedWebView(
         }
     }
     if (host.confirmExit) {
-        AlertDialog(
-            onDismissRequest = { host.confirmExit = false },
-            title = { Text("返回连接列表？") },
-            text = { Text("再次打开连接时会重新加载网页，并尝试复用该连接的登录状态。网页中未提交的内容可能丢失。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    host.confirmExit = false
-                    onExit()
-                }) { Text("确认返回") }
+        // 锤子对话框：标题 18sp 居中，主操作在最右（确认返回），次操作在左（留在页面）。
+        SDialog(
+            title = "返回连接列表？",
+            body = "再次打开连接时会重新加载网页，并尝试复用该连接的登录状态。网页中未提交的内容可能丢失。",
+            confirmText = "确认返回",
+            dismissText = "留在页面",
+            onConfirm = {
+                host.confirmExit = false
+                onExit()
             },
-            dismissButton = { TextButton(onClick = { host.confirmExit = false }) { Text("留在页面") } },
+            onDismiss = { host.confirmExit = false },
         )
     }
 
-    Box(Modifier.fillMaxSize().testTag("web_workspace")) {
+    // 状态栏/导航栏条带：网页声明了 theme-color 就用它，否则用 Smartisan 页面底色。
+    val defaultBarColor = SColor.Page
+    val barColor = host.themeColor?.let { Color(it) } ?: defaultBarColor
+    // 离开工作台时恢复应用当前主题的状态栏图标明暗（Smartisan 页面可能已是深色）。
+    val appDarkForBars = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val hostView = LocalView.current
+    // 底色变化时同步状态栏图标的明暗，避免浅色底配白字、深色底配黑字。
+    LaunchedEffect(barColor, hostView) {
+        val window = hostView.context.findActivity()?.window ?: return@LaunchedEffect
+        WindowCompat.getInsetsController(window, hostView).isAppearanceLightStatusBars =
+            barColor.luminance() > 0.5f
+    }
+    // 离开工作台时恢复应用主题的默认状态栏图标颜色。
+    DisposableEffect(hostView, appDarkForBars) {
+        onDispose {
+            val activity = hostView.context.findActivity() ?: return@onDispose
+            WindowCompat.getInsetsController(activity.window, hostView).isAppearanceLightStatusBars =
+                !appDarkForBars
+        }
+    }
+
+    Box(Modifier.fillMaxSize().background(barColor).testTag("web_workspace")) {
         key(host.generation) {
             if (!host.rendererGone) {
                 AndroidView(
@@ -438,6 +555,12 @@ private fun HostedWebView(
                                         onError = { blobInbox.message.value = it },
                                     ),
                                     BlobDownload.BRIDGE_NAME,
+                                )
+                            }
+                            runCatching {
+                                addJavascriptInterface(
+                                    ThemeColorBridge { parsed -> host.themeColor = parsed },
+                                    ThemeColorBridge.BRIDGE_NAME,
                                 )
                             }
                             BlobDownload.inject(this, NavigationPolicy.origin(p.baseUrl))
@@ -563,6 +686,8 @@ private fun HostedWebView(
                                     }
                                     host.activeMainFrameUrl = url
                                     host.loading = true
+                                    // 新页面可能不声明主题色：先回退到默认底色，等 onPageFinished 注入脚本后再更新。
+                                    host.themeColor = null
                                     if (host.isolationFailed && !isolationFallback) isolationFallback = true
                                     // HTTP 错误可能早于 onPageStarted 到达（真机 WebView 156 已验证）：
                                     // 只有确认是“另一个 URL”的新导航时才清旧提示，避免把本次错误抹掉。
@@ -583,6 +708,8 @@ private fun HostedWebView(
                                 override fun onPageFinished(view: WebView, url: String) {
                                     host.loading = false
                                     WebViewSessions.flush(view)
+                                    // 读取并持续跟踪网页的 theme-color，用于填充状态栏；失败时保持默认底色。
+                                    runCatching { view.evaluateJavascript(ThemeColorBridge.SCRIPT, null) }
                                     // 带启动令牌的入口在第一次成功跳转后清一次历史，避免返回时再次携带凭据；
                                     // 只清一次，否则后续用户点击形成的正常历史也会被抹掉。
                                     // 401 启动恢复后，旧页面的 onPageFinished 仍可能到达；不能把它当成认证成功。
@@ -705,119 +832,92 @@ private fun HostedWebView(
             Modifier.align(Alignment.TopCenter).fillMaxWidth()
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)),
         ) {
+            // 顶部 2dp 细蓝线代替 M3 的 LinearProgressIndicator；进度语义保留为 Indeterminate。
+            if (host.loading && !host.rendererGone) {
+                SWebProgressLine(Modifier.fillMaxWidth().testTag("web_progress"))
+            }
             if (!network.online) {
-                NoticeCard(
+                SWebNotice(
                     title = "网络已断开",
                     body = "页面与已输入内容会保留；恢复网络后手动重试，客户端不会自动重载。",
                     testTag = "web_offline",
-                    actions = {
-                        TextButton(onClick = { retry() }) { Text("重试") }
-                        TextButton(onClick = { openSettings(Settings.ACTION_WIRELESS_SETTINGS) }) { Text("网络设置") }
-                    },
-                )
+                    tone = SWebNoticeTone.Warning,
+                ) {
+                    SWebTextAction("重试") { retry() }
+                    SWebTextAction("网络设置") { openSettings(Settings.ACTION_WIRELESS_SETTINGS) }
+                }
             }
             if (!limitationDismissed && limitation != null) {
-                NoticeCard(
+                SWebNotice(
                     title = "此设备无法完全隔离同主机连接",
                     body = limitation,
                     testTag = "web_session_notice",
-                    actions = {
-                        TextButton(onClick = { limitationDismissed = true }) { Text("知道了") }
-                    },
-                )
-            }
-            if (host.loading && !host.rendererGone) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().testTag("web_progress"))
+                ) {
+                    SWebTextAction("知道了") { limitationDismissed = true }
+                }
             }
         }
 
         if (host.rendererGone) {
-            Surface(
-                modifier = Modifier.align(Alignment.Center).padding(24.dp).testTag("web_renderer_gone"),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                tonalElevation = 6.dp,
-            ) {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("网页渲染进程已退出", style = MaterialTheme.typography.titleMedium)
-                    Text("可以重新打开该连接；当前页面输入不保证恢复。", style = MaterialTheme.typography.bodyMedium)
-                    Button(
-                        onClick = {
-                            host.rendererGone = false
-                            host.failure = null
-                            host.loading = true
-                            host.generation++
-                        },
-                        modifier = Modifier.testTag("web_renderer_recover"),
-                    ) { Text("重新打开当前连接") }
-                    TextButton(onClick = { host.confirmExit = true }) { Text("返回连接列表") }
+            SWebPanel(Modifier.align(Alignment.Center).padding(horizontal = 24.dp).testTag("web_renderer_gone")) {
+                SWebPanelTitle("网页渲染进程已退出")
+                SWebPanelBody("可以重新打开该连接；当前页面输入不保证恢复。")
+                SWebPanelPrimary(
+                    text = "重新打开当前连接",
+                    modifier = Modifier.testTag("web_renderer_recover"),
+                ) {
+                    host.rendererGone = false
+                    host.failure = null
+                    host.loading = true
+                    host.generation++
                 }
+                STextButton("返回连接列表", onClick = { host.confirmExit = true })
             }
         }
 
         host.failure?.let { current ->
-            val colors = MaterialTheme.colorScheme
-            Surface(
-                modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(12.dp).testTag("web_error"),
-                shape = MaterialTheme.shapes.large,
-                color = colors.errorContainer,
-                contentColor = colors.onErrorContainer,
+            val authFailure = current.kind == FailureKind.AUTH
+            SWebPanel(
+                Modifier.align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+                    .padding(horizontal = 12.dp, vertical = 12.dp)
+                    .testTag("web_error"),
             ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        FailureMessages.title(current, p.connectionMode),
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    FailureMessages.hint(current, p.connectionMode)?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall)
+                SWebPanelTitle(FailureMessages.title(current, p.connectionMode))
+                FailureMessages.hint(current, p.connectionMode)?.let { SWebPanelBody(it) }
+                // 登录失效时主操作是重新绑定；其他失败的主操作是重试（tag 跟着可点的那个按钮走）。
+                SWebPanelPrimary(
+                    text = if (authFailure) "重新绑定" else "重试",
+                    modifier = if (authFailure) Modifier else Modifier.testTag("web_retry"),
+                ) {
+                    if (authFailure) onRebind(p.id) else retry()
+                }
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally),
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    if (authFailure) {
+                        STextButton("重试", Modifier.testTag("web_retry"), onClick = { retry() })
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        if (current.kind == FailureKind.AUTH) {
-                            Button(onClick = { onRebind(p.id) }) { Text("重新绑定") }
-                        }
-                        OutlinedButton(
-                            onClick = { retry() },
-                            modifier = Modifier.testTag("web_retry"),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onErrorContainer),
-                        ) { Text("重试") }
-                        if (FailureMessages.offersNetworkSettings(current)) {
-                            TextButton(
-                                onClick = { openSettings(Settings.ACTION_WIRELESS_SETTINGS) },
-                                colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer),
-                            ) { Text("网络设置") }
-                        }
-                        if (FailureMessages.offersVpnSettings(current, p.connectionMode)) {
-                            TextButton(
-                                onClick = { openSettings(Settings.ACTION_VPN_SETTINGS) },
-                                colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer),
-                            ) { Text("VPN 设置") }
-                        }
-                        TextButton(
-                            onClick = { host.failure = null },
-                            colors = ButtonDefaults.textButtonColors(contentColor = colors.onErrorContainer),
-                        ) { Text("关闭") }
+                    if (FailureMessages.offersNetworkSettings(current)) {
+                        STextButton("网络设置", onClick = { openSettings(Settings.ACTION_WIRELESS_SETTINGS) })
                     }
+                    if (FailureMessages.offersVpnSettings(current, p.connectionMode)) {
+                        STextButton("VPN 设置", onClick = { openSettings(Settings.ACTION_VPN_SETTINGS) })
+                    }
+                    STextButton("关闭", onClick = { host.failure = null })
                 }
             }
         }
 
-        SnackbarHost(
+        // 下载提示：底部白卡浮层（圆角 6、0.8dp 描边、14sp），下载中在卡片顶部显示 2dp 细蓝线。
+        SWebDownloadToast(
             hostState = downloadSnackbar,
             modifier = Modifier.align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(horizontal = 16.dp, vertical = 12.dp)
-                .widthIn(max = 560.dp)
-                .fillMaxWidth(),
-        ) { data ->
-            Snackbar(
-                snackbarData = data,
-                modifier = Modifier.testTag("web_download_message"),
-                shape = MaterialTheme.shapes.medium,
-                actionOnNewLine = data.visuals.actionLabel != null,
-            )
-        }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        )
     }
 }
 
@@ -828,46 +928,267 @@ private fun BlockedCleartext(
     onRebind: (String) -> Unit,
     onExit: () -> Unit,
 ) {
-    Box(Modifier.fillMaxSize().testTag("web_cleartext_blocked"), contentAlignment = Alignment.Center) {
-        Surface(
-            modifier = Modifier.padding(24.dp),
-            shape = MaterialTheme.shapes.extraLarge,
-            color = MaterialTheme.colorScheme.errorContainer,
-            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        ) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("已阻止明文 HTTP 连接", style = MaterialTheme.typography.titleMedium)
+    SPage {
+        Box(Modifier.fillMaxSize().testTag("web_cleartext_blocked"), contentAlignment = Alignment.Center) {
+            SWebPanel(Modifier.padding(horizontal = 24.dp)) {
+                SWebPanelTitle("已阻止明文 HTTP 连接")
+                SWebPanelBody("此连接的地址是 HTTP，但没有启用“允许私有网络明文”。HTTP 会暴露 Cookie 与页面内容。")
                 Text(
-                    "此连接的地址是 HTTP，但没有启用“允许私有网络明文”。HTTP 会暴露 Cookie 与页面内容。",
-                    style = MaterialTheme.typography.bodyMedium,
+                    baseUrl,
+                    modifier = Modifier.fillMaxWidth(),
+                    style = TextStyle(fontSize = 12.sp, color = SColor.TextSecondary),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-                Text(baseUrl, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { onRebind(profileId) }) { Text("编辑连接") }
-                    TextButton(onClick = onExit) { Text("返回连接列表") }
-                }
+                SWebPanelPrimary(text = "编辑连接") { onRebind(profileId) }
+                STextButton("返回连接列表", onClick = onExit)
             }
         }
     }
 }
 
+// ---------------------------------------------------------------- 工作台浮层（锤子风格）
+
+/** 浮层白卡的正文色：规范里的对话框正文 `#656565`。 */
+private val SWebPanelBodyColor = Color(0xFF656565)
+
+/**
+ * 工作台浮层白卡（加载失败、渲染进程退出、明文被拦）：圆角 10、0.8dp 描边、
+ * 极淡投影；标题 17sp 居中、正文 13sp `#656565`；主操作收窄到 260dp，不整屏拉伸。
+ */
 @Composable
-private fun NoticeCard(
+private fun SWebPanel(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier
+            .widthIn(max = 420.dp)
+            .fillMaxWidth()
+            .shadow(
+                elevation = 10.dp,
+                shape = SShape.Card,
+                ambientColor = Color.Black.copy(alpha = 0.06f),
+                spotColor = Color.Black.copy(alpha = 0.06f),
+            )
+            .clip(SShape.Card)
+            .background(SColor.Card)
+            .border(0.8.dp, SColor.Border, SShape.Card)
+            .padding(horizontal = 18.dp, vertical = 18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        content = content,
+    )
+}
+
+@Composable
+private fun SWebPanelTitle(text: String, maxLines: Int = 3) {
+    Text(
+        text,
+        modifier = Modifier.fillMaxWidth(),
+        style = TextStyle(
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Bold,
+            color = SColor.TextTitle,
+            lineHeight = 24.sp,
+        ),
+        textAlign = TextAlign.Center,
+        maxLines = maxLines,
+        overflow = TextOverflow.Ellipsis,
+    )
+}
+
+@Composable
+private fun SWebPanelBody(text: String) {
+    Text(
+        text,
+        modifier = Modifier.fillMaxWidth(),
+        style = TextStyle(fontSize = 13.sp, color = SWebPanelBodyColor, lineHeight = 20.sp),
+    )
+}
+
+/** 浮层主按钮：按规范收窄到 260dp 左右，窄屏上按可用宽度收缩。 */
+@Composable
+private fun SWebPanelPrimary(
+    text: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    SPrimaryButton(
+        text = text,
+        modifier = modifier.widthIn(max = 260.dp).fillMaxWidth(),
+        onClick = onClick,
+    )
+}
+
+/**
+ * 工作台浮层提示（断网、同主机隔离限制）。锤子没有 notice/banner 组件，
+ * 这里按「白底或暖黄底 + 0.8dp 描边 + 圆角 6」推导：标题 13sp、正文 12sp，
+ * 操作用 12sp 蓝字。
+ */
+@Composable
+private fun SWebNotice(
     title: String,
     body: String,
     testTag: String,
-    actions: @Composable RowScope.() -> Unit,
+    tone: SWebNoticeTone = SWebNoticeTone.Neutral,
+    modifier: Modifier = Modifier,
+    actions: (@Composable () -> Unit)? = null,
 ) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag(testTag),
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        tonalElevation = 3.dp,
+    val background = when (tone) {
+        SWebNoticeTone.Neutral -> SColor.Card
+        SWebNoticeTone.Warning -> SColor.ToastBg
+    }
+    val stroke = when (tone) {
+        SWebNoticeTone.Neutral -> SColor.Border
+        SWebNoticeTone.Warning -> Color(0xFFEDE0C6)
+    }
+    val titleColor = when (tone) {
+        SWebNoticeTone.Neutral -> SColor.TextBody
+        SWebNoticeTone.Warning -> SColor.ToastText
+    }
+    val bodyColor = when (tone) {
+        SWebNoticeTone.Neutral -> SColor.TextSubtitle
+        SWebNoticeTone.Warning -> SColor.ToastText
+    }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .padding(horizontal = SDimen.CardMargin, vertical = 6.dp)
+            .clip(SShape.Control)
+            .background(background)
+            .border(0.8.dp, stroke, SShape.Control)
+            .padding(start = 12.dp, end = 8.dp, top = 10.dp, bottom = 6.dp)
+            .testTag(testTag),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Text(body, style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), content = actions)
+        Text(title, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = titleColor))
+        Text(body, style = TextStyle(fontSize = 12.sp, lineHeight = 18.sp, color = bodyColor))
+        if (actions != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { actions() }
+        }
+    }
+}
+
+private enum class SWebNoticeTone { Neutral, Warning }
+
+/** 提示条 / 下载浮层里的文字操作：12–14sp 蓝字，按下瞬变换深，没有 ripple。 */
+@Composable
+private fun SWebTextAction(
+    text: String,
+    modifier: Modifier = Modifier,
+    fontSize: TextUnit = 12.sp,
+    onClick: () -> Unit,
+) {
+    SPressable(onClick = onClick, modifier = modifier) { pressed ->
+        Box(Modifier.heightIn(min = 36.dp).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text,
+                style = TextStyle(
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (pressed) SColor.BluePressed else SColor.BlueText,
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * 顶部加载进度：锤子没有 M3 的 LinearProgressIndicator 造型，这里用 2dp 细蓝线，
+ * 进度语义保留为 Indeterminate（`web_progress` tag 由调用方加在节点上）。
+ */
+@Composable
+private fun SWebProgressLine(modifier: Modifier = Modifier) {
+    val transition = rememberInfiniteTransition(label = "webProgress")
+    val fraction by transition.animateFloat(
+        initialValue = 0.12f,
+        targetValue = 0.58f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "webProgressFraction",
+    )
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(2.dp)
+            .background(SColor.Divider)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate },
+    ) {
+        Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(SColor.BlueTop))
+    }
+}
+
+/**
+ * 底部下载浮层：白底卡片、圆角 6、0.8dp 描边、14sp 正文，操作文字按钮在右。
+ * 沿用 [SnackbarHostState] 的 API，`showSnackbar(...)` 的 Short/Long/Indefinite 语义与
+ * action 结果不变；下载中（常驻且无 action）在卡片顶部显示 2dp 细蓝线。
+ */
+@Composable
+private fun SWebDownloadToast(
+    hostState: SnackbarHostState,
+    modifier: Modifier = Modifier,
+) {
+    val data = hostState.currentSnackbarData
+    LaunchedEffect(data) {
+        if (data == null) return@LaunchedEffect
+        val millis = when (data.visuals.duration) {
+            SnackbarDuration.Short -> 4_000L
+            SnackbarDuration.Long -> 10_000L
+            SnackbarDuration.Indefinite -> Long.MAX_VALUE
+        }
+        if (millis != Long.MAX_VALUE) {
+            delay(millis)
+            data.dismiss()
+        }
+    }
+    Box(modifier, contentAlignment = Alignment.BottomCenter) {
+        data?.let { current ->
+            Column(
+                Modifier
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth()
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = SShape.Control,
+                        ambientColor = Color.Black.copy(alpha = 0.06f),
+                        spotColor = Color.Black.copy(alpha = 0.06f),
+                    )
+                    .clip(SShape.Control)
+                    .background(SColor.Card)
+                    .border(0.8.dp, SColor.Border, SShape.Control),
+            ) {
+                if (current.visuals.duration == SnackbarDuration.Indefinite &&
+                    current.visuals.actionLabel == null
+                ) {
+                    SWebProgressLine()
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        current.visuals.message,
+                        modifier = Modifier.weight(1f).padding(vertical = 10.dp).testTag("web_download_message"),
+                        style = TextStyle(fontSize = 14.sp, color = SColor.TextBody, lineHeight = 20.sp),
+                    )
+                    current.visuals.actionLabel?.let { label ->
+                        SWebTextAction(label, fontSize = 14.sp) { current.performAction() }
+                    }
+                    SPressable(onClick = { current.dismiss() }) { pressed ->
+                        Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "关闭",
+                                tint = if (pressed) SColor.TextBody else SColor.TextSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }

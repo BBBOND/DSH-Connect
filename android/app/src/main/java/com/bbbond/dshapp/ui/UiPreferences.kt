@@ -29,8 +29,9 @@ enum class ThemeMode(val storageValue: String) {
 
 data class UiSettings(
     val themeMode: ThemeMode = ThemeMode.system,
-    val dynamicColor: Boolean = true,
-    val glassEnabled: Boolean = true,
+    // 主题色只替换 Smartisan 调色板的强调色，不再使用壁纸动态取色。
+    val accent: com.bbbond.dshapp.ui.smartisan.SmartisanAccent =
+        com.bbbond.dshapp.ui.smartisan.SmartisanAccent.Blue,
     val reduceMotion: Boolean = false,
     val blockScreenshots: Boolean = false,
 )
@@ -39,8 +40,8 @@ private val Context.uiSettingsDataStore: DataStore<Preferences> by preferencesDa
 
 object UiPreferences {
     private val themeKey = stringPreferencesKey("theme_mode")
-    private val dynamicColorKey = booleanPreferencesKey("dynamic_color")
-    private val glassKey = booleanPreferencesKey("glass_enabled")
+    // 旧版本的 dynamic_color / glass_enabled 键保留在磁盘上但不读取，避免迁移时丢数据。
+    private val accentKey = stringPreferencesKey("accent_color")
     private val reduceMotionKey = booleanPreferencesKey("reduce_motion")
     private val blockScreenshotsKey = booleanPreferencesKey("block_screenshots")
 
@@ -51,16 +52,15 @@ object UiPreferences {
             .map { prefs ->
                 UiSettings(
                     themeMode = ThemeMode.fromStorage(prefs[themeKey]),
-                    dynamicColor = prefs[dynamicColorKey] ?: true,
-                    glassEnabled = prefs[glassKey] ?: true,
+                    accent = com.bbbond.dshapp.ui.smartisan.SmartisanAccent.fromStorage(prefs[accentKey]),
                     reduceMotion = prefs[reduceMotionKey] ?: false,
                     blockScreenshots = prefs[blockScreenshotsKey] ?: false,
                 )
             }
 
     suspend fun setThemeMode(context: Context, mode: ThemeMode) = edit(context) { it[themeKey] = mode.storageValue }
-    suspend fun setDynamicColor(context: Context, enabled: Boolean) = edit(context) { it[dynamicColorKey] = enabled }
-    suspend fun setGlassEnabled(context: Context, enabled: Boolean) = edit(context) { it[glassKey] = enabled }
+    suspend fun setAccent(context: Context, accent: com.bbbond.dshapp.ui.smartisan.SmartisanAccent) =
+        edit(context) { it[accentKey] = accent.storage }
     suspend fun setReduceMotion(context: Context, enabled: Boolean) = edit(context) { it[reduceMotionKey] = enabled }
     suspend fun setBlockScreenshots(context: Context, enabled: Boolean) = edit(context) { it[blockScreenshotsKey] = enabled }
 

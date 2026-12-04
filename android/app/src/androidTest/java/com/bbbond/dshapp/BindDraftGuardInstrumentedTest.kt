@@ -81,7 +81,7 @@ class BindDraftGuardInstrumentedTest {
         TestSupport.sendBackKey()
 
         compose.waitForText("DSH Connect")
-        compose.onAllNodesWithText("放弃未保存的修改？").assertCountEquals(0)
+        compose.onAllNodesWithText("有未保存的修改").assertCountEquals(0)
     }
 
     @Test fun dirtyDraftIsConfirmedBeforeDiscarding_andContinueKeepsEditing() {
@@ -91,16 +91,31 @@ class BindDraftGuardInstrumentedTest {
         compose.fillField("bind_name", "未保存的新名")
 
         TestSupport.sendBackKey()
-        compose.waitForText("放弃未保存的修改？")
-        compose.onNodeWithText("继续编辑").performClick()
-        compose.onAllNodesWithText("放弃未保存的修改？").assertCountEquals(0)
+        compose.waitForText("有未保存的修改")
+        compose.onNodeWithTag("discard_cancel").performClick()
+        compose.onAllNodesWithText("有未保存的修改").assertCountEquals(0)
         assertEquals("未保存的新名", compose.textOf("bind_name"))
 
         TestSupport.sendBackKey()
-        compose.waitForText("放弃未保存的修改？")
-        compose.onNodeWithText("放弃修改").performClick()
+        compose.waitForText("有未保存的修改")
+        compose.onNodeWithTag("discard_return").performClick()
         compose.waitForText("DSH Connect")
         assertEquals("甲", TestSupport.repo().profiles.single().name)
+    }
+
+    @Test fun savingFromBackPrompt_persistsDraftAndLeaves() {
+        TestSupport.seed(TestSupport.profile("a", "甲", base), defaultId = "a")
+        launch()
+        openEdit()
+        compose.fillField("bind_name", "弹框保存的新名")
+
+        TestSupport.sendBackKey()
+        compose.waitForText("有未保存的修改")
+        compose.onNodeWithTag("discard_save").performClick()
+
+        compose.waitForText("DSH Connect")
+        compose.onAllNodesWithText("有未保存的修改").assertCountEquals(0)
+        TestSupport.waitForCondition { TestSupport.repo().profiles.single().name == "弹框保存的新名" }
     }
 
     @Test fun savingDirtyDraftLeavesPageWithoutDiscardPrompt() {
@@ -112,7 +127,7 @@ class BindDraftGuardInstrumentedTest {
         compose.onNodeWithTag("bind_save").performClick()
 
         compose.waitForText("DSH Connect")
-        compose.onAllNodesWithText("放弃未保存的修改？").assertCountEquals(0)
+        compose.onAllNodesWithText("有未保存的修改").assertCountEquals(0)
         TestSupport.waitForCondition { TestSupport.repo().profiles.single().name == "已保存的新名" }
     }
 
