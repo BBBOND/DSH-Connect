@@ -16,6 +16,8 @@ GPUI 桌面端通过同一个 dshctl 管理本机 DSH。窗口可启动、查看
 
 在 **设置 → 对外开放** 可在本机监听 `127.0.0.1` 和所有 IPv4 网卡 `0.0.0.0` 之间切换。端口及外部地址沿用现有配置。服务运行中切换后，点击 **重启 DSH 以应用**。HTTP 网关监听所有 IPv4 网卡时自动列出本机局域网地址，反代域名仍可在工作区的 **外部地址** 中填写。
 
+在 **设置 → 关于 DSH Connect** 可以检查桌面端自身是否有新版本。检查通过 `dshctl self check --json` 读取本仓库 GitHub Release 的最新版本：首次进入设置时自动检查，再次进入时距上次检查超过 30 分钟才会重新检查；手动点击 **检查更新** 会立即重新检查。发现新版本时显示版本号和 **打开下载页**，用系统浏览器打开 GitHub Release。桌面端不会自动下载或替换 `.app`，安装仍由用户在下载页手动完成。
+
 ```sh
 cargo install --locked --path cli
 cargo run --locked --release --manifest-path desktop/Cargo.toml

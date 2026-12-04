@@ -34,6 +34,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.bbbond.dshapp.store.MigrationIssue
 import com.bbbond.dshapp.store.ProfileRepository
+import com.bbbond.dshapp.update.AppVersion
+import com.bbbond.dshapp.update.UpdateCenter
+import com.bbbond.dshapp.update.UpdateUiState
+import com.bbbond.dshapp.update.updateStatusText
 import com.bbbond.dshapp.web.NetworkStatusReader
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -86,10 +90,22 @@ fun SettingsScreen(onBack: () -> Unit) {
         runCatching { context.startActivity(intent) }
     }
     val webViewPackage = remember { runCatching { WebView.getCurrentWebViewPackage() }.getOrNull() }
-    val appVersion = remember {
-        runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "未知"
-        }.getOrDefault("未知")
+    // versionName 由 PackageManager 读取（不依赖 BuildConfig）；检查更新时用它和 release tag 比较。
+    val versionName = remember { AppVersion.current(context) }
+    val appVersion = versionName ?: "未知"
+    val updateState by UpdateCenter.state.collectAsState()
+    fun openDownloadPage(url: String) {
+        val uri = runCatching { Uri.parse(url) }.getOrNull()
+        val scheme = uri?.scheme?.lowercase()
+        if (uri == null || (scheme != "http" && scheme != "https")) {
+            scope.launch { snackbar.showSnackbar("下载地址无效，无法打开") }
+            return
+        }
+        val intent = Intent(Intent.ACTION_VIEW, uri)
+        if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (!runCatching { context.startActivity(intent) }.isSuccess) {
+            scope.launch { snackbar.showSnackbar("没有可用的浏览器，无法打开下载页") }
+        }
     }
     val capability = remember { WebViewSessions.capability(context) }
     val fold = rememberFoldInfo()
@@ -290,6 +306,55 @@ fun SettingsScreen(onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                LabeledContent("当前版本", appVersion)
+                Column(
+                    Modifier.fillMaxWidth().testTag("settings_update_section"),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("版本更新", style = MaterialTheme.typography.bodyLarge)
+                    Text(
+                        updateStatusText(updateState),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (updateState is UpdateUiState.Failed) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.testTag("settings_update_status"),
+                    )
+                    // 按钮竖排：大字号/窄屏下不会互相挤压或被截断。
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        when (val state = updateState) {
+                            is UpdateUiState.Checking -> Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                            ) {
+                                CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Text("请稍候…", style = MaterialTheme.typography.bodySmall)
+                            }
+                            is UpdateUiState.Available -> {
+                                Button(
+                                    onClick = { openDownloadPage(state.download.url) },
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("settings_open_download"),
+                                ) { Text("打开下载页") }
+                                state.download.sha256Url?.let { checksumUrl ->
+                                    TextButton(
+                                        onClick = { openDownloadPage(checksumUrl) },
+                                        modifier = Modifier.heightIn(min = 48.dp).testTag("settings_open_checksum"),
+                                    ) { Text("SHA-256 校验文件") }
+                                }
+                            }
+                            is UpdateUiState.Failed -> Button(
+                                onClick = { UpdateCenter.check(versionName) },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("settings_retry_update"),
+                            ) { Text("重试") }
+                            else -> Button(
+                                onClick = { UpdateCenter.check(versionName) },
+                                modifier = Modifier.heightIn(min = 48.dp).testTag("settings_check_update"),
+                            ) { Text("检查更新") }
+                        }
+                    }
+                }
             }
         }
         }

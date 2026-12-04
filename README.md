@@ -20,9 +20,12 @@ Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发�
 | macOS 11+ | Universal（arm64 + x86_64） | `-macos-universal.dmg` | 内含 `DSH Connect.app` 与 `dshctl`，Apple Silicon 与 Intel 通用。暂存签名，首次打开需在访达中右键「打开」 |
 | Linux | x86_64 | `-linux-x86_64.tar.gz` | 内含 `dsh-desktop` 与 `dshctl`，依赖 GTK 3、WebKitGTK 4.1、AppIndicator 与 xdotool |
 | Linux | aarch64 | `-linux-aarch64.tar.gz` | 同上，用于 ARM 服务器、Asahi/树莓派类 ARM Linux 桌面 |
+| macOS / Linux | Universal、x86_64、aarch64 | `-cli-<平台>.tar.gz` | 只要命令行工具时用这个：包内只有 `dshctl`、`LICENSE` 与第三方声明，不依赖 GTK/WebKit |
 | iOS 17+ | arm64 | 不提供预编译包 | 需要 Apple 开发者签名（含分享扩展与 Packet Tunnel 能力），请按下方「构建」自行编译 |
 
 每个安装包旁都有同名 `.sha256` 校验文件。桌面端安装包使用暂存签名，不包含开发者 ID 签名与公证。
+
+应用内可以检查更新：桌面端在「设置 → 关于 DSH Connect」，Android 在「设置 → 关于 → 版本更新」，命令行用 `dshctl self check`。更新源是本仓库的 GitHub Release；发现新版本后桌面端与 Android 只负责打开下载页，`dshctl self update` 会下载对应平台包、校验 SHA-256 后原地替换二进制。iOS 没有自更新，安装包需要重新签名构建。
 
 桌面端目前只实现 macOS（Cocoa / WKWebView）与 Linux（GTK / WebKitGTK）两套后端，暂不支持 Windows。
 

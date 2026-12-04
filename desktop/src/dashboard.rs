@@ -7,7 +7,7 @@ use semver::Version;
 use crate::{
     APP_NAME, CloseWindow, Home, Pairing, Work,
     locale::{Language, Preference},
-    pairing, updates,
+    pairing, self_update, updates,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -313,9 +313,10 @@ impl Home {
                             .on_click(cx.listener(move |home, _, _, cx| {
                                 home.section = section;
                                 home.confirm = None;
-                                #[cfg(target_os = "macos")]
                                 if section == Section::Settings {
+                                    #[cfg(target_os = "macos")]
                                     home.refresh_login_startup(cx);
+                                    self_update::maybe_check(cx);
                                 }
                                 cx.notify();
                             }))
@@ -485,6 +486,7 @@ impl Home {
         #[cfg(target_os = "macos")]
         let page = page.child(self.login_startup_settings(colors, cx));
         page.child(self.external_access_settings(colors, cx))
+            .child(self.about_update_settings(colors, cx))
     }
 
     #[cfg(target_os = "macos")]
@@ -659,6 +661,163 @@ impl Home {
                         ready,
                     ).on_click(cx.listener(|home, _, _, cx| home.run(Work::RestartGateway, cx)))))
             })
+    }
+
+    fn about_update_settings(&self, colors: &Colors, cx: &Context<Self>) -> Div {
+        use crate::self_update::Status;
+
+        let language = self.language;
+        let update = cx.global::<self_update::AppUpdate>();
+        let status = update.status();
+        let checking = update.checking();
+        let checked = if matches!(status, Status::UpToDate | Status::Available { .. }) {
+            update.checked_text(language)
+        } else {
+            None
+        };
+
+        let panel = panel(colors)
+            .flex()
+            .flex_col()
+            .gap_3()
+            .p_5()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(language.text("About DSH Connect", "关于 DSH Connect")),
+                    )
+                    .child(
+                        button(
+                            colors,
+                            "check-app-updates",
+                            if checking {
+                                language.text("Checking…", "正在检查…")
+                            } else {
+                                language.text("Check for updates", "检查更新")
+                            },
+                            ButtonStyle::Secondary,
+                            !checking,
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| self_update::check(cx))),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_end()
+                    .gap_6()
+                    .child(metric(
+                        language.text("Current version", "当前版本"),
+                        self_update::CURRENT_VERSION,
+                        colors,
+                    ))
+                    .when_some(checked, |row, checked| {
+                        row.child(div().text_xs().text_color(colors.muted).child(checked))
+                    }),
+            );
+        let panel =
+            match status {
+                Status::Idle => panel.child(div().text_sm().text_color(colors.muted).child(
+                    language.text(
+                        "Check for updates to see if a new version is available.",
+                        "检查更新以确认是否有新版本。",
+                    ),
+                )),
+                Status::Checking => panel.child(
+                    div()
+                        .text_sm()
+                        .text_color(colors.muted)
+                        .child(language.text("Checking for updates…", "正在检查更新…")),
+                ),
+                Status::UpToDate => panel.child(div().text_sm().text_color(colors.success).child(
+                    language.text("DSH Connect is up to date.", "DSH Connect 已是最新版本。"),
+                )),
+                Status::Available {
+                    latest,
+                    release_url,
+                } => {
+                    let release_url = release_url.clone();
+                    panel.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .text_color(colors.accent_text)
+                                    .child(format!(
+                                        "{}{latest}",
+                                        language.text("New version available: ", "发现新版本："),
+                                    )),
+                            )
+                            .child(
+                                button(
+                                    colors,
+                                    "open-app-download",
+                                    language.text("Open download page", "打开下载页"),
+                                    ButtonStyle::Primary,
+                                    true,
+                                )
+                                .on_click(cx.listener(
+                                    move |home, _, _, cx| {
+                                        match self_update::open_release_page(&release_url) {
+                                            Ok(()) => home.message = None,
+                                            Err(error) => {
+                                                home.message = Some(format!(
+                                                    "{} {error}",
+                                                    home.language.text(
+                                                        "Couldn’t open the download page.",
+                                                        "无法打开下载页面。",
+                                                    ),
+                                                ))
+                                            }
+                                        }
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
+                    )
+                }
+                Status::Failed { detail } => panel.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(colors.error)
+                                .child(language.text(
+                                    "Couldn’t check for updates. Try again.",
+                                    "检查更新失败，请重试。",
+                                )),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(colors.muted)
+                                .child(detail.clone()),
+                        ),
+                ),
+            };
+        panel.child(
+            div()
+                .text_xs()
+                .text_color(colors.muted)
+                .child(language.text(
+                    "This version only checks for updates and opens the GitHub download page. It never downloads or replaces the app.",
+                    "此版本只检查更新并打开 GitHub 下载页，不会自动下载或替换应用。",
+                )),
+        )
     }
 
     fn workspace_page(&self, colors: &Colors, cx: &Context<Self>) -> Div {

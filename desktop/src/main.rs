@@ -5,6 +5,7 @@ mod locale;
 mod login_startup;
 mod pairing;
 mod remote_connections;
+mod self_update;
 mod tray;
 mod updates;
 mod workspace;
@@ -144,6 +145,8 @@ impl Home {
         #[cfg(target_os = "macos")]
         update_macos_tray_connections(&state.connections, cx);
         cx.observe_global::<updates::Feed>(|_, cx| cx.notify())
+            .detach();
+        cx.observe_global::<self_update::AppUpdate>(|_, cx| cx.notify())
             .detach();
         #[cfg(target_os = "macos")]
         cx.observe_window_activation(window, |home, window, cx| {
@@ -723,6 +726,7 @@ fn application() {
     application.on_reopen(show_window);
     application.run(|cx| {
         updates::start(cx);
+        self_update::start(cx);
         let key = if cfg!(target_os = "macos") {
             "cmd-w"
         } else {

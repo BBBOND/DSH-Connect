@@ -1,5 +1,6 @@
 mod network;
 mod proxy;
+mod selfupdate;
 mod service;
 mod state;
 
@@ -52,6 +53,9 @@ enum Action {
     Vpn(network::Vpn),
     #[command(subcommand)]
     Dsh(Dsh),
+    /// Check for and install newer releases of this CLI.
+    #[command(subcommand, name = "self")]
+    SelfCommand(selfupdate::Command),
 }
 
 #[derive(Subcommand)]
@@ -130,6 +134,7 @@ async fn main() -> Result<()> {
             ]))
             .await;
         }
+        Action::SelfCommand(command) => return selfupdate::run(command).await,
         action => action,
     };
     let dir = match cli.state_dir {
@@ -201,7 +206,9 @@ async fn main() -> Result<()> {
             );
             println!("{installed}");
         }
-        Action::Dsh(Dsh::Version | Dsh::Versions) | Action::Vpn(_) => unreachable!(),
+        Action::Dsh(Dsh::Version | Dsh::Versions) | Action::Vpn(_) | Action::SelfCommand(_) => {
+            unreachable!()
+        }
     }
     Ok(())
 }
