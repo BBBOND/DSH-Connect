@@ -30,6 +30,14 @@ xcodebuild -project DSHApp.xcodeproj -scheme DSHApp \
 - 不提交构建产物、签名材料、真实连接数据或截图中的真实地址。
 - 改动 iOS Packet Tunnel、Android VPN、WebView Cookie 或加密存储时，先在描述中说明边界影响。
 
+## 界面改动
+
+做界面时先看 [`design/smartisan/`](design/smartisan/README.md)：那里内置了一套 Smartisan OS 风格的设计规范（颜色、字号、6dp 网格、按压时序、转场参数），并附带 Jetpack Compose 的落地指南 [`android-compose.md`](design/smartisan/android-compose.md)。
+
+- 规范是第三方资料，署名与商标限制见 [`ATTRIBUTION.md`](design/smartisan/ATTRIBUTION.md)；**品牌素材不得进入产品**。
+- 这套风格与 Material 3 体系互斥，不要在同一屏里混用；按页面逐步替换，先做设置页与连接列表。
+- 改动样式层时不要顺手改业务逻辑（令牌、Cookie、WebView、认证协议）。
+
 ## 安全问题
 
 不要用公开 issue 报告漏洞，见 [SECURITY.md](SECURITY.md)。

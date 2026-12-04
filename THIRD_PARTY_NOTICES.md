@@ -17,6 +17,12 @@
 
 其中 `xattr 0.2.3` 使用本地补丁版（[third_party/xattr-0.2.3](third_party/xattr-0.2.3/PATCH.md)）：上游在 Linux 上引用了 `libc` 不提供的 `ENOATTR`，补丁仅把该平台改为 `ENODATA`。该 crate 仍为 MIT / Apache-2.0，许可证原文随补丁目录保留。
 
+## 设计资料（仅文档，不随安装包分发）
+
+- **Smartisan OS UI Kit (Unofficial)**：`design/smartisan/` 中的参考截图与图标，作者 Paix Chan，**CC BY 4.0**，来源 <https://www.figma.com/community/file/1419385240874679870>。
+- **smartisan-ui-skill**：同一目录下的规范文档与网页参考实现，上游 <https://github.com/lemonteaau/smartisan-ui-skill>，**MIT**（全文见 `design/smartisan/LICENSE`）。
+- 这两份资料只用于设计说明，**不进入任何安装包**；Smartisan / 锤子 / T 字标志是其权利人商标，本项目与其无关联。详见 [`design/smartisan/ATTRIBUTION.md`](design/smartisan/ATTRIBUTION.md)。
+
 ## 发布检查
 
 发布前必须：
