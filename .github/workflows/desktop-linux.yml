@@ -7,8 +7,16 @@ on:
     paths: ['.github/workflows/desktop-linux.yml']
 
 jobs:
-  linux-x86_64:
-    runs-on: ubuntu-24.04
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
     steps:
       - name: Fetch the SHA-256 source revision
         shell: bash
@@ -19,6 +27,8 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: linux-${{ matrix.arch }}
       - name: Install GTK, WebKitGTK and tray dependencies
         run: |
           sudo apt-get update
@@ -35,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$(awk -F '"' '/^version[[:space:]]*=/ { print $2; exit }' desktop/Cargo.toml)"
-          name="DSH-Connect-${version}-linux-x86_64"
+          name="DSH-Connect-${version}-linux-${ARCH}"
           mkdir -p "dist/${name}"
           install -m 755 cli/target/release/dshctl "dist/${name}/dshctl"
           install -m 755 desktop/target/release/dsh-desktop "dist/${name}/dsh-desktop"
@@ -45,10 +55,12 @@ jobs:
           tar -C dist -czf "dist/${name}.tar.gz" "${name}"
           (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
           ls -l dist
+        env:
+          ARCH: ${{ matrix.arch }}
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: dsh-connect-desktop-linux
+          name: dsh-connect-desktop-linux-${{ matrix.arch }}
           path: |
             dist/*.tar.gz
             dist/*.sha256
