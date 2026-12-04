@@ -3,6 +3,11 @@ set -euo pipefail
 
 # Additional arguments are passed to both Cargo builds, for example
 # --offline or --config path/to/config.toml.
+#
+# DSH_MACOS_ARCH 决定产物架构：
+#   universal（默认）  同时构建 arm64 与 x86_64，合成通用二进制
+#   arm64              只构建 Apple Silicon
+#   x86_64             只构建 Intel
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 desktop_target="$root/desktop/target"
 cli_target="$root/cli/target"
@@ -13,6 +18,29 @@ if [[ "$(uname -s)" != Darwin ]]; then
   exit 1
 fi
 
+requested_arch="${DSH_MACOS_ARCH:-universal}"
+case "$requested_arch" in
+  universal)
+    targets=(aarch64-apple-darwin x86_64-apple-darwin)
+    arch_label=universal
+    expected_arches="arm64 x86_64"
+    ;;
+  arm64|aarch64)
+    targets=(aarch64-apple-darwin)
+    arch_label=arm64
+    expected_arches=arm64
+    ;;
+  x86_64|amd64)
+    targets=(x86_64-apple-darwin)
+    arch_label=x86_64
+    expected_arches=x86_64
+    ;;
+  *)
+    printf 'Unsupported DSH_MACOS_ARCH=%s (use universal, arm64 or x86_64)\n' "$requested_arch" >&2
+    exit 1
+    ;;
+esac
+
 version="$(awk -F '"' '/^version[[:space:]]*=/ { print $2; exit }' "$root/desktop/Cargo.toml")"
 short_version="${version%%[-+]*}"
 if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
@@ -20,22 +48,56 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
   exit 1
 fi
 
+installed_targets="$(rustup target list --installed)"
+for target in "${targets[@]}"; do
+  if ! grep -qx "$target" <<<"$installed_targets"; then
+    printf 'Missing Rust target %s. Run: rustup target add %s\n' "$target" "$target" >&2
+    exit 1
+  fi
+done
+
 # Match bindgen to the selected Xcode and its macOS SDK.
 export LIBCLANG_PATH="$(dirname "$(xcrun --find clang)")/../lib"
-cargo build --locked --release --manifest-path "$root/cli/Cargo.toml" --target-dir "$cli_target" "$@"
-cargo build --locked --release --manifest-path "$root/desktop/Cargo.toml" --target-dir "$desktop_target" "$@"
+for target in "${targets[@]}"; do
+  cargo build --locked --release --manifest-path "$root/cli/Cargo.toml" \
+    --target "$target" --target-dir "$cli_target" "$@"
+  cargo build --locked --release --manifest-path "$root/desktop/Cargo.toml" \
+    --target "$target" --target-dir "$desktop_target" "$@"
+done
 
-desktop_bin="$desktop_target/release/dsh-desktop"
-cli_bin="$cli_target/release/dshctl"
-arch="$(lipo -archs "$desktop_bin")"
-if [[ "$arch" != "$(lipo -archs "$cli_bin")" ]] || [[ "$arch" != arm64 && "$arch" != x86_64 ]]; then
-  printf '%s\n' 'The Release executables must have the same native Mac architecture.' >&2
-  exit 1
-fi
+work="$(mktemp -d "${TMPDIR:-/tmp}/dsh-desktop-package.XXXXXX")"
+trap 'rm -rf "$work"' EXIT
+
+merge_binaries() {
+  local name="$1" target_dir="$2" out="$3"
+  local inputs=()
+  for target in "${targets[@]}"; do
+    inputs+=("$target_dir/$target/release/$name")
+  done
+  if [[ ${#inputs[@]} -eq 1 ]]; then
+    install -m 755 "${inputs[0]}" "$out"
+  else
+    lipo -create "${inputs[@]}" -output "$out"
+  fi
+}
+
+merge_binaries dshctl "$cli_target" "$work/dshctl"
+merge_binaries dsh-desktop "$desktop_target" "$work/dsh-desktop"
+
+for bin in "$work/dshctl" "$work/dsh-desktop"; do
+  arches="$(lipo -archs "$bin" | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')"
+  if [[ "$arches" != "$expected_arches" ]]; then
+    printf 'Unexpected architectures in %s: %s (expected %s)\n' \
+      "$(basename "$bin")" "$arches" "$expected_arches" >&2
+    exit 1
+  fi
+done
 
 minimum_macos="$(
-  for bin in "$desktop_bin" "$cli_bin"; do
-    xcrun vtool -show-build "$bin"
+  for bin in "$work/dsh-desktop" "$work/dshctl"; do
+    for slice in $(lipo -archs "$bin"); do
+      xcrun vtool -arch "$slice" -show-build "$bin"
+    done
   done | awk '
     /minos/ {
       split($2, version, ".");
@@ -53,14 +115,12 @@ if [[ -z "$minimum_macos" ]]; then
   exit 1
 fi
 
-work="$(mktemp -d "${TMPDIR:-/tmp}/dsh-desktop-package.XXXXXX")"
-trap 'rm -rf "$work"' EXIT
 volume="DSH Connect"
 staging="$work/staging"
 contents="$staging/$volume.app/Contents"
 mkdir -p "$contents/MacOS" "$contents/Resources" "$output"
-install -m 755 "$desktop_bin" "$contents/MacOS/dsh-desktop"
-install -m 755 "$cli_bin" "$contents/MacOS/dshctl"
+install -m 755 "$work/dsh-desktop" "$contents/MacOS/dsh-desktop"
+install -m 755 "$work/dshctl" "$contents/MacOS/dshctl"
 ln -s /Applications "$staging/Applications"
 
 source_icon="$root/ios/DSHApp/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
@@ -90,6 +150,7 @@ cat >"$contents/Info.plist" <<PLIST
     <key>CFBundleShortVersionString</key><string>$short_version</string>
     <key>CFBundleVersion</key><string>1</string>
     <key>LSMinimumSystemVersion</key><string>$minimum_macos</string>
+    <key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSLocalNetworkUsageDescription</key><string>Connect to your DSH Web service.</string>
     <key>NSAppTransportSecurity</key>
@@ -113,7 +174,7 @@ codesign "${sign_flags[@]}" "$contents/MacOS/dshctl"
 codesign "${sign_flags[@]}" "$staging/$volume.app"
 codesign --verify --deep --strict "$staging/$volume.app"
 
-name="${volume// /-}-$version-macos-$arch.dmg"
+name="${volume// /-}-$version-macos-$arch_label.dmg"
 if ! hdiutil create -quiet -format UDZO -fs HFS+ -volname "$volume" -srcfolder "$staging" "$work/$name" \
    || ! hdiutil verify -quiet "$work/$name"; then
   rm -f "$work/$name"

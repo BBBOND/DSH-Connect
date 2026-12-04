@@ -39,8 +39,8 @@ iOS 在 `ios/` 中运行 `xcodegen generate`，再以 `DSHApp` Scheme 构建并�
 
 ## 检查安装包
 
-- **macOS**：使用干净的构建账户或 CI 运行 `desktop/package-macos.sh`。Rust 安装包中的程序可能保留源文件绝对路径，包括构建账户的主目录和 checkout 位置。检查最终 DMG 内的两个程序。需要重映射时，对工作树、Cargo 缓存和工具链路径配置 Rust 的 `--remap-path-prefix`，再检查实际产物。另核对应用签名、发布身份和 SHA-256。
-- **Linux**：在 GitHub Actions 手动运行 `Desktop package (Linux)` 工作流（`.github/workflows/desktop-linux.yml`），它会构建 `dsh-desktop` 与 `dshctl`、打成 tar.gz 并生成校验文件，产物在运行页的 Artifacts 中下载。本地构建同样可行，但需要 GTK 3、WebKitGTK 4.1、AppIndicator 与 xdotool 的开发包。
+- **macOS**：使用干净的构建账户或 CI 运行 `desktop/package-macos.sh`。脚本默认用 `DSH_MACOS_ARCH=universal` 同时构建 arm64 与 x86_64 并合成为通用二进制；也可指定 `arm64` 或 `x86_64` 出单一架构包。需要先 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`。Rust 安装包中的程序可能保留源文件绝对路径，包括构建账户的主目录和 checkout 位置。检查最终 DMG 内的两个程序。需要重映射时，对工作树、Cargo 缓存和工具链路径配置 Rust 的 `--remap-path-prefix`，再检查实际产物。另核对应用签名、发布身份和 SHA-256。
+- **Linux**：在 GitHub Actions 手动运行 `Desktop package (Linux)` 工作流（`.github/workflows/desktop-linux.yml`），矩阵会分别在 `ubuntu-24.04` 与 `ubuntu-24.04-arm` 上原生构建 x86_64 与 aarch64，打成 tar.gz 并生成校验文件，产物在运行页的 Artifacts 中按架构下载。本地构建同样可行，但需要 GTK 3、WebKitGTK 4.1、AppIndicator 与 xdotool 的开发包。
 - **Android**：从本机忽略的 `android/keystore.properties` 读取签名设置，用 `apksigner verify --print-certs` 核对发布 APK。证书主体随 APK 分发，使用维护者愿意公开的名称和组织信息。同包名升级需保持签名兼容。
 - **iOS**：公开源码可以用模拟器测试。发行 IPA 应使用对应团队签名，主应用、分享扩展和 Packet Tunnel 的能力与共享权限要一并确认。检查描述文件和签名标识中的可见信息。
 - **分发内容**：只上传审核后的包、校验文件和适用的第三方声明。检查压缩包内的文件列表、图片和构建元数据，使用空白测试环境做一次安装或覆盖升级。

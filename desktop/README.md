@@ -53,7 +53,7 @@ LIBCLANG_PATH="$(dirname "$(xcrun --find clang)")/../lib" \
 
 ## macOS 安装包
 
-在 Mac 上运行 `desktop/package-macos.sh`，会在 `dist/` 生成 `DSH-Connect-<版本>-macos-<架构>.dmg` 和 SHA-256 校验文件。可将 `DSH Connect.app` 拖入「应用程序」。安装包内置 dshctl，使用本机安装的 Node.js 和 DSH，默认读取 `~/.dsh` 与 `~/.dshctl`。
+在 Mac 上运行 `desktop/package-macos.sh`，会在 `dist/` 生成 `DSH-Connect-<版本>-macos-<架构>.dmg` 和 SHA-256 校验文件。默认 `DSH_MACOS_ARCH=universal`：同时构建 arm64 与 x86_64 再 `lipo` 合成通用 App，任何 Mac 都能直接运行；也可以用 `DSH_MACOS_ARCH=arm64` 或 `x86_64` 只出单一架构（体积更小）。构建前需要 `rustup target add aarch64-apple-darwin x86_64-apple-darwin`。可将 `DSH Connect.app` 拖入「应用程序」。安装包内置 dshctl，使用本机安装的 Node.js 和 DSH，默认读取 `~/.dsh` 与 `~/.dshctl`。
 
 从改名前的版本升级时，先退出旧版并将旧 `.app` 移出「应用程序」，再拖入 `DSH Connect.app`。新版会沿用现有的网关、工作区和语言设置。
 

@@ -14,14 +14,17 @@ Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发�
 
 安装包随 [Releases](https://github.com/BBBOND/DSH-Connect/releases) 发布，文件名为 `DSH-Connect-<版本>-<平台>-<架构>`：
 
-| 平台 | 安装包 | 说明 |
-| --- | --- | --- |
-| Android 8.0+ | `-android-release.apk` | 直接安装；同一签名可覆盖升级。minSdk 26 / targetSdk 36 |
-| macOS 11+（Apple Silicon） | `-macos-arm64.dmg` | 内含 `DSH Connect.app` 与 `dshctl`。暂存签名，首次打开需在访达中右键「打开」 |
-| Linux x86_64 | `-linux-x86_64.tar.gz` | 内含 `dsh-desktop` 与 `dshctl`，依赖 GTK 3、WebKitGTK 4.1、AppIndicator 与 xdotool |
-| iOS 17+ | 不提供预编译包 | 需要 Apple 开发者签名（含分享扩展与 Packet Tunnel 能力），请按下方「构建」自行编译 |
+| 平台 | 架构 | 安装包 | 说明 |
+| --- | --- | --- | --- |
+| Android 8.0+ | arm64-v8a、armeabi-v7a、x86、x86_64 | `-android-release.apk` | 单个通用包已含四套 ABI；minSdk 26 / targetSdk 36，同一签名可覆盖升级 |
+| macOS 11+ | Universal（arm64 + x86_64） | `-macos-universal.dmg` | 内含 `DSH Connect.app` 与 `dshctl`，Apple Silicon 与 Intel 通用。暂存签名，首次打开需在访达中右键「打开」 |
+| Linux | x86_64 | `-linux-x86_64.tar.gz` | 内含 `dsh-desktop` 与 `dshctl`，依赖 GTK 3、WebKitGTK 4.1、AppIndicator 与 xdotool |
+| Linux | aarch64 | `-linux-aarch64.tar.gz` | 同上，用于 ARM 服务器、Asahi/树莓派类 ARM Linux 桌面 |
+| iOS 17+ | arm64 | 不提供预编译包 | 需要 Apple 开发者签名（含分享扩展与 Packet Tunnel 能力），请按下方「构建」自行编译 |
 
 每个安装包旁都有同名 `.sha256` 校验文件。桌面端安装包使用暂存签名，不包含开发者 ID 签名与公证。
+
+桌面端目前只实现 macOS（Cocoa / WKWebView）与 Linux（GTK / WebKitGTK）两套后端，暂不支持 Windows。
 
 ## 运行效果
 
