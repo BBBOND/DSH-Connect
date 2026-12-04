@@ -43,4 +43,5 @@ iOS 在 `ios/` 中运行 `xcodegen generate`，再以 `DSHApp` Scheme 构建并�
 - **Linux**：在 GitHub Actions 手动运行 `Desktop package (Linux)` 工作流（`.github/workflows/desktop-linux.yml`），矩阵会分别在 `ubuntu-24.04` 与 `ubuntu-24.04-arm` 上原生构建 x86_64 与 aarch64，打成 tar.gz 并生成校验文件，产物在运行页的 Artifacts 中按架构下载。本地构建同样可行，但需要 GTK 3、WebKitGTK 4.1、AppIndicator 与 xdotool 的开发包。
 - **Android**：从本机忽略的 `android/keystore.properties` 读取签名设置，用 `apksigner verify --print-certs` 核对发布 APK。证书主体随 APK 分发，使用维护者愿意公开的名称和组织信息。同包名升级需保持签名兼容。
 - **iOS**：公开源码可以用模拟器测试。发行 IPA 应使用对应团队签名，主应用、分享扩展和 Packet Tunnel 的能力与共享权限要一并确认。检查描述文件和签名标识中的可见信息。
+- **CLI**：手动运行 `Desktop package (Linux)` 之外，还要运行 `CLI package` 工作流（`.github/workflows/cli-package.yml`），它产出 macOS Universal、Linux x86_64 与 aarch64 的独立 `dshctl` 包。这些包的命名必须与 `dshctl self update` 的推导规则一致：`DSH-Connect-<版本>-cli-<平台>.tar.gz`。
 - **分发内容**：只上传审核后的包、校验文件和适用的第三方声明。检查压缩包内的文件列表、图片和构建元数据，使用空白测试环境做一次安装或覆盖升级。
