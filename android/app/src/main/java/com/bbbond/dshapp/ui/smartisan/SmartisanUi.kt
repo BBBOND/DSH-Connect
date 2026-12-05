@@ -1063,7 +1063,7 @@ fun SSegmented(
                         .then(
                             if (selected) Modifier.background(
                                 Brush.verticalGradient(
-                                    listOf(SColor.SegmentSelectedTop, SColor.SegmentSelectedBottom)
+                                    listOf(SColor.BlueTop, SColor.BlueBottom)
                                 )
                             ) else Modifier
                         ),
