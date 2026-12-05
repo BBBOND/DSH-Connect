@@ -96,8 +96,50 @@ fn builder<'a>(url: &Url) -> WebViewBuilder<'a> {
         .with_back_forward_navigation_gestures(true)
         .with_navigation_handler(move |target| same_origin(&target, &origin))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
+        .with_initialization_script(INPUT_GUARD_SCRIPT)
         .with_url(url.as_str())
 }
+
+/// 部分 macOS 输入路径会把方向键的函数键码当成可打印字符插进编辑器，
+/// 在 composer 里表现为 U+001C–U+001F 或 U+F700–U+F703 的方块。
+/// 正常方向键的 key 名是 ArrowLeft 等，不受这里影响。
+const INPUT_GUARD_SCRIPT: &str = r#"
+(function () {
+  const bad = /[\u001c-\u001f\uf700-\uf703]/;
+  const badAll = /[\u001c-\u001f\uf700-\uf703]/g;
+  const block = (event) => {
+    const value = event.data ?? event.key;
+    if (typeof value === 'string' && bad.test(value)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  };
+  const sanitize = (target) => {
+    if (!target) return;
+    if (typeof target.value === 'string') {
+      if (bad.test(target.value)) target.value = target.value.replace(badAll, '');
+      return;
+    }
+    if (!target.isContentEditable && !target.querySelector) return;
+    const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+    let node;
+    while ((node = walker.nextNode())) {
+      if (bad.test(node.data)) node.data = node.data.replace(badAll, '');
+    }
+  };
+  addEventListener('beforeinput', block, true);
+  addEventListener('keydown', block, true);
+  addEventListener('keypress', block, true);
+  addEventListener('paste', (event) => {
+    const text = event.clipboardData?.getData('text/plain') ?? '';
+    if (bad.test(text)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  }, true);
+  addEventListener('input', (event) => sanitize(event.target), true);
+})();
+"#;
 
 #[cfg(target_os = "macos")]
 mod mac {

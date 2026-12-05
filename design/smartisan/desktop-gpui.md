@@ -50,3 +50,8 @@
 
 - 主题色选择（移动端有 5 色 + 系统取色）尚未接到桌面端设置。
 - 下载/保存类 Toast 不在桌面端范围。
+
+## 输入框守卫
+
+- macOS 的 WKWebView 输入路径在个别情况下会把方向键的函数键码（U+001C–U+001F、U+F700–U+F703）当成可打印文本插进 contenteditable。
+- 工作区初始化脚本会拦截 `keydown` / `beforeinput` / `paste` 中的这些字符，并在 `input` 后清理 contenteditable 文本；正常方向键 `ArrowLeft` 等不受影响。
