@@ -1,4 +1,8 @@
-# DSH Connect
+<div align="center">
+  <img src="docs/media/dsh-app-icon.png" alt="DSH Connect" width="96">
+</div>
+
+<h1 align="center">DSH Connect</h1>
 
 使用原生界面管理连接，在应用内打开 DeepSeek Harness Web。iOS 使用 SwiftUI + WKWebView，Android 使用 Kotlin + Jetpack Compose + WebView。
 
@@ -9,6 +13,12 @@ Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发�
 | iOS、Android | 保存已有 DSH Web 连接，用链接或扫码添加设备，在应用内打开工作区 |
 | macOS、Linux 桌面端 | 管理本机服务和远程连接，从状态栏打开工作区 |
 | `dshctl` | 在 macOS、Linux 启动网关，管理设备令牌、监听地址和网络接入 |
+
+## 视频演示
+
+<video src="docs/media/dsh-connect-1080p60.mp4" poster="docs/media/dsh-connect-cover.png" controls preload="metadata" width="720"></video>
+
+[如果视频未能直接播放，打开完整版](docs/media/dsh-connect-1080p60.mp4)
 
 ## 下载安装
 
@@ -52,20 +62,21 @@ iPad 双栏布局与 Duo 折叠屏（内屏连接列表）：
 
 ### Android
 
-Material 3 界面的添加连接页（深色/浅色随系统，此图为旧版界面，当前版本在地址框旁增加了扫码入口）：
+Smartisan 风格的连接列表、添加连接与设置页面（截图使用示例域名）：
 
 <p>
+  <img src="docs/screenshots/android-connections.png" width="280" alt="Android 连接列表">
   <img src="docs/screenshots/android-add-connection.png" width="280" alt="Android 添加连接">
+  <img src="docs/screenshots/android-settings.png" width="280" alt="Android 设置">
 </p>
 
 ### 桌面端
 
-`dsh-desktop` 管理本机 DSH 服务、查看版本并打开工作区：
+`dsh-desktop` 使用 Smartisan 风格的管理界面，管理本机 DSH 服务并查看版本：
 
 <p>
-  <img src="docs/screenshots/desktop-workspace.png" width="420" alt="桌面端服务概览">
+  <img src="docs/screenshots/desktop-settings.png" width="420" alt="桌面端设置">
   <img src="docs/screenshots/desktop-updates.png" width="420" alt="桌面端版本管理">
-  <img src="docs/screenshots/desktop-dsh-web.png" width="480" alt="桌面端工作区">
 </p>
 
 DSH Connect 使用 DeepSeek Harness 提供的工作区和运行时。已有 DSH Web 服务时，客户端可以直接连接。需要管理本机服务时，先安装可在 `PATH` 中找到的 `dsh`，再按 [CLI 快速开始](cli/README.md) 启动网关。桌面端支持在同一局域网、Tailscale、VPN 或反向代理环境使用，具体取决于目标地址的可达性和网关配置。
@@ -147,7 +158,7 @@ cd android
 ./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest
 ```
 
-Android 客户端按 `DSH_Android_Design.md` 的 V1 边界实现：连接列表/编辑/设置使用 Material 3 Expressive（Material3 `1.5.0-alpha10`，兼容当前 AGP 8.13/compileSdk 36 且公开 Expressive API 的版本），Liquid Glass 仅用于原生管理层背景和少量浮层，可通过设置关闭并退回不透明 Surface；DSH WebView 不叠加原生工具栏或底部导航，只保留系统状态栏和返回能力。
+Android 客户端按 `DSH_Android_Design.md` 的 V1 边界实现：连接列表、编辑与设置使用 `ui/smartisan` 的 Smartisan 组件层，支持浅/深色与 5 种主题色；DSH WebView 不叠加原生工具栏或底部导航，只保留系统状态栏和返回能力。
 
 多连接隔离优先使用 AndroidX WebKit `MULTI_PROFILE`（需在首次加载前绑定）；不支持该能力的 WebView 退回共享存储，并对同主机多连接明确提示限制，不用全局清 Cookie 模拟隔离。连接元数据与 UI 偏好存放在 Preferences DataStore；启动令牌只在 DataStore 中保存 Keystore 加密后的密文信封（绑定 profileId、规范化 baseUrl、参数名），明文不进入 Profile/StateFlow/日志。旧 AES 库会一次性迁移；0.3.0 之前被剥离的 token 无法恢复，升级后需要重新填写一次。
 

@@ -1,0 +1,50 @@
+[
+  {
+    "file": "roboto-ui.woff",
+    "source": "Roboto-Regular.ttf",
+    "weight": 400,
+    "metadata": {
+      "0": "Copyright 2011 Google Inc. All Rights Reserved.",
+      "1": "Roboto",
+      "2": "Regular",
+      "13": "Licensed under the Apache License, Version 2.0",
+      "14": "http://www.apache.org/licenses/LICENSE-2.0"
+    }
+  },
+  {
+    "file": "roboto-ui-600.woff",
+    "source": "Roboto-Regular.ttf",
+    "weight": 600,
+    "metadata": {
+      "0": "Copyright 2011 Google Inc. All Rights Reserved.",
+      "1": "Roboto",
+      "2": "Regular",
+      "13": "Licensed under the Apache License, Version 2.0",
+      "14": "http://www.apache.org/licenses/LICENSE-2.0"
+    }
+  },
+  {
+    "file": "roboto-ui-700.woff",
+    "source": "Roboto-Regular.ttf",
+    "weight": 700,
+    "metadata": {
+      "0": "Copyright 2011 Google Inc. All Rights Reserved.",
+      "1": "Roboto",
+      "2": "Regular",
+      "13": "Licensed under the Apache License, Version 2.0",
+      "14": "http://www.apache.org/licenses/LICENSE-2.0"
+    }
+  },
+  {
+    "file": "noto-sc-ui.woff",
+    "source": "NotoSansCJK-Regular.ttc",
+    "weight": null,
+    "metadata": {
+      "0": "(c) 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.",
+      "1": "Noto Sans CJK SC",
+      "2": "Regular",
+      "13": "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org",
+      "14": "https://openfontlicense.org"
+    }
+  }
+]

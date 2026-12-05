@@ -210,7 +210,7 @@ dependencies = [
 
 [[package]]
 name = "dshctl"
-version = "0.6.14"
+version = "0.6.15"
 dependencies = [
  "anyhow",
  "bytes",

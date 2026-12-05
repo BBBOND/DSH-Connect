@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="description" content="DSH Connect · 45 秒界面功能演示。HTML 时间线绘制，1440×1080，60fps。">
+<title>DSH Connect · 电脑上的 DSH，手机也能用</title>
+<style>
+
+:root {
+  --blue:#3268d3; --ink:#192331; --paper:#f7f8fa; --muted:#596674;
+  font-family:"Avenir Next","PingFang SC","Microsoft YaHei",sans-serif;
+   color:var(--ink); background:#101621;
+}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;overflow:hidden}
+button,input{font:inherit}button{cursor:pointer}button:focus-visible,a:focus-visible,input:focus-visible{outline:3px solid #82a8ff;outline-offset:2px}
+#viewport,#stage,.scene{overflow:hidden;background:var(--paper)}
+#viewport{position:relative;flex:none}
+#stage,.scene{position:absolute;inset:0}
+#stage{width:1440px;height:1080px;transform-origin:0 0}
+.scene{visibility:hidden;pointer-events:none}.scene.active{pointer-events:auto}
+h1,h2,h3,p{margin:0}
+.scene h1,.scene h2,.deck,.mast,.annotation,.platform-footnote{position:absolute;z-index:1}
+.mast{top:72px;left:76px;display:flex;align-items:center;gap:15px;font-size:22px;font-weight:600;letter-spacing:-.5px;color:#354252}
+.mast img{display:block;width:76px;height:34px;object-fit:contain}.mast .brand-name{margin-left:-11px;font-size:24px;letter-spacing:-1.1px}
+.mast .chapter{padding-left:19px;margin-left:4px;border-left:1px solid #bbc3cb;font-size:18px;font-weight:500;letter-spacing:0;color:#65707e}
+.scene h2{left:74px;top:141px;font-size:67px;letter-spacing:-3px;line-height:1.14;font-weight:640}
+.blue{color:var(--blue)}
+.deck,.hero-tag{font-size:26px;line-height:1.52;color:var(--muted)}
+.deck{left:78px;top:236px}
+.object{position:absolute;transform-origin:0 0}
+.studio{position:absolute;isolation:isolate;overflow:hidden;border-radius:34px;background:
+ radial-gradient(ellipse at 2% 7%,#a8c6ff 0%,transparent 58%),
+ radial-gradient(ellipse at 96% 90%,#142e65 0%,transparent 58%),
+ linear-gradient(143deg,#789be4,#648bda 47%,#3a60a6 83%);box-shadow:inset 0 0 0 1px #ffffff39}
+.studio::before,.studio::after{content:"";position:absolute;inset:-38%;pointer-events:none;transform:rotate(-34deg)}
+.studio::before{background:linear-gradient(90deg,transparent 20%,#ffffff19 20.3%,#d9eaff26 39%,transparent 39.3%,transparent 53%,#ffffff35 53.2%,#bdcfe827 70%,transparent 70.3%)}
+.studio::after{background:repeating-linear-gradient(90deg,#fff2 0 1px,transparent 1px 11px);mask-image:linear-gradient(90deg,transparent 48%,#0009 63%,transparent 89%)}
+.window{background:#fff;border-radius:14px;overflow:hidden;box-shadow:0 0 0 1px #18253728,0 2px 5px #15253b25,0 18px 28px -8px #17284234,0 46px 66px -26px #0e1c3675}
+.annotation,.platform-footnote{color:#586574;font-size:19px;line-height:1.5}
+.hero-studio{left:682px;right:42px;top:44px;bottom:44px}
+.hero-title{left:72px;top:335px;font-size:69px;letter-spacing:-3.4px;font-weight:650;line-height:1.28}
+.hero-tag{position:absolute;left:78px;top:559px;max-width:550px;font-size:27px}
+.hero-platforms{position:absolute;left:78px;bottom:96px;padding-top:18px;border-top:1px solid #bdc7d5;width:478px;font-size:20px;color:#556474;letter-spacing:.4px}
+.hero-phone{left:707px;top:158px}.hero-ios{left:1048px;top:289px}
+.start-studio{left:50px;right:50px;top:320px;bottom:54px}
+.start-window{left:258px;top:353px}
+.cursor{position:absolute;left:0;top:0;width:29px;height:35px;z-index:5;filter:drop-shadow(0 3px 3px #14203842);pointer-events:none}
+.click-ring{position:absolute;width:72px;height:72px;border:2px solid #5280ea;border-radius:50%;pointer-events:none;z-index:4}
+.side-studio{left:886px;right:46px;top:46px;bottom:54px}
+#pair h2,#workspace h2{top:142px;font-size:65px;line-height:1.18}
+#pair .deck,#workspace .deck{top:245px;font-size:24px;max-width:765px}
+.pair-window{left:74px;top:350px}.pair-phone{left:944px;top:106px}
+#start-window .desktop-base{transform-origin:94% 31%}#pair-window .desktop-base{transform-origin:94% 70%}
+#pair .annotation,#workspace .annotation{left:77px;bottom:78px}
+#workspace{background:#13213a;color:#f9fbff}
+#workspace .mast,#workspace .chapter{color:#dae3f4}#workspace .blue{color:#9bbfff}
+#workspace .deck,#workspace .annotation{color:#b9c7dc}
+#workspace .side-studio{background:radial-gradient(ellipse at 0% 0%,#819dc8,transparent 70%),linear-gradient(148deg,#455d8b,#26395c 65%,#243357)}
+.workspace-desktop{left:74px;top:346px}.workspace-phone{left:944px;top:106px}
+.manage-studio{left:48px;width:524px;top:48px;bottom:54px}
+.manage-phone{left:108px;top:96px}
+#manage .mast,#manage h2,#manage .deck,#manage .annotation{left:629px}
+#manage h2{top:173px;font-size:65px;line-height:1.22}
+#manage .deck{top:355px;font-size:24px}
+.manage-cards{left:631px;top:480px;width:740px;border-radius:25px;background:#f5f5f5;overflow:hidden;box-shadow:0 0 0 1px #17243816,0 25px 45px -25px #23344842}
+.detail-scale{width:411.42857px;transform:scale(1.79861);transform-origin:0 0}
+#manage .annotation{top:922px}
+.devices-studio{left:48px;right:48px;top:320px;bottom:96px}
+.family-tablet{left:111px;top:359px}.family-phone{left:1036px;top:366px}
+.platform-footnote{right:72px;bottom:35px;font-size:18px}
+.end-scene{background:radial-gradient(ellipse at 79% 10%,#293f64,transparent 71%),#111d30;color:white}
+.end-scene .studio{left:928px;top:-95px;bottom:-95px;width:820px;border-radius:0;transform:skewX(-21deg);background:linear-gradient(130deg,#86a9f3,#426db9 62%,#233f72)}
+.end-logo{position:absolute;left:82px;top:175px;width:142px}
+.end-scene h2{left:75px;top:326px;font-size:104px;font-weight:600;letter-spacing:-6px}
+.end-tagline{position:absolute;left:83px;top:487px;font-size:42px;letter-spacing:-1px;color:#d2def2}
+.repo-link{position:absolute;left:83px;top:740px;display:flex;align-items:center;gap:19px;border-top:1px solid #ffffff48;padding-top:28px;color:white;font-size:28px;text-decoration:none}
+.repo-link svg{width:28px;height:28px}.repo-link small{display:block;color:#abc4ed;font-size:19px;margin-bottom:5px}
+#global-progress{position:absolute;bottom:0;left:0;height:3px;background:#7598db;transform-origin:0 0;width:1440px}
+#controls{width:min(960px,94vw);height:66px;display:flex;align-items:center;gap:16px;color:#bdcce4;font-size:13px;padding:0 8px}#controls button{background:#233653;color:#d9e7ff;border:1px solid #48638c;border-radius:8px;padding:8px 14px;min-width:68px}#seek{flex:1;accent-color:#739cff;min-width:20px}#time{font-variant-numeric:tabular-nums;min-width:88px}#controls a{color:#9dbcf1;text-decoration:none;white-space:nowrap}.render-mode #controls{display:none}.render-mode body{display:block;background:transparent}.render-mode #viewport{width:1440px!important;height:1080px!important}.render-mode #stage{transform:none!important}
+@media(max-width:560px){#controls{gap:9px;font-size:11px}#controls a{display:none}#controls button{min-width:52px;padding:7px 10px}}
+@font-face{font-family:"Promo Roboto";src:url("assets/roboto-ui-600.woff") format("woff");font-weight:600;font-display:block}@font-face{font-family:"Promo Roboto";src:url("assets/roboto-ui-700.woff") format("woff");font-weight:700;font-display:block}
+/* Measured from the Pixel 7 AVD (1080×2400 at 420 dpi) and iPhone (402×874 pt).
+   App interiors use native layout tokens; the surrounding film remains 4:3. */
+@font-face{font-family:"Promo Roboto";src:url("assets/roboto-ui.woff") format("woff");font-weight:400;font-display:block}
+@font-face{font-family:"Promo Noto SC";src:url("assets/noto-sc-ui.woff") format("woff");font-weight:400;font-display:block}
+.phone{position:relative;flex:none;isolation:isolate}
+/* Pixel 7 AVD is 1080 × 2400 at 420 dpi. Keep its fractional dp viewport
+   instead of rounding one side and distorting the screen during the camera moves. */
+.phone.android{
+  --display-width:411.42857px;--display-height:914.28571px;--status-height:52px;
+  width:calc(var(--display-width) + 20px);height:calc(var(--display-height) + 24px);border-radius:45px;
+  background:linear-gradient(113deg,#9299a0,#414953 18%,#202630 54%,#77818d 89%,#424b57);
+  box-shadow:inset 0 0 0 1px #5c6470,inset 0 0 0 2px #c0c6cd,0 3px 4px #11172255,14px 25px 26px -9px #101c3652,22px 58px 63px -23px #101d3980;
+}
+.phone-screen{position:absolute}
+.phone.android .phone-screen{
+  inset:10px auto auto 10px;width:var(--display-width);height:var(--display-height);
+  border-radius:36px;box-shadow:0 0 0 5px #101215;
+}
+.camera-hole{position:absolute;left:50%;top:16px;width:19px;height:19px;transform:translateX(-50%);border-radius:50%;z-index:5;
+  background:radial-gradient(circle at 43% 39%,#384053 0 8%,#141b25 16% 27%,#08090c 40%);box-shadow:inset 0 0 0 1px #0d0e11}
+.gesture-area{height:24px;position:absolute;inset:auto 0 0;display:grid;place-items:center;pointer-events:none;z-index:4}
+.gesture-area::before{content:"";width:108px;height:4px;border-radius:4px;background:#626262}
+.phone .side-key{position:absolute;right:-2px;width:3px;border-radius:0 2px 2px 0;background:linear-gradient(90deg,#33383e,#9499a1,#33383e)}
+.phone.android .side-key{top:199px;height:84px}.phone.android .side-key::after{content:"";position:absolute;top:111px;width:3px;height:45px;background:inherit;border-radius:inherit}
+
+.phone-screen{inset:0;border-radius:25px;background:#f5f5f5;overflow:hidden}
+.phone.android,.detail-scale{font-synthesis:weight}.phone.android{font-family:"Promo Roboto","Promo Noto SC",sans-serif;color:#333}
+
+.android-appbar .bar-action{font-weight:700}.android-status{height:var(--status-height);display:flex;align-items:center;justify-content:space-between;padding:0 28px 0 12px;font:400 14px/20px "Promo Roboto",sans-serif;color:#636363;background:#f5f5f5}
+.android-status .system-right{display:flex;align-items:center;gap:7px}.android-status svg{width:16px;height:16px}
+.android-appbar{height:48px;position:relative;display:flex;align-items:center;justify-content:center;color:#636363;font-size:16px;font-weight:700}
+.android-appbar .title{font-weight:700;white-space:nowrap;line-height:24px}
+.android-appbar .bar-action{position:absolute;right:6px;top:2px;width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-size:14px;color:#5079d9}
+.android-appbar .bar-action.disabled{color:#bababa}.android-appbar .bar-action:has(svg){color:#636363}.android-appbar .back{position:absolute;left:0;top:2px;width:44px;height:44px;display:flex;justify-content:center;align-items:center}.android-appbar .back svg{width:26px;height:26px}
+.android-appbar .bar-action svg{width:22px;height:22px}.android-shadow{height:14px;background:linear-gradient(#dfdfdf,transparent)}
+.android-list{padding-top:2px}.android-section{font-size:14px;line-height:20px;font-weight:600;color:#7f7f7f;margin:18px 16px 6px}
+.android-group{margin:0 12px;border:0;box-shadow:inset 0 0 0 .8px #e2e2e2;border-radius:10px;background:white;overflow:hidden}
+.android-row{height:60px;display:flex;align-items:center;padding:10px 12px;position:relative;background:#fff}.android-row+.android-row{border-top:.8px solid #e2e2e2}
+.android-avatar{width:36px;height:36px;background:#ededed;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:16px;font-weight:600;color:#7f7f7f;flex:none}
+.android-row-content{transform:translateY(1.5px);margin-left:12px;flex:1;min-width:0}.android-row-title{font-size:16px;line-height:21px;font-weight:400;color:#333;white-space:nowrap}.android-row-title small{font-size:11px;color:#7f7f7f;margin-left:8px}.android-row-address{font-size:12px;line-height:18px;color:#7f7f7f;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.android-row-more{width:36px;height:36px;display:flex;align-items:center;justify-content:center;color:#b2b2b2;flex:none}.android-row-more svg{width:20px;height:20px}.android-chevron{width:18px;height:18px;color:#b2b2b2;flex:none}
+.android-add-row{margin:14px 12px;border:.8px solid #e2e2e2;border-radius:10px;background:white;height:54px;display:flex;align-items:center;justify-content:center;font-size:15px;color:#636363}
+.android-form{height:calc(100% - var(--status-height) - 62px);overflow:hidden}.android-form-scroll{position:relative;will-change:transform;padding-top:12px}
+.android-notice{margin:6px 16px;padding:10px 12px;background:#efefef;border-radius:6px;color:#7f7f7f;font-size:12px;line-height:18px}
+.android-form .android-section{margin-top:18px}.android-notice+.android-section{margin-top:24px}.android-field{padding:12px}.android-field+.android-field{border-top:.8px solid #f2f2f2}
+.android-field-label{font-size:13px;line-height:18px;color:#7f7f7f;margin-bottom:6px}.android-input{height:48px;border:.8px solid #e2e2e2;border-radius:6px;padding:12px;display:flex;align-items:center;font-size:16px;line-height:20px;color:#333;overflow:hidden;white-space:nowrap;letter-spacing:0;background:#fff}
+.android-input.placeholder{color:#d9d9d9}.android-field-hint{font-size:12px;line-height:18px;color:#9d9d9d;margin:6px 0 0 2px}
+.android-form-actions{height:57px;display:flex;align-items:center;padding:6px 12px;gap:6px;border-top:.8px solid #f2f2f2;border-bottom:.8px solid #f2f2f2;white-space:nowrap;font-size:14px;font-weight:700;color:#5079d9}
+.android-form-actions span{padding:12px 12px}.android-form-actions .scan-trigger{border-radius:4px}
+.android-network{padding:12px}
+.bind-segments{display:flex;gap:2px;background:#f7f7f7;box-shadow:inset 0 0 0 .8px #e2e2e2;border-radius:6px;padding:2px}
+.bind-segments span{flex:1;display:grid;place-items:center;height:32px;font-size:14px;color:#636363}
+.bind-segments span:first-child{border-radius:3px;background:linear-gradient(#5b87eb,#5883eb);color:white;font-weight:600}
+.bind-check{display:flex;align-items:center;justify-content:space-between;min-height:60px;padding:8px 23px 8px 12px;border-top:.8px solid #f2f2f2;color:#333;font-size:16px}
+.bind-check small{display:block;color:#7f7f7f;font-size:12px;margin-top:4px}
+.bind-check i{width:22px;height:22px;border:.8px solid #e2e2e2;border-radius:50%;display:grid;place-items:center;font-style:normal}
+.bind-check i.checked{background:#5b87eb;border-color:#3f68e2;color:white;font-size:13px}
+.android-menu{position:absolute;right:23px;top:185px;width:180px;background:#fff;border:.8px solid #e2e2e2;border-radius:6px;box-shadow:0 5px 17px #0002;overflow:hidden;z-index:8;font-size:14px;line-height:42px;opacity:0}.android-menu div{padding:0 15px;color:#333}.android-menu .danger{border-top:1px solid #ededed;color:#d44d44}.android-menu .menu-favorite{color:#5079d9}
+.phone.ios{width:416px;height:888px;border-radius:56px;border:7px solid #27303e;font-family:-apple-system,"PingFang SC",sans-serif}
+.phone.ios .phone-screen{width:402px;height:874px;background:#f2f2f7;border-radius:48px}.ios-status{height:62px;padding:20px 36px 0 51px;display:flex;align-items:flex-start;justify-content:space-between;font-size:17px;font-weight:600;line-height:24px;color:#000}.ios-system{display:flex;align-items:center;gap:5px}.ios-system svg{width:20px;height:20px}.ios-system .battery{width:25px;height:13px;border-radius:4px;margin-top:2px}
+.ios-toolbar{height:50px;position:relative}.ios-tools{position:absolute;right:15px;top:0;width:104px;height:44px;display:flex;align-items:center;justify-content:space-around;border-radius:25px;border:1px solid #d7d7dc;background:linear-gradient(#f7f7fa,#f7f7fa99);box-shadow:inset 0 1px 2px #fff,0 0 0 .5px #fff8;color:#000}.ios-tools svg{width:26px;height:26px}
+.ios-title{font-size:34px;font-weight:700;line-height:41px;margin:8px 18px 0;color:#000;letter-spacing:0}.ios-list{padding:23px 20px 0}.ios-card{display:flex;align-items:center;gap:12px;border-radius:18px;background:#fff;padding:16px;margin-bottom:12px;min-height:76px}.ios-card img{width:40px;height:40px;object-fit:contain}.ios-card .ios-copy{flex:1;min-width:0}.ios-card .ios-name{font-size:17px;line-height:22px;font-weight:600;color:#000}.ios-card .ios-address{font-size:13px;line-height:17px;margin-top:5px;color:#8a8a8e;white-space:nowrap}.ios-more{font-size:19px;color:#0089ff;font-weight:700;letter-spacing:1px;align-self:center}
+/* Desktop geometry follows the GPUI dashboard in logical pixels. */
+.desktop-base{width:1040px;height:720px;position:relative;background:#f5f5f5;color:#333;font:14px/1.4 -apple-system,"PingFang SC",sans-serif}
+.desktop-side{position:absolute;inset:0 auto 0 0;width:176px;background:#f0f0f0;border-right:1px solid #e2e2e2;padding:36px 12px 16px}
+.desktop-logo,.nav-item,.mark,.traffic,.desktop-heading,.service-head,.status,.external-label,.external-address,.service-actions,.ui-button,.native-pair-layout{display:flex;align-items:center}
+.traffic{position:absolute;top:12px;left:14px;gap:8px;z-index:1}.traffic i{width:12px;height:12px;border-radius:50%;background:#fa615b}.traffic i:nth-child(2){background:#f8bc3b}.traffic i:nth-child(3){background:#34c74b}
+.desktop-logo{height:24px;margin:0 8px 20px;gap:8px;font-weight:700}.mark{width:24px;height:24px;border-radius:4px;justify-content:center;background:#5b87eb;color:white;font-size:12px}
+.nav-item{height:44px;margin:4px 0;padding:0 12px;border-radius:6px;font-weight:500;color:#7f7f7f}.nav-item.selected{background:#5b87eb;color:white}
+.desktop-main{position:absolute;left:200px;right:24px;top:20px}.desktop-heading,.service-head,.external-label,.external-address{justify-content:space-between}
+.desktop-heading{margin-bottom:16px}.desktop-heading h3{font-size:20px;font-weight:700}
+.service-card,.native-pair-panel{padding:16px;border:1px solid #e2e2e2;border-radius:10px;background:white}
+.service-head{font-size:18px;font-weight:600}.status{gap:8px;font-size:14px;font-weight:400;color:#7f7f7f}.status.running{color:#20825a}.status i{width:7px;height:7px;border-radius:50%;background:currentColor}
+.service-row{display:flex;justify-content:space-between;gap:8px;border-block:1px solid #e2e2e2;padding:12px 0;margin:16px 0}
+.data-label,.external-label{font-size:12px;color:#7f7f7f}.data-label{margin-bottom:4px}.data-value,.external-address{font-size:14px;font-weight:500}
+.external-address{margin:8px 0 16px}.service-actions{gap:8px}
+.ui-button{justify-content:center;border:1px solid #5b87eb;background:#5b87eb;color:white;font-size:14px;font-weight:500;height:36px;border-radius:8px;padding:0 16px;white-space:nowrap}
+.ui-button.secondary{color:#333;background:white;border-color:#e2e2e2}.ui-button.quiet{color:#7f7f7f;background:transparent;border-color:transparent;height:30px;padding:0 10px}
+.native-pair-panel{margin-top:16px}.native-pair-panel h3{font-size:16px;font-weight:600;margin:0 0 12px}.native-pair-layout{gap:16px}
+.native-pair-panel .qr{width:222px;height:222px;flex:none}.qr svg{width:100%;height:100%;display:block}
+.native-pair-copy{font-size:14px;line-height:1.5;flex:1}.native-pair-copy .address{color:#7f7f7f;margin:8px 0 12px}.native-pair-copy .ui-button{display:inline-flex}
+.web-base{position:relative;width:1000px;height:720px;font-family:-apple-system,"PingFang SC",sans-serif;color:#17191d}
+.web-sidebar{position:absolute;left:0;bottom:0;display:flex;flex-direction:column;align-items:center;border-right:1px solid #e7e9ed;background:#f8f9fa}
+.mobile-web{position:absolute;left:0;right:0;background:white;color:#15171d;font-family:"Promo Roboto","Promo Noto SC",sans-serif}
+.web-entry{position:absolute;inset:var(--status-height) 0 0;background:#f5f5f5}.mobile-web-top{display:flex;align-items:center;justify-content:space-between}.mobile-web-top svg{width:20px;height:20px}
+/* DSH welcome geometry follows HeroShell and InputBar in the installed UI:
+   centered 26/32 headline, 34px whale, workspace row, rounded composer. */
+.web-base{background:white}.web-sidebar{width:56px;top:55px;gap:25px;padding-top:22px}.web-sidebar svg{width:24px;height:24px}.web-sidebar .dsh-fish{width:26px;height:21px;margin-bottom:7px}.web-header-corner{position:absolute;right:20px;top:73px;color:#626975;width:20px;height:20px}.web-header-corner svg{width:20px;height:20px}
+.dsh-welcome{position:absolute;left:90px;right:34px;top:55px;bottom:0;display:flex;align-items:center;justify-content:center}.dsh-stack{width:100%;max-width:760px}.dsh-headline{display:flex;align-items:center;justify-content:center;gap:10px;font-size:26px;line-height:32px;font-weight:500;color:#15171c;margin-bottom:28px;white-space:nowrap}.dsh-fish{width:34px;height:26px;flex:none}.dsh-preview{font-family:"SFMono-Regular",monospace;align-self:flex-start;margin-top:2px;margin-left:-3px;padding:1px 7px 0;background:#e7efff;color:#163b7c;border:.5px solid #d7e4fc;border-radius:30px;font-size:12px;line-height:18px;font-weight:500}
+.dsh-headline-group{display:flex;align-items:center;gap:7px}.dsh-workspace-row{display:flex;align-items:center;gap:19px;font-size:13px;line-height:28px;height:28px;color:#1a1d25;margin:0 8px 12px}.dsh-workspace-row span{display:flex;align-items:center;gap:6px}.dsh-workspace-row svg{width:16px;height:16px}
+.dsh-composer{border:.5px solid #dfdfe2;border-radius:28px;box-shadow:0 4px 18px #00000004;background:#fff;overflow:hidden;font-size:14px;color:#a7acb5;padding:12px}.dsh-input{font-size:15px;line-height:24px;padding:1px 2px 0;min-height:47px;color:#a7acb5}.dsh-input.has-text{color:#181b22}.dsh-composer-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:13px;color:#616975;font-size:12px}.dsh-composer-left,.dsh-composer-right{display:flex;align-items:center;gap:10px}.dsh-plus{width:32px;height:32px;border-radius:50%;background:#f5f6f8;display:flex;align-items:center;justify-content:center;font-size:24px;color:#282c32}.dsh-composer-controls svg{width:16px;height:16px}.dsh-send{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;background:#b5cafa;color:white;font-size:26px}.dsh-send svg{width:21px;height:21px}
+#workspace-phone .android-status{background:white}.mobile-web{top:var(--status-height);bottom:24px}.mobile-web-top{height:40px;padding:0 18px}.dsh-mobile-welcome{position:absolute;left:24px;right:24px;top:calc(50% + 20px);transform:translateY(-50%)}.dsh-mobile-welcome .dsh-headline{font-size:26px;line-height:32px;gap:10px;flex-wrap:wrap;row-gap:12px;margin-bottom:24px}.dsh-mobile-welcome .dsh-headline-group{display:flex;align-items:center;gap:7px;white-space:nowrap}.dsh-mobile-welcome .dsh-composer{border-radius:28px;padding:12px}.dsh-mobile-welcome .dsh-input{font-size:16px;line-height:24px;min-height:72px}.dsh-mobile-welcome .dsh-composer-controls{font-size:11px;gap:5px}.dsh-mobile-welcome .dsh-composer-left,.dsh-mobile-welcome .dsh-composer-right{gap:5px}.dsh-mobile-welcome .dsh-workspace-row{margin-left:8px;gap:10px;white-space:nowrap}.mobile-answer,.mobile-composer{display:none}
+
+
+/* The display and enclosure have independent geometry; camera moves scale both axes together. */
+.phone.ios{width:420px;height:892px;border:0;border-radius:61px;background:linear-gradient(116deg,#cbd0d5,#7a8792 20%,#b1b8c4 51%,#6a7989 84%,#cdd2d9);box-shadow:inset 0 0 0 1px #636b75,inset 0 0 0 2px #c9cdd3,0 3px 4px #11172255,15px 28px 29px -9px #101c3666,23px 54px 67px -26px #14224080}
+.phone.ios .phone-screen{inset:9px;border-radius:52px;box-shadow:0 0 0 5px #131519}
+.phone.ios .side-key{top:230px;height:78px}
+.ios-island{position:absolute;top:11px;left:50%;transform:translateX(-50%);width:124px;height:37px;border-radius:22px;background:#07080a;z-index:1}
+.ios-system .signal{font-size:10px;letter-spacing:1px;color:#a9adb3}
+.ios-system .battery{position:relative;background:#101113;width:25px;height:12px}.ios-system .battery:after{content:"";position:absolute;right:-3px;top:4px;height:4px;width:2px;border-radius:1px;background:#777}
+.ios-more{width:44px;display:grid;place-items:center;margin-right:0;letter-spacing:.5px}.ios-toolbar .ios-tools{box-shadow:inset 0 1px 1px #fff,0 1px 3px #181d2910}
+.android-list .android-group{box-shadow:none}.android-row{border-inline:.8px solid #e2e2e2;padding-inline:11.2px}
+.android-row:last-child{border-bottom:.8px solid #e2e2e2}.android-status .system-right{gap:6px}.android-status svg{width:16px;height:14px}
+.android-menu{right:42px;top:268px;width:220px;padding:8px 0;box-shadow:0 2px 5px #1112}
+.android-menu div{padding-inline:18px}.android-menu .menu-favorite{color:#333}
+.manage-cards{height:408px}.manage-cards .android-section{margin-top:0}.detail-scale{font-family:"Promo Roboto","Promo Noto SC",sans-serif;padding:12px 0}
+.web-sidebar{top:0;gap:22px;padding-top:24px}.web-sidebar svg:not(.dsh-fish){width:19px;height:22px}.web-sidebar .web-more{position:absolute;bottom:22px}.web-header-corner{top:17px;right:17px}
+.dsh-welcome{top:0;left:80px;right:24px}.dsh-stack{max-width:712px}
+.dsh-headline{margin-bottom:24px}.dsh-composer{padding:12px 8px 8px;border-radius:24px;box-shadow:0 3px 18px #0000000c}
+.dsh-input{padding-left:6px;min-height:48px}.dsh-composer-controls{margin-top:16px}.dsh-mobile-welcome .dsh-input{min-height:54px}
+.tablet-shell{position:relative;width:1238px;height:878px;padding:22px;border-radius:43px;background:linear-gradient(110deg,#22262b,#101216 60%,#25292e);box-shadow:inset 0 0 0 2px #88919a,inset 0 0 0 4px #30373d,0 6px 8px #19294326,13px 29px 42px -7px #18274865}
+.ipad-screen{position:relative;width:1194px;height:834px;border-radius:23px;overflow:hidden;background:#f2f2f7;color:#141417;font:16px/1.35 -apple-system,"PingFang SC",sans-serif}
+.ipad-status{height:25px;padding:4px 24px;display:flex;justify-content:space-between;font-size:13px;font-weight:600}
+.ipad-screen .ios-tools{top:32px}.ipad-title{margin:59px 20px 11px;font-size:34px;line-height:41px;font-weight:700}
+.ipad-panes{display:grid;grid-template-columns:340px 1fr;gap:16px;margin:0 24px;height:calc(100% - 157px)}
+.ipad-panes aside,.ipad-detail{background:#fff;border-radius:22px;overflow:hidden}
+.ipad-panes aside{padding:18px 10px}.ipad-panes h4{margin:0 10px 10px;font-size:17px}.ipad-entry{display:flex;gap:12px;align-items:center;padding:9px 12px;min-height:64px;margin-bottom:8px}
+.ipad-entry:first-of-type{background:#e9effb;border-radius:16px}.ipad-entry i{width:30px;height:30px;display:grid;place-items:center;color:#4176e6;background:#e8effb;border-radius:50%;font-style:normal;font-size:22px}
+.ipad-entry b{display:block;font-size:17px}.ipad-entry small,.ipad-detail small{display:block;font-size:13px;font-weight:400;color:#81828a;margin-top:5px}
+.ipad-detail{padding:24px}.ipad-detail header{display:flex;align-items:center;gap:12px;font-size:26px;font-weight:600}.ipad-detail header img{width:48px}.ipad-detail header svg{margin-left:auto;width:20px;height:20px;color:#85888f}
+.ipad-detail .address{color:#4176e6;margin:14px 0}.ipad-actions{display:flex;gap:10px;margin:20px 0}.ipad-actions span{padding:7px 15px;background:#ededf0;border-radius:24px;color:#4176e6}.ipad-actions span:first-child{background:#4176e6;color:white}
+.ipad-management{border-top:1px solid #dedee2;padding-top:14px;margin:20px 0}.ipad-management p{padding:12px 0}.ipad-management p:last-child{color:#db3b36}
+.android-row.demo-pressed,.android-row.demo-pressed .android-avatar{background:#5985eb}.android-row.demo-pressed :is(.android-row-title,.android-row-address,.android-avatar){color:white}
+.android-input.field-focus{border-color:#5b87eb}.android-input.field-focus:not(.placeholder)::after{content:"";width:1px;height:21px;background:#5b87eb}
+.android-status .android-signals{width:44px;height:16px}
+</style>
+</head>
+<body>
+<main id="viewport" aria-label="DSH Connect 宣传片播放器">
+<div id="stage" role="img" aria-label="电脑运行 DSH，手机扫码接入并打开工作区的界面演示">
+  <section class="scene" id="hero" aria-label="把电脑上的 DSH 带到手机上">
+    <div class="studio hero-studio"></div><div class="mast"></div>
+    <h1 class="hero-title">把电脑上的 DSH，<br><span class="blue">带到手机上。</span></h1>
+    <p class="hero-tag">电脑运行 DeepSeek Harness，<br>手机扫码进入工作区。</p>
+    <p class="hero-platforms">macOS · Linux &nbsp;&nbsp;/&nbsp;&nbsp; Android · iOS</p>
+    <div class="object hero-phone" id="hero-phone"></div><div class="object hero-ios" id="hero-ios"></div>
+  </section>
+  <section class="scene" id="start" aria-label="在桌面启动 DSH">
+    <div class="mast" data-chapter="桌面端"></div><h2 data-appear=".05">电脑运行，<span class="blue">设备接入。</span></h2>
+    <p class="deck" data-appear=".17">在桌面端启动 DSH 服务。</p>
+    <div class="studio start-studio"></div><div class="object start-window window" id="start-window"></div>
+    <div class="cursor" id="start-cursor"></div><div class="click-ring" id="start-ring"></div>
+  </section>
+  <section class="scene" id="pair" aria-label="用手机扫码添加连接">
+    <div class="studio side-studio"></div><div class="mast" data-chapter="设备配对"></div>
+    <h2 data-appear=".05">扫一扫，<span class="blue">连接工作区。</span></h2>
+    <p class="deck" data-appear=".17">用手机扫描桌面端的配对码，确认地址后保存。</p>
+    <div class="object pair-window window" id="pair-window"></div><div class="object pair-phone" id="pair-phone"></div>
+    <p class="annotation">配对码与地址仅供演示。</p>
+  </section>
+  <section class="scene" id="workspace" aria-label="在手机打开 DSH 工作区">
+    <div class="studio side-studio"></div><div class="mast" data-chapter="工作区"></div>
+    <h2 data-appear=".05">打开工作区，<span class="blue">开始任务。</span></h2>
+    <p class="deck" data-appear=".17">点开已保存的连接，在手机上进入 DSH。</p>
+    <div class="object workspace-desktop window" id="workspace-desktop"></div><div class="object workspace-phone" id="workspace-phone"></div>
+    <p class="annotation">桌面工作区 · 输入内容为示例</p>
+  </section>
+  <section class="scene" id="manage" aria-label="管理多个 DSH 连接">
+    <div class="studio manage-studio"></div><div class="mast" data-chapter="连接管理"></div>
+    <h2 data-appear=".05">常用连接，<br><span class="blue">一处管理。</span></h2>
+    <p class="deck" data-appear=".17">点开行尾菜单，收藏「实验环境」。</p>
+    <div class="object manage-phone" id="manage-phone"></div>
+    <div class="object manage-cards" id="manage-cards"></div><p class="annotation">连接列表局部放大</p>
+  </section>
+  <section class="scene" id="devices" aria-label="支持桌面与移动平台">
+    <div class="mast" data-chapter="iPad 与 iPhone"></div><h2 data-appear=".05">从桌面，<span class="blue">到口袋。</span></h2>
+    <p class="deck" data-appear=".17">平板并排看列表和详情，手机单手选连接。</p>
+    <div class="studio devices-studio"></div>
+    <div class="object family-tablet" id="family-tablet"></div><div class="object family-phone" id="family-phone"></div>
+    <p class="platform-footnote">iOS 与 iPadOS 版本需自行构建和签名。</p>
+  </section>
+  <section class="scene end-scene" id="end" aria-label="访问 DSH Connect 开源项目">
+    <div class="studio"></div><img class="end-logo" id="end-logo" alt="DSH" data-appear=".05">
+    <h2 data-appear=".13">DSH Connect</h2><p class="end-tagline" data-appear=".24">电脑上的 DSH，手机也能用。</p>
+    <a class="repo-link" data-appear=".36" href="https://github.com/BBBOND/DSH-Connect" target="_blank" rel="noopener noreferrer"><span data-icon="code"></span><span><small>查看源码与下载</small>github.com/BBBOND/DSH-Connect</span></a>
+  </section>
+  <div id="global-progress"></div>
+</div>
+</main>
+<nav id="controls" aria-label="播放控制">
+  <button id="play" type="button" aria-label="播放宣传片">播放</button><button id="restart" type="button">重播</button>
+  <input id="seek" aria-label="播放位置" type="range" min="0" max="2700" step="1" value="0">
+  <span id="time">00:00 / 00:45</span><button id="sound" type="button" aria-pressed="false">音乐：关</button>
+  <a href="../media/dsh-connect-1080p60.mp4">下载 MP4 ↗</a>
+</nav>
+<audio id="music" src="assets/score.m4a" preload="none"></audio>
+<script>
+/* All visible motion is a pure function of seconds. No CSS animation clocks,
+   random frame state, network requests, or video recordings are used. */
+const DURATION = 45;
+const FPS = 60;
+const LOGO_LIGHT = 'data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjE2OCAxMzUgMTQ1MCA2NDAiIHdpZHRoPSIxNDUwIiBoZWlnaHQ9IjY0MCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsbGVkYnk9ImxvZ28tdGl0bGUgbG9nby1kZXNjIj4KICA8dGl0bGUgaWQ9ImxvZ28tdGl0bGUiPkRTSCBPZmZpY2lhbCBMaWdodCAjNDE3NkU2PC90aXRsZT4KICA8ZGVzYyBpZD0ibG9nby1kZXNjIj5BIERlZXBTZWVrLWluc3BpcmVkIGJsdWUgdGVybWluYWwgY2hldnJvbiB3aXRoIGFuIGludGVncmF0ZWQgYmx1ZSB1bmRlcnNjb3JlIGJlbG93IHRoZSBkYXJrIG5hdnkgRFNIIHdvcmRtYXJrLCBkcmF3biBhcyBlZGl0YWJsZSB2ZWN0b3IgcGF0aHMgb24gYSB0cmFuc3BhcmVudCBiYWNrZ3JvdW5kLjwvZGVzYz4KICA8IS0tIEZvcmVncm91bmQgb25seTogbm8gYmFja2dyb3VuZCwgZXh0ZXJuYWwgZm9udHMsIG9yIGVtYmVkZGVkIHJhc3RlciBpbWFnZXMuIC0tPgogIDxnIGlkPSJkc2gtbGV0dGVycyIgZmlsbD0iIzFFMjMyQyI+CiAgICA8cGF0aCBkPSJNNTczIDI0N0w1NjkgMjUxTDU2NyAyNTZMNTY4IDI2Nkw1OTUgMzE0TDYwMCAzMTlMNjA3IDMyMkw3NTYgMzIyTDc2NyAzMjRMNzgyIDMzMkw3OTMgMzQ0TDc5OCAzNTRMODAxIDM2NEw4MDIgMzg2TDc5NiA0MjZMNzg4IDQ1NEw3ODEgNDcwTDc3MyA0ODNMNzU3IDUwMEw3NDcgNTA3TDc0MCA1MTBMNzI0IDUxNEw2NTYgNTE0TDY1MyA1MTJMNjUxIDUwNUw2NjUgNDQ2TDY2NiA0MzdMNjY4IDQzM0w2NjkgNDI0TDY3NCA0MDdMNjc2IDM5M0w2NzkgMzg0TDY3OCAzNzVMNjczIDM2OUw2NjggMzY3TDYwNiAzNjdMNTk3IDM3MUw1OTIgMzc3TDU5MCAzODJMNTg2IDQwMUw1ODIgNDEzTDU4MCA0MjZMNTc2IDQzOEw1NzUgNDQ3TDU2NCA0ODhMNTYzIDQ5N0w1NTcgNTE4TDU1NSA1MzFMNTQ5IDU1Mkw1NDYgNTY3TDU0NiA1NzhMNTQ4IDU4Mkw1NTIgNTg2TDU2MCA1ODlMNzM1IDU4OUw3MzYgNTg4TDc1MiA1ODdMNzczIDU4MUw3ODkgNTc0TDgwNSA1NjRMODE0IDU1N0w4MzIgNTM5TDg1MiA1MTBMODY4IDQ3NUw4ODIgNDI3TDg4MiA0MjJMODg3IDQwMEw4ODkgMzc0TDg5MCAzNzNMODkwIDM0MEw4ODcgMzIxTDg4MiAzMDZMODcwIDI4Nkw4NjEgMjc2TDg1MSAyNjhMODM0IDI1OEw4MTIgMjUwTDc4NyAyNDVMNzc3IDI0NUw3NzYgMjQ0TDU4MSAyNDRaIi8+PHBhdGggZD0iTTEyMTMgMjQ5TDEyMDkgMjQ1TDEyMDYgMjQ0TDEwMTQgMjQ0TDEwMDAgMjQ2TDk3OCAyNTNMOTY2IDI1OUw5NDcgMjczTDkzMSAyOTFMOTIwIDMwOEw5MTMgMzI0TDkwNSAzNTJMOTAzIDM2Nkw5MDQgMzk2TDkwOSA0MTNMOTE4IDQyOUw5MjkgNDQwTDkzOCA0NDZMOTU5IDQ1M0w5NjYgNDUzTDk2NyA0NTRMMTA3NCA0NTRMMTA4MCA0NTVMMTA4NyA0NThMMTA5MyA0NjRMMTA5NiA0NzFMMTA5NSA0ODZMMTA5MCA0OTdMMTA4MiA1MDVMMTA3NSA1MDlMMTA2MiA1MTJMOTAzIDUxMkw4OTYgNTE0TDg4NiA1MjJMODU1IDU2OUw4NTIgNTc1TDg1MiA1ODFMODU0IDU4NUw4NjEgNTg5TDEwNzkgNTg5TDEwOTEgNTg3TDExMTAgNTgwTDExMjQgNTcyTDExMzQgNTY0TDExNTIgNTQ1TDExNjIgNTMwTDExNzIgNTEwTDExODEgNDc5TDExODMgNDY1TDExODMgNDM3TDExODEgNDI2TDExNzMgNDA3TDExNjkgNDAxTDExNTcgMzg5TDExNDEgMzgwTDExMjggMzc2TDExMTQgMzc1TDExMTMgMzc0TDEwMTMgMzc0TDEwMDYgMzcyTDEwMDEgMzY5TDk5NSAzNjFMOTk0IDM0NUw5OTggMzM2TDEwMDQgMzI5TDEwMTEgMzI1TDEwMjMgMzIyTDExNjggMzIyTDExNzIgMzIxTDExODIgMzE0TDEyMTMgMjU4TDEyMTQgMjU1WiIvPjxwYXRoIGQ9Ik0xMjU1IDI0OUwxMjQ4IDI1N0wxMjQ1IDI2NEwxMjMxIDMyNUwxMjMwIDMzNEwxMjI3IDM0M0wxMjIzIDM2N0wxMjExIDQxN0wxMjA2IDQ0N0wxMTk2IDQ4OEwxMTkyIDUxM0wxMTg5IDUyMkwxMTg5IDUyN0wxMTc5IDU2OUwxMTc5IDU4MEwxMTgyIDU4NUwxMTkwIDU4OUwxMjUyIDU4OUwxMjYwIDU4NkwxMjY0IDU4MkwxMjY5IDU2OUwxMjkwIDQ2NEwxMjkzIDQ1N0wxMzAwIDQ1MkwxMzg3IDQ1MkwxMzg4IDQ1MUwxMzk1IDQ1MUwxNDAyIDQ1M0wxNDA1IDQ1N0wxNDA1IDQ2NEwxNDAzIDQ2OUwxNDAzIDQ3NEwxMzk5IDQ4N0wxMzk4IDQ5NkwxMzk1IDUwNUwxMzk0IDUxNEwxMzkxIDUyM0wxMzgzIDU2MkwxNDc2IDU2MkwxNTA4IDM5MUwxNTE1IDM2M0wxNTE1IDM1OEwxNTIxIDMzNUwxNTIyIDMyNkwxNTI5IDMwMEwxNTMyIDI4MkwxNTM4IDI2MEwxNTM3IDI1MkwxNTM1IDI0OUwxNTMxIDI0NkwxNTI0IDI0NEwxNDczIDI0NEwxNDYwIDI0OEwxNDUzIDI1NUwxNDUwIDI2MEwxNDQ3IDI3NEwxNDQ1IDI3OEwxNDQ1IDI4MkwxNDM2IDMxNkwxNDI1IDM2NkwxNDE5IDM3MkwxNDE0IDM3NEwxMzkzIDM3NEwxMzkyIDM3M0wxMzE3IDM3NEwxMzE0IDM3M0wxMzEwIDM2OUwxMzA5IDM2NEwxMzEyIDM1NUwxMzI4IDI3N0wxMzMxIDI2OEwxMzMyIDI1MkwxMzI5IDI0OEwxMzIwIDI0NEwxMjY3IDI0NFoiLz4KICA8L2c+CiAgPGcgaWQ9InRlcm1pbmFsLXByb21wdC1hbmQtdW5kZXJzY29yZSIgZmlsbD0iIzQxNzZFNiI+CiAgICA8cGF0aCBkPSJNMTQ3NiA1NjNMMTM4MyA1NjNMMTM3NiA1NzlMMTM2MiA1OTZMMTM1MSA2MDRMMTM0MSA2MDlMMTMyMCA2MTRMNzc2IDYxNkw3NzUgNjE3TDc2OCA2MTdMNzY3IDYxNkw3NTcgNjE2TDc1NiA2MTdMNTQ4IDYxN0w1NDcgNjE4TDUxNiA2MTdMNTE1IDYxOEw1MDMgNjE4TDQ4MSA2MjRMNDY0IDYzM0w0MDggNjgxTDQwNiA2ODVMNDA4IDY4N0wxMzM5IDY4N0wxMzQwIDY4NkwxMzUzIDY4NkwxMzY5IDY4M0wxMzkyIDY3NUwxNDA3IDY2N0wxNDI3IDY1MkwxNDQ0IDYzNEwxNDU5IDYxMUwxNDY4IDU5MVoiLz48cGF0aCBkPSJNMzA5IDIwOUwyOTQgMjEwTDI4MSAyMTRMMjY0IDIyNUwyNTYgMjM0TDI1MCAyNDVMMjQ2IDI1OUwyNDYgMjcyTDI1MSAyODhMMjU3IDI5N0w0MDggNDM4TDQxMiA0NDNMMjYxIDU5MUwyNTMgNjAxTDI1MCA2MDdMMjQ2IDYxOUwyNDYgNjM5TDI0OSA2NTBMMjU3IDY2NEwyNjggNjc1TDI4MCA2ODJMMjkzIDY4NkwzMTAgNjg2TDMyMSA2ODNMMzM3IDY3NEw0MjkgNTgzTDUzMSA0ODRMNTM5IDQ3M0w1NDUgNDYxTDU0OCA0NDZMNTQ3IDQyN0w1NDIgNDExTDUzMyAzOTdMNTIxIDM4NUwzNDYgMjI0TDMzMCAyMTRMMzE3IDIxMEwzMTAgMjEwWiIvPgogIDwvZz4KPC9zdmc+Cg==';
+const LOGO_DARK = 'data:image/svg+xml;base64,PD94bWwgdmVyc2lvbj0iMS4wIiBlbmNvZGluZz0iVVRGLTgiPz4KPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjE2OCAxMzUgMTQ1MCA2NDAiIHdpZHRoPSIxNDUwIiBoZWlnaHQ9IjY0MCIgcm9sZT0iaW1nIiBhcmlhLWxhYmVsbGVkYnk9ImxvZ28tdGl0bGUgbG9nby1kZXNjIj4KICA8dGl0bGUgaWQ9ImxvZ28tdGl0bGUiPkRTSCBPZmZpY2lhbCBEYXJrICM3QUFBRkY8L3RpdGxlPgogIDxkZXNjIGlkPSJsb2dvLWRlc2MiPkEgRGVlcFNlZWstaW5zcGlyZWQgYmx1ZSB0ZXJtaW5hbCBjaGV2cm9uIHdpdGggYW4gaW50ZWdyYXRlZCBibHVlIHVuZGVyc2NvcmUgYmVsb3cgdGhlIGRhcmsgbmF2eSBEU0ggd29yZG1hcmssIGRyYXduIGFzIGVkaXRhYmxlIHZlY3RvciBwYXRocyBvbiBhIHRyYW5zcGFyZW50IGJhY2tncm91bmQuPC9kZXNjPgogIDwhLS0gRm9yZWdyb3VuZCBvbmx5OiBubyBiYWNrZ3JvdW5kLCBleHRlcm5hbCBmb250cywgb3IgZW1iZWRkZWQgcmFzdGVyIGltYWdlcy4gLS0+CiAgPGcgaWQ9ImRzaC1sZXR0ZXJzIiBmaWxsPSIjRkZGRkZGIj4KICAgIDxwYXRoIGQ9Ik01NzMgMjQ3TDU2OSAyNTFMNTY3IDI1Nkw1NjggMjY2TDU5NSAzMTRMNjAwIDMxOUw2MDcgMzIyTDc1NiAzMjJMNzY3IDMyNEw3ODIgMzMyTDc5MyAzNDRMNzk4IDM1NEw4MDEgMzY0TDgwMiAzODZMNzk2IDQyNkw3ODggNDU0TDc4MSA0NzBMNzczIDQ4M0w3NTcgNTAwTDc0NyA1MDdMNzQwIDUxMEw3MjQgNTE0TDY1NiA1MTRMNjUzIDUxMkw2NTEgNTA1TDY2NSA0NDZMNjY2IDQzN0w2NjggNDMzTDY2OSA0MjRMNjc0IDQwN0w2NzYgMzkzTDY3OSAzODRMNjc4IDM3NUw2NzMgMzY5TDY2OCAzNjdMNjA2IDM2N0w1OTcgMzcxTDU5MiAzNzdMNTkwIDM4Mkw1ODYgNDAxTDU4MiA0MTNMNTgwIDQyNkw1NzYgNDM4TDU3NSA0NDdMNTY0IDQ4OEw1NjMgNDk3TDU1NyA1MThMNTU1IDUzMUw1NDkgNTUyTDU0NiA1NjdMNTQ2IDU3OEw1NDggNTgyTDU1MiA1ODZMNTYwIDU4OUw3MzUgNTg5TDczNiA1ODhMNzUyIDU4N0w3NzMgNTgxTDc4OSA1NzRMODA1IDU2NEw4MTQgNTU3TDgzMiA1MzlMODUyIDUxMEw4NjggNDc1TDg4MiA0MjdMODgyIDQyMkw4ODcgNDAwTDg4OSAzNzRMODkwIDM3M0w4OTAgMzQwTDg4NyAzMjFMODgyIDMwNkw4NzAgMjg2TDg2MSAyNzZMODUxIDI2OEw4MzQgMjU4TDgxMiAyNTBMNzg3IDI0NUw3NzcgMjQ1TDc3NiAyNDRMNTgxIDI0NFoiLz48cGF0aCBkPSJNMTIxMyAyNDlMMTIwOSAyNDVMMTIwNiAyNDRMMTAxNCAyNDRMMTAwMCAyNDZMOTc4IDI1M0w5NjYgMjU5TDk0NyAyNzNMOTMxIDI5MUw5MjAgMzA4TDkxMyAzMjRMOTA1IDM1Mkw5MDMgMzY2TDkwNCAzOTZMOTA5IDQxM0w5MTggNDI5TDkyOSA0NDBMOTM4IDQ0Nkw5NTkgNDUzTDk2NiA0NTNMOTY3IDQ1NEwxMDc0IDQ1NEwxMDgwIDQ1NUwxMDg3IDQ1OEwxMDkzIDQ2NEwxMDk2IDQ3MUwxMDk1IDQ4NkwxMDkwIDQ5N0wxMDgyIDUwNUwxMDc1IDUwOUwxMDYyIDUxMkw5MDMgNTEyTDg5NiA1MTRMODg2IDUyMkw4NTUgNTY5TDg1MiA1NzVMODUyIDU4MUw4NTQgNTg1TDg2MSA1ODlMMTA3OSA1ODlMMTA5MSA1ODdMMTExMCA1ODBMMTEyNCA1NzJMMTEzNCA1NjRMMTE1MiA1NDVMMTE2MiA1MzBMMTE3MiA1MTBMMTE4MSA0NzlMMTE4MyA0NjVMMTE4MyA0MzdMMTE4MSA0MjZMMTE3MyA0MDdMMTE2OSA0MDFMMTE1NyAzODlMMTE0MSAzODBMMTEyOCAzNzZMMTExNCAzNzVMMTExMyAzNzRMMTAxMyAzNzRMMTAwNiAzNzJMMTAwMSAzNjlMOTk1IDM2MUw5OTQgMzQ1TDk5OCAzMzZMMTAwNCAzMjlMMTAxMSAzMjVMMTAyMyAzMjJMMTE2OCAzMjJMMTE3MiAzMjFMMTE4MiAzMTRMMTIxMyAyNThMMTIxNCAyNTVaIi8+PHBhdGggZD0iTTEyNTUgMjQ5TDEyNDggMjU3TDEyNDUgMjY0TDEyMzEgMzI1TDEyMzAgMzM0TDEyMjcgMzQzTDEyMjMgMzY3TDEyMTEgNDE3TDEyMDYgNDQ3TDExOTYgNDg4TDExOTIgNTEzTDExODkgNTIyTDExODkgNTI3TDExNzkgNTY5TDExNzkgNTgwTDExODIgNTg1TDExOTAgNTg5TDEyNTIgNTg5TDEyNjAgNTg2TDEyNjQgNTgyTDEyNjkgNTY5TDEyOTAgNDY0TDEyOTMgNDU3TDEzMDAgNDUyTDEzODcgNDUyTDEzODggNDUxTDEzOTUgNDUxTDE0MDIgNDUzTDE0MDUgNDU3TDE0MDUgNDY0TDE0MDMgNDY5TDE0MDMgNDc0TDEzOTkgNDg3TDEzOTggNDk2TDEzOTUgNTA1TDEzOTQgNTE0TDEzOTEgNTIzTDEzODMgNTYyTDE0NzYgNTYyTDE1MDggMzkxTDE1MTUgMzYzTDE1MTUgMzU4TDE1MjEgMzM1TDE1MjIgMzI2TDE1MjkgMzAwTDE1MzIgMjgyTDE1MzggMjYwTDE1MzcgMjUyTDE1MzUgMjQ5TDE1MzEgMjQ2TDE1MjQgMjQ0TDE0NzMgMjQ0TDE0NjAgMjQ4TDE0NTMgMjU1TDE0NTAgMjYwTDE0NDcgMjc0TDE0NDUgMjc4TDE0NDUgMjgyTDE0MzYgMzE2TDE0MjUgMzY2TDE0MTkgMzcyTDE0MTQgMzc0TDEzOTMgMzc0TDEzOTIgMzczTDEzMTcgMzc0TDEzMTQgMzczTDEzMTAgMzY5TDEzMDkgMzY0TDEzMTIgMzU1TDEzMjggMjc3TDEzMzEgMjY4TDEzMzIgMjUyTDEzMjkgMjQ4TDEzMjAgMjQ0TDEyNjcgMjQ0WiIvPgogIDwvZz4KICA8ZyBpZD0idGVybWluYWwtcHJvbXB0LWFuZC11bmRlcnNjb3JlIiBmaWxsPSIjN0FBQUZGIj4KICAgIDxwYXRoIGQ9Ik0xNDc2IDU2M0wxMzgzIDU2M0wxMzc2IDU3OUwxMzYyIDU5NkwxMzUxIDYwNEwxMzQxIDYwOUwxMzIwIDYxNEw3NzYgNjE2TDc3NSA2MTdMNzY4IDYxN0w3NjcgNjE2TDc1NyA2MTZMNzU2IDYxN0w1NDggNjE3TDU0NyA2MThMNTE2IDYxN0w1MTUgNjE4TDUwMyA2MThMNDgxIDYyNEw0NjQgNjMzTDQwOCA2ODFMNDA2IDY4NUw0MDggNjg3TDEzMzkgNjg3TDEzNDAgNjg2TDEzNTMgNjg2TDEzNjkgNjgzTDEzOTIgNjc1TDE0MDcgNjY3TDE0MjcgNjUyTDE0NDQgNjM0TDE0NTkgNjExTDE0NjggNTkxWiIvPjxwYXRoIGQ9Ik0zMDkgMjA5TDI5NCAyMTBMMjgxIDIxNEwyNjQgMjI1TDI1NiAyMzRMMjUwIDI0NUwyNDYgMjU5TDI0NiAyNzJMMjUxIDI4OEwyNTcgMjk3TDQwOCA0MzhMNDEyIDQ0M0wyNjEgNTkxTDI1MyA2MDFMMjUwIDYwN0wyNDYgNjE5TDI0NiA2MzlMMjQ5IDY1MEwyNTcgNjY0TDI2OCA2NzVMMjgwIDY4MkwyOTMgNjg2TDMxMCA2ODZMMzIxIDY4M0wzMzcgNjc0TDQyOSA1ODNMNTMxIDQ4NEw1MzkgNDczTDU0NSA0NjFMNTQ4IDQ0Nkw1NDcgNDI3TDU0MiA0MTFMNTMzIDM5N0w1MjEgMzg1TDM0NiAyMjRMMzMwIDIxNEwzMTcgMjEwTDMxMCAyMTBaIi8+CiAgPC9nPgo8L3N2Zz4K';
+const icons = {
+  check:'<path d="m5 12 4 4L19 6"/>', monitor:'<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  layers:'<path d="m12 3 10 6-10 6L2 9zM2 13l10 6 10-6M2 17l10 6 10-6"/>', phone:'<rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/>',
+  terminal:'<path d="m5 6 6 6-6 6m8 0h6"/>', settings:'<circle cx="12" cy="12" r="3"/><path d="M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>', arrow:'<path d="M5 12h14m-6-6 6 6-6 6"/>', back:'<path d="m15 5-7 7 7 7"/>', menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
+  code:'<path d="m8 5-7 7 7 7m8-14 7 7-7 7m-5 3 2-20"/>', folder:'<path d="M3 5h7l2 3h9v12H3z"/>', star:'<path d="m12 2 3 6.5 7 1-5 5 1 7-6-3.3L6 22l1-7-5-5 7-1z"/>',
+  qr:'<path d="M3 3h6v6H3zm12 0h6v6h-6zM3 15h6v6H3zm12 0h3v3h-3zm3 3h3v3h-3z"/>', wifi:'<path d="M2 8a16 16 0 0 1 20 0M5 12a11 11 0 0 1 14 0m-11 4a6 6 0 0 1 8 0m-4 4h.01"/>', shield:'<path d="m12 2 9 4v6c0 6-9 10-9 10S3 18 3 12V6z"/><path d="m8 12 3 3 5-6"/>'
+};
+function icon(name){return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[name] || icons.layers}</svg>`;}
+const mark = '<span class="mark">&gt;_</span>';
+function desktop(prefix){
+  const metric=(label,value)=>`<div><div class="data-label">${label}</div><div class="data-value">${value}</div></div>`;
+  const pairing=prefix==='pair-service';
+  return `<div class="desktop-base"><span class="traffic"><i></i><i></i><i></i></span>
+    <aside class="desktop-side"><div class="desktop-logo">${mark}DSH Connect</div><div class="nav-item selected">工作区</div><div class="nav-item">连接</div><div class="nav-item">版本管理</div><div class="nav-item">设置</div></aside>
+    <div class="desktop-main"><div class="desktop-heading"><h3>工作区</h3><span class="ui-button secondary">刷新</span></div>
+    <div class="service-card"><div class="service-head">DeepSeek Harness<span class="status running" id="${prefix}-status"><i></i><span>运行中</span></span></div>
+    <div class="service-row">${metric('网关监听地址','0.0.0.0:8048')}${metric('DSH Web 上游地址','127.0.0.1:43521')}${metric('DSH 版本','0.2.3-alpha.2')}</div>
+    <div class="external-label">外部访问地址<span class="ui-button secondary">编辑</span></div>
+    <div class="external-address">https://work.example.com/<span class="ui-button quiet">复制</span></div>
+    <div class="service-actions"><span class="ui-button">打开工作区</span><span class="ui-button secondary">${pairing?'隐藏二维码':'添加设备'}</span><span class="ui-button quiet">复制工作区链接</span><span class="ui-button secondary" id="${prefix}-toggle">停止 DSH</span></div></div></div></div>`;
+}
+const moreVertical='<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19" r="2"/></svg>';
+const gearFilled='<svg viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="m9 2-.5 2.9-1.5.9-2.8-.9-3 5.2L3.5 12l-.1 1.8-2.2 1.9 3 5.2 2.8-1 1.5.9L9 24h6l.5-3.2 1.5-.9 2.8 1 3-5.2-2.3-1.9V12l2.3-1.9-3-5.2-2.8.9-1.5-.9L15 2zm3 6.2a4.4 4.4 0 1 0 0 8.8 4.4 4.4 0 0 0 0-8.8z" transform="translate(1 0) scale(.92)"/></svg>';
+function androidStatus(){
+  return `<div class="android-status"><span>9:41</span><svg class="android-signals" viewBox="0 0 48 18" fill="currentColor" aria-hidden="true"><path d="M0 5q8-7 16 0l-8 10zM17 15l13-13v13z"/><path fill-rule="evenodd" d="M40 1h4v2h2v13h-9V3h3zm2 4-3 6h2v3l3-6h-2z"/></svg></div>`;
+}
+function androidBar(title,save=false){return `<div class="android-appbar">${save?`<span class="back">${icon('back')}</span>`:''}<span class="title">${title}</span><span class="bar-action${save?' disabled':''}"${save?' id="pair-save"':''}>${save?'保存':gearFilled}</span></div><div class="android-shadow"></div>`;}
+function androidFrame(content){
+  return `<div class="phone android"><i class="side-key"></i><div class="phone-screen">
+    <i class="camera-hole" aria-hidden="true"></i>${androidStatus()}${content}<div class="gesture-area" aria-hidden="true"></div></div></div>`;
+}
+function androidRow(name,address,defaultLabel=false){return `<div class="android-row"><span class="android-avatar">${name[0]}</span><div class="android-row-content"><div class="android-row-title">${name}${defaultLabel?'<small>默认</small>':''}</div><div class="android-row-address">${address}</div></div><span class="android-row-more">${moreVertical}</span><span class="android-chevron"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg></span></div>`;}
+const androidProfiles=[['工作电脑','https://work.example.com/'],['实验环境','https://lab.example.com/'],['家庭服务器','https://home.example.com/']];
+const iosProfiles=[androidProfiles[0],androidProfiles[2],androidProfiles[1]];
+function androidList(){
+  return `<div class="android-list"><p class="android-section">已保存连接</p><div class="android-group">${androidProfiles.map(([name,url])=>androidRow(name,url)).join('')}</div><div class="android-add-row">添加连接</div></div>`;
+}
+function phoneList(manage=false){
+  const menu=manage?`<div class="android-menu" id="manage-menu">${['打开','编辑','设为默认','收藏','复制地址','清除登录状态','删除连接'].map(label=>`<div class="${label==='删除连接'?'danger':''}" ${label==='收藏'?'id="menu-favorite"':''}>${label}</div>`).join('')}</div>`:'';
+  return androidFrame(androidBar('DSH Connect')+androidList()+menu);
+}
+function androidField(label,placeholder,hint,id){return `<div class="android-field"><p class="android-field-label">${label}</p><div class="android-input placeholder" id="${id}">${placeholder}</div>${hint?`<p class="android-field-hint">${hint}</p>`:''}</div>`;}
+function bindCheck(title,hint='',checked=false){
+  return `<div class="bind-check"><span>${title}${hint?`<small>${hint}</small>`:''}</span><i class="${checked?'checked':''}">${checked?'✓':''}</i></div>`;
+}
+function androidForm(){
+  return androidFrame(`${androidBar('添加连接',true)}<div class="android-form"><div class="android-form-scroll">
+    <div class="android-notice">保存远程 DSH Web 地址；启动令牌会加密保存在本机，后续自动复用，不需要反复填写。</div>
+    <p class="android-section">连接信息</p><div class="android-group">
+    ${androidField('DSH Web 地址','https://你的服务器/ui/','支持粘贴完整启动 URL；保存时移除 token 与 # 片段','pair-url')}
+    <div class="android-form-actions"><span>从剪贴板粘贴启动链接</span><span class="scan-trigger" id="pair-scan">扫码</span></div>
+    ${androidField('启动令牌（加密保存）','粘贴启动令牌，或留空保留已保存的','加密保存在本机，后续打开自动复用；服务端撤销或重启后仍需更新。','pair-token')}
+    ${androidField('名称（可选）','留空时使用主机名','','pair-name')}</div>
+    <p class="android-section">网络连接方式</p><div class="android-group">
+    <div class="android-network"><div class="bind-segments"><span>直连</span><span>Tailscale</span><span>VPN</span></div></div>
+    ${bindCheck('设为默认启动连接','下次冷启动直接打开')}</div>
+    <p class="android-section">安全与显示</p><div class="android-group">${bindCheck('收藏此连接')}${bindCheck('外部链接用系统浏览器打开','',true)}${bindCheck('桌面版网页','桌面 User-Agent + 整页缩放，仅此连接')}</div></div></div>`);
+}
+function iosTools(){return `<div class="ios-tools">${icon('plus')}${icon('settings')}</div>`;}
+function iosPhone(){
+  return `<div class="phone ios"><i class="side-key"></i><div class="phone-screen"><div class="ios-island"></div>
+    <div class="ios-status"><span>9:41</span><span class="ios-system"><i class="signal">••••</i>${icon('wifi')}<i class="battery"></i></span></div>
+    <div class="ios-toolbar">${iosTools()}</div><div class="ios-title">连接</div>
+    <div class="ios-list">${iosProfiles.map(([name,address])=>`<div class="ios-card"><img src="${LOGO_LIGHT}" alt=""><div class="ios-copy"><div class="ios-name">${name}</div><div class="ios-address">${address}</div></div><span class="ios-more"><svg viewBox="0 0 18 8" width="18" height="8" fill="currentColor"><circle cx="3" cy="4" r="1.5"/><circle cx="9" cy="4" r="1.5"/><circle cx="15" cy="4" r="1.5"/></svg></span></div>`).join('')}</div></div></div>`;
+}
+function ipad(){
+  return `<div class="tablet-shell"><div class="ipad-screen"><div class="ipad-status"><span>9:41 &nbsp; DSH Connect</span><span>Wi-Fi &nbsp; 100%</span></div>
+    ${iosTools()}<div class="ipad-title">连接</div><div class="ipad-panes"><aside><h4>已保存连接</h4>
+    ${iosProfiles.map(([name,url])=>`<div class="ipad-entry"><i>›</i><span><b>${name}</b><small>${new URL(url).host}</small></span></div>`).join('')}</aside>
+    <div class="ipad-detail"><header><img src="${LOGO_LIGHT}" alt=""><div>工作电脑<small>HTTPS</small></div>${icon('copy')}</header>
+    <div class="address">https://work.example.com/</div><div class="ipad-actions"><span>打开连接</span><span>编辑连接</span></div>
+    <div class="ipad-management"><b>连接管理</b><p>☆　设为默认</p><p>⌫　删除连接</p></div><small>首次连接可能需要在 DSH Web 中完成登录</small></div></div></div></div>`;
+}
+function qrMarkup(){
+  const cells = [];
+  const finder=(x,y,ox,oy)=>x>=ox&&x<ox+7&&y>=oy&&y<oy+7;
+  for(let y=0;y<29;y++)for(let x=0;x<29;x++){
+    let fill=false, reserved=false;
+    for(const [ox,oy] of [[0,0],[22,0],[0,22]])if(x>=ox-1&&x<=ox+7&&y>=oy-1&&y<=oy+7){reserved=true;const a=x-ox,b=y-oy;fill=finder(x,y,ox,oy)&&(a===0||a===6||b===0||b===6||(a>=2&&a<=4&&b>=2&&b<=4));}
+    if(!reserved)fill=((x*17+y*31+x*y*7)%11)<5;
+
+    if(fill)cells.push(`<rect x="${x}" y="${y}" width="1" height="1"/>`);
+  }
+  return `<svg viewBox="-4 -4 37 37" shape-rendering="crispEdges"><rect x="-4" y="-4" width="37" height="37" fill="white"/><g fill="#000">${cells.join('')}</g></svg>`;
+}
+const FISH_PATH="M22.9168 1.43018C22.6713 1.31018 22.5658 1.53918 22.4223 1.65519C22.3733 1.69269 22.3318 1.74169 22.2903 1.78669C21.9317 2.1697 21.5127 2.42121 20.9657 2.39121C20.1657 2.34621 19.4827 2.59771 18.8787 3.20973C18.7502 2.45521 18.3236 2.0047 17.6746 1.71569C17.3351 1.56568 16.9916 1.41518 16.7536 1.08867C16.5876 0.856163 16.5421 0.597155 16.4591 0.341647C16.4061 0.187643 16.3536 0.0301382 16.1761 0.00363739C15.9836 -0.0263635 15.9081 0.135141 15.8326 0.270145C15.5306 0.822162 15.4136 1.43018 15.4251 2.0462C15.4516 3.43174 16.0366 4.53527 17.1991 5.3203C17.3311 5.4103 17.3651 5.5003 17.3236 5.63181C17.2441 5.90231 17.1501 6.16482 17.0671 6.43533C17.0141 6.60784 16.9351 6.64584 16.7501 6.57033C16.1121 6.30383 15.5611 5.90931 15.074 5.4328C14.2475 4.63328 13.5 3.75075 12.568 3.05973C12.349 2.89822 12.13 2.74822 11.9034 2.60522C10.9524 1.68169 12.028 0.923165 12.277 0.833162C12.5375 0.739159 12.3675 0.41615 11.5259 0.42015C10.6844 0.42365 9.91439 0.705658 8.93286 1.08117C8.78935 1.13767 8.63835 1.17867 8.48384 1.21267C7.59332 1.04367 6.66829 1.00617 5.70226 1.11517C3.88321 1.31768 2.43016 2.1777 1.36213 3.64575C0.0790928 5.4103 -0.222916 7.41536 0.146595 9.50642C0.535106 11.7105 1.66014 13.535 3.38869 14.9616C5.18125 16.4406 7.24581 17.1657 9.60138 17.0266C11.0319 16.9441 12.6245 16.7526 14.421 15.2321C14.874 15.4576 15.3496 15.5476 16.1381 15.6151C16.7456 15.6716 17.3306 15.5851 17.7836 15.4911C18.4931 15.3411 18.4441 14.6841 18.1876 14.5636C16.1081 13.595 16.5646 13.9891 16.1496 13.67C17.2061 12.42 18.8202 10.1979 19.3182 7.17235C19.3672 6.83834 19.4297 6.36783 19.4222 6.09732C19.4182 5.93231 19.4562 5.86831 19.6447 5.84931C20.1657 5.78931 20.6712 5.64681 21.1357 5.3913C22.4833 4.65528 23.0268 3.44624 23.1548 1.9972C23.1738 1.77569 23.1508 1.54668 22.9168 1.43018ZM11.1749 14.4736C9.15936 12.889 8.18184 12.3675 7.77832 12.39C7.40081 12.4125 7.46881 12.8445 7.55182 13.126C7.63882 13.404 7.75182 13.5955 7.91033 13.8396C8.01983 14.0011 8.09533 14.2411 7.80083 14.4216C7.15181 14.8231 6.02327 14.2866 5.97027 14.2601C4.65673 13.4865 3.5587 12.4655 2.78467 11.069C2.03715 9.72493 1.60314 8.28289 1.53164 6.74384C1.51264 6.37233 1.62214 6.24082 1.99215 6.17332C2.47916 6.08332 2.98118 6.06432 3.46769 6.13582C5.52476 6.43633 7.27581 7.35586 8.74385 8.8129C9.58188 9.64243 10.2159 10.634 10.8689 11.6025C11.5634 12.631 12.3105 13.611 13.262 14.4146C13.598 14.6961 13.866 14.9101 14.1225 15.0681C13.349 15.1546 12.058 15.1731 11.1749 14.4746L11.1749 14.4736ZM12.141 8.25988C12.141 8.09488 12.273 7.96338 12.439 7.96338C12.4765 7.96338 12.5105 7.97088 12.541 7.98188C12.5825 7.99688 12.6205 8.01938 12.6505 8.05338C12.7035 8.10588 12.7335 8.18088 12.7335 8.25988C12.7335 8.42489 12.6015 8.55639 12.4355 8.55639C12.2695 8.55639 12.141 8.42489 12.141 8.25988ZM15.1415 9.79893C14.949 9.87793 14.7565 9.94544 14.5715 9.95294C14.2845 9.96794 13.9715 9.85143 13.8015 9.70893C13.5375 9.48742 13.3485 9.36342 13.2695 8.97691C13.2355 8.8119 13.2545 8.55639 13.2845 8.40989C13.3525 8.09438 13.277 7.89187 13.0545 7.70787C12.8735 7.55786 12.643 7.51636 12.39 7.51636C12.2955 7.51636 12.209 7.47486 12.1445 7.44136C12.039 7.38886 11.9519 7.25735 12.035 7.09585C12.0615 7.04335 12.19 6.91584 12.22 6.89334C12.5635 6.69784 12.9595 6.76184 13.326 6.90834C13.6655 7.04735 13.9225 7.30236 14.292 7.66287C14.6695 8.09838 14.7375 8.21838 14.9525 8.54539C15.1225 8.8009 15.277 9.06341 15.3831 9.36392C15.4471 9.55142 15.3641 9.70493 15.1415 9.79893Z";
+function fish(){return `<svg class="dsh-fish" viewBox="0 0 23 18" fill="currentColor" aria-hidden="true"><path d="${FISH_PATH}"/></svg>`;}
+function dshComposer(prefix,mobile=false){return `<div class="dsh-composer"><div class="dsh-input" id="${prefix}-prompt">描述你想要构建的内容, / 调用指令, @ 文件或对话</div><div class="dsh-composer-controls"><span class="dsh-composer-left"><span class="dsh-plus">＋</span>${icon('shield')}<span>工作区内修改</span></span><span class="dsh-composer-right"><span>请选择模型 ⌄</span><span class="dsh-send">↑</span></span></div></div>`;}
+function welcome(prefix,mobile=false){return `<div class="${mobile?'dsh-mobile-welcome':'dsh-welcome'}"><div class="dsh-stack"><div class="dsh-headline">${fish()}<span class="dsh-headline-group">探索未至之境 <small class="dsh-preview">预览版</small></span></div><div class="dsh-workspace-row"><span>${icon('folder')}默认工作区 ⌄</span><span>${icon('layers')}标准模式 ⌄</span></div>${dshComposer(prefix,mobile)}</div></div>`;}
+Object.assign(icons,{
+  copy:'<rect x="8" y="7" width="12" height="14" rx="2"/><path d="M16 7V3H4v14h4"/>',
+  panel:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/>',
+  chat:'<path d="M5 19l-2 2 1-5a8 8 0 1 1 3 3"/><path d="M8 11h8m-4-4v8"/>',
+  clock:'<circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/>',
+  grid:'<rect x="3" y="4" width="6" height="6" rx="1"/><rect x="3" y="14" width="6" height="6" rx="1"/><rect x="14" y="14" width="6" height="6" rx="1"/><path d="M14 7h7m-3.5-3.5v7"/>',
+  search:'<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>'
+});
+function webDesktop(){
+  return `<div class="web-base"><aside class="web-sidebar">${fish()}${['chat','layers','clock','grid','folder','search'].map(icon).join('')}<span class="web-more">···</span></aside><span class="web-header-corner">${icon('panel')}</span>${welcome('workspace-web')}</div>`;
+}
+function webPhone(){
+  return androidFrame(`<div class="mobile-web"><div class="mobile-web-top">${icon('menu')}${icon('panel')}</div>${welcome('mobile',true)}</div><div class="web-entry" id="web-entry">${androidBar('DSH Connect')}${androidList()}</div>`);
+}
+document.querySelectorAll('[data-icon]').forEach(el=>el.innerHTML=icon(el.dataset.icon));
+document.querySelectorAll('.mast').forEach(el=>{
+  const chapter=el.dataset.chapter;
+  el.innerHTML=`<img alt="DSH" src="${el.closest('#workspace')?LOGO_DARK:LOGO_LIGHT}"><span class="brand-name">Connect</span>${chapter?`<span class="chapter">${chapter}</span>`:''}`;
+});
+document.getElementById('hero-phone').innerHTML=phoneList();
+document.getElementById('hero-ios').innerHTML=iosPhone();
+document.getElementById('start-window').innerHTML=desktop('start-service');
+document.getElementById('start-cursor').innerHTML='<svg viewBox="0 0 32 38" fill="#222831" stroke="white" stroke-width="1.6"><path d="M3 2v29l8-8 6 13 6-3-6-12 11-1z"/></svg>';
+document.getElementById('pair-window').innerHTML=desktop('pair-service');
+document.querySelector('#pair-window .desktop-main').insertAdjacentHTML('beforeend', `<div class="native-pair-panel"><h3>设备配对</h3><div class="native-pair-layout"><div class="qr">${qrMarkup()}</div><div class="native-pair-copy">用手机扫码，或复制配对链接到另一台电脑添加此工作区。<div class="address">https://work.example.com</div><span class="ui-button secondary">复制配对链接</span></div></div></div>`);
+document.getElementById('pair-phone').innerHTML=androidForm();
+document.getElementById('workspace-desktop').innerHTML=webDesktop();
+document.getElementById('workspace-phone').innerHTML=webPhone();
+document.getElementById('manage-cards').innerHTML=`<div class="detail-scale">${androidList()}</div>`;
+document.getElementById('manage-phone').innerHTML=phoneList(true);
+document.getElementById('family-tablet').innerHTML=ipad();
+document.getElementById('family-phone').innerHTML=iosPhone();
+document.getElementById('end-logo').src=LOGO_DARK;
+const scenes=[
+  {id:'hero',start:0,end:5.8},{id:'start',start:5.8,end:12.3},
+  {id:'pair',start:12.3,end:19.3},{id:'workspace',start:19.3,end:29},
+  {id:'manage',start:29,end:35.5},{id:'devices',start:35.5,end:40.3},{id:'end',start:40.3,end:45}
+];
+const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
+const ease=v=>1-Math.pow(1-clamp(v),4);
+const smooth=v=>{const x=clamp(v);return x*x*(3-2*x);};
+const byId=id=>document.getElementById(id);
+function alpha(id,value){byId(id).style.opacity=String(clamp(value));}
+function object(id,x,y,scale,opacity=1,rotation=0){const el=byId(id);el.style.transform=`translate3d(${x}px,${y}px,0) scale(${scale}) rotate(${rotation}deg)`;el.style.opacity=String(clamp(opacity));}
+function entrance(id,t,delay=0,scale=1,lift=30){const e=ease((t-delay)/1.05);object(id,0,(1-e)*lift,scale*(.97+.03*e),e);}
+function ring(id,x,y,t,at){const v=clamp((t-at)/.7);const el=byId(id);el.style.left=`${x-36}px`;el.style.top=`${y-36}px`;el.style.transform=`scale(${.4+1.1*v})`;el.style.opacity=t>=at&&t<at+.7?String((1-v)*.65):'0';}
+function renderAt(seconds){
+ const time=clamp(Number(seconds)||0,0,DURATION);
+ for(const scene of scenes){
+  const el=byId(scene.id),local=time-scene.start;
+  const active=time>=Math.max(0,scene.start-.42)&&time<scene.end+.001;
+  el.style.visibility=active?'visible':'hidden';
+  const enter=scene.start===0?1:smooth((local+.42)/.42);
+  el.style.opacity=String(active?enter:0);el.classList.toggle('active',time>=scene.start&&time<=scene.end);
+  el.querySelectorAll('[data-appear]').forEach(item=>{const e=ease((local-Number(item.dataset.appear))/.8);item.style.opacity=String(e);item.style.transform=`translate3d(0,${(1-e)*26}px,0)`;});
+ }
+ // Screen pixels and the industrial design share a uniform camera transform.
+ const arrive=ease(time/1.25);
+ object('hero-phone',0,18*(1-arrive),.748);
+ object('hero-ios',0,34*(1-arrive),.765);
+ const start=time-5.8;
+ entrance('start-window',start,.06,.887,18);
+ const zoomStart=1+.17*smooth((start-.5)/1.4)*(1-smooth((start-4.5)/1.2));
+ document.querySelector('#start-window .desktop-base').style.transform=`scale(${zoomStart})`;
+ const running=start>=2.5;
+ byId('start-service-status').className=`status${running?' running':''}`;
+ byId('start-service-status').lastElementChild.textContent=running?'运行中':'已停止';
+ const toggle=byId('start-service-toggle');
+ toggle.textContent=running?'停止 DSH':'启动 DSH';
+ toggle.className=running?'ui-button secondary':'ui-button';
+ for(const button of [...toggle.parentElement.children].slice(0,3))button.style.display=running?'flex':'none';
+ for(const metric of document.querySelectorAll('#start-window .service-row > div:not(:last-child)'))metric.style.display=running?'block':'none';
+ const move=ease((start-.75)/1.55);
+ // The start button is the first action before the service changes state.
+ const actions=toggle.parentElement.getBoundingClientRect(), stage=byId('stage').getBoundingClientRect(),unit=stage.width/1440;
+ const clickX=(actions.left-stage.left)/unit+39*.887*zoomStart,clickY=(actions.top-stage.top)/unit+18*.887*zoomStart;
+ object('start-cursor',1050+(clickX-1050)*move,825+(clickY-825)*move,1,smooth((start-.4)/.35)*(1-smooth((start-2.5)/.18)));
+ ring('start-ring',clickX,clickY,start,2.22);
+ if(running)alpha('start-ring',0);
+ const pair=time-12.3;
+ entrance('pair-window',pair,.10,.76,18);entrance('pair-phone',pair,.12,.92,26);
+ const zoomPair=1+.22*smooth((pair-.6)/1.8);
+ document.querySelector('#pair-window .desktop-base').style.transform=`scale(${zoomPair})`;
+ const scanned=pair>=3.7;
+ const named=pair>=4.2;
+ document.querySelector('.android-form-scroll').style.transform=`translateY(${-28*smooth((pair-3.9)/.22)}px)`;
+ byId('pair-name').classList.toggle('field-focus',named&&pair<5.9);
+ for(const [id,empty,filled] of [['pair-url','https://你的服务器/ui/','https://work.example.com/'],['pair-token','粘贴启动令牌，或留空保留已保存的','••••••••••••••••'],['pair-name','留空时使用主机名','工作电脑'.slice(0,Math.floor(clamp((pair-4.2)/.55)*4))]]){
+   const value=scanned?filled:'';byId(id).textContent=value||empty;byId(id).classList.toggle('placeholder',!value);
+ }
+ byId('pair-save').classList.toggle('disabled',!scanned);
+ byId('pair-save').style.backgroundColor=pair>5.9&&pair<6.1?'#e5e5e5':'transparent';
+ byId('pair-scan').style.backgroundColor=pair>2.9&&pair<3.35?'#e5e5e5':'transparent';
+ const work=time-19.3;
+ entrance('workspace-desktop',work,.05,.785,18);entrance('workspace-phone',work,.08,.92,20);
+ const enterWeb=smooth((work-1.35)/.38);
+ alpha('web-entry',1-enterWeb);
+ byId('web-entry').querySelector('.android-row').classList.toggle('demo-pressed',work>1.08&&work<1.46);
+ const prompt='概括一下这个演示项目。';
+ const typed=prompt.slice(0,Math.floor(clamp((work-3.2)/2.6)*prompt.length));
+ byId('workspace-web-prompt').textContent=typed||'描述你想要构建的内容, / 调用指令, @ 文件或对话';
+ byId('workspace-web-prompt').classList.toggle('has-text',typed.length>0);
+ const manage=time-29;
+ entrance('manage-phone',manage,.03,.94,18);entrance('manage-cards',manage,.22,1,20);
+ alpha('manage-menu',smooth((manage-1.4)/.2)*(1-smooth((manage-3.55)/.18)));
+ byId('menu-favorite').style.background=manage>3.35&&manage<3.64?'#efefef':'transparent';
+ // The Android repository sorts favourites first. Show the same move in the optical detail.
+ const swap=smooth((manage-3.72)/.36);
+ for(const list of document.querySelectorAll('#manage .android-group')){
+   list.children[0].style.transform=`translateY(${60*swap}px)`;
+   list.children[1].style.transform=`translateY(${-60*swap}px)`;
+ }
+ const devices=time-35.5;
+ entrance('family-tablet',devices,.09,.695,18);entrance('family-phone',devices,.19,.682,24);
+ byId('global-progress').style.transform=`scaleX(${time/DURATION})`;
+ byId('seek').value=String(Math.round(time*FPS));byId('seek').setAttribute('aria-valuetext',`${time.toFixed(1)} 秒，共 45 秒`);byId('time').textContent=`00:${String(Math.floor(time)).padStart(2,'0')} / 00:45`;
+ return {time,frame:Math.round(time*FPS),duration:DURATION,width:1440,height:1080,fps:FPS,scene:scenes.find(s=>time>=s.start&&time<=s.end)?.id||'end'};
+}
+window.renderAt=renderAt;window.PROMO={duration:DURATION,fps:FPS,width:1440,height:1080,scenes};
+const params=new URLSearchParams(location.search);
+const renderMode=params.has('render');if(renderMode)document.documentElement.classList.add('render-mode');
+function resize(){if(renderMode)return;const controlsHeight=76;const scale=Math.min(innerWidth/1440,(innerHeight-controlsHeight)/1080);byId('viewport').style.width=`${1440*scale}px`;byId('viewport').style.height=`${1080*scale}px`;byId('stage').style.transform=`scale(${scale})`;}
+addEventListener('resize',resize);resize();
+let playing=false,position=clamp(Number(params.get('t'))||0,0,DURATION),anchor=0,musicEnabled=false;
+const music=byId('music');music.volume=.48;
+function setPlaying(value){playing=value;anchor=performance.now()-position*1000;byId('play').textContent=value?'暂停':'播放';byId('play').setAttribute('aria-label',value?'暂停宣传片':'播放宣传片');if(musicEnabled&&value){music.currentTime=position%45;music.play().catch(()=>{});}else music.pause();}
+function tick(now){if(playing){position=Math.min((now-anchor)/1000,DURATION);renderAt(position);if(position>=DURATION)setPlaying(false);}requestAnimationFrame(tick);}
+byId('play').addEventListener('click',()=>{if(position>=DURATION)position=0;setPlaying(!playing);});
+byId('restart').addEventListener('click',()=>{position=0;renderAt(0);setPlaying(true);});
+byId('seek').addEventListener('input',event=>{position=Number(event.target.value)/FPS;anchor=performance.now()-position*1000;renderAt(position);if(musicEnabled)music.currentTime=position%45;});
+byId('sound').addEventListener('click',()=>{musicEnabled=!musicEnabled;byId('sound').textContent=`音乐：${musicEnabled?'开':'关'}`;byId('sound').setAttribute('aria-pressed',String(musicEnabled));if(musicEnabled&&playing){music.currentTime=position%45;music.play().catch(()=>{});}else music.pause();});
+addEventListener('keydown',event=>{if(event.target instanceof HTMLInputElement)return;if(event.code==='Space'){event.preventDefault();if(position>=DURATION)position=0;setPlaying(!playing);}if(event.code==='ArrowRight'||event.code==='ArrowLeft'){event.preventDefault();position=clamp(position+(event.code==='ArrowRight'?5:-5),0,DURATION);anchor=performance.now()-position*1000;renderAt(position);if(musicEnabled)music.currentTime=position%45;}});
+renderAt(position);if(!renderMode){requestAnimationFrame(tick);if(params.has('autoplay')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)setPlaying(true);}
+</script>
+</body>
+</html>

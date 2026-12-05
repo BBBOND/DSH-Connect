@@ -1,0 +1,85 @@
+{
+  "width": 1440,
+  "height": 1080,
+  "fps": 60,
+  "duration": 45,
+  "frames": 2700,
+  "method": "Chromium HTML/CSS/SVG snapshots at t = frame / 60; Lossless PNG intermediate frames; H.264 CRF 16 output",
+  "soundtrack": "Original synthesized ambient score and UI cues",
+  "secondsToRender": 82.064,
+  "segments": [
+    {
+      "index": 0,
+      "from": 0,
+      "to": 899,
+      "frames": 900
+    },
+    {
+      "index": 1,
+      "from": 900,
+      "to": 1799,
+      "frames": 900
+    },
+    {
+      "index": 2,
+      "from": 1800,
+      "to": 2699,
+      "frames": 900
+    }
+  ],
+  "shortCuts": [
+    [
+      0,
+      150
+    ],
+    [
+      888,
+      1122
+    ],
+    [
+      1230,
+      1404
+    ],
+    [
+      1896,
+      2028
+    ],
+    [
+      2211,
+      2313
+    ],
+    [
+      2526,
+      2634
+    ]
+  ],
+  "sourceSha256": "faa446b884717010337f142ca07ed6cf7de10b499f30e81750e4de43d8f95ac4",
+  "validation": {
+    "master": {
+      "duration": 45,
+      "decodedFrames": 2700,
+      "fps": "60/1",
+      "dimensions": [
+        1440,
+        1080
+      ],
+      "pixelAspect": "1:1",
+      "displayAspect": "4:3",
+      "audio": "aac",
+      "audioDuration": 45
+    },
+    "short": {
+      "duration": 15,
+      "decodedFrames": 900,
+      "fps": "60/1",
+      "dimensions": [
+        1440,
+        1080
+      ],
+      "pixelAspect": "1:1",
+      "displayAspect": "4:3",
+      "audio": "aac",
+      "audioDuration": 15
+    }
+  }
+}

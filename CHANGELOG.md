@@ -2,6 +2,25 @@
 
 本项目的用户可见变更记录在此；格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.6.15] - 2026-12-06
+
+### Android
+- 完成 Smartisan 风格界面、主题色与深色模式适配
+- 移除原生 HTTP 用户名/密码认证：WebView 认证挑战一律拒绝，保留 DSH Token、Cookie 与网页表单登录
+- HTTP 密码挑战不再触发已保存启动令牌的自动恢复；普通 401 与 Bearer 挑战仍保留单次恢复
+- Blob 下载改用同源 WebMessage 桥，要求 `WEB_MESSAGE_LISTENER` 与 `DOCUMENT_START_SCRIPT`；不再回退外部浏览器
+- 原生下载不再提交 HTTP 密码凭据；保留 Cookie、逐跳同源校验与失败文件清理
+- 文件打开缓存使用独立目录，避免同名文件旧 URI 读到新内容；补充文件名边界处理
+
+### 桌面端
+- 接入 Smartisan 风格管理界面与 5 种主题色
+- 工作区使用原生标题栏，刷新入口移至「视图 → 刷新页面」（⌘R）
+- 拦截工作区输入框中的控制字符，避免误插入不可见字符
+
+### 文档
+- README 增加 45 秒演示视频入口、当前 Smartisan 界面截图与居中的应用图标
+- 同步更新 Android 安全边界、下载与验证说明
+
 ## [0.6.14] - 2026-12-04
 
 ### 首次公开发布

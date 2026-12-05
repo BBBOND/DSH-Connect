@@ -1,0 +1,12 @@
+DSH Connect promotional film
+
+Interface geometry and colors are reconstructed from this repository.
+Android Latin glyphs: Roboto, Apache License 2.0 (see Roboto-APACHE-2.0.txt).
+Android CJK glyphs: Noto Sans CJK SC, SIL OFL 1.1 (see Noto-OFL-1.1.txt).
+The supplied fonts are reduced, renamed subsets for this film only.
+Workspace whale path: @deepseek-ai/dsh-client-ui-primitives (MIT).
+Workspace geometry follows DSH HeroShell and InputBar.
+The DSH wordmark is reused from the project's supplied SVG resources.
+Original synthesized soundtrack: scripts/promo-score.py.
+All addresses, pairing patterns and input text are demonstration data.
+No application recordings or captured UI images are included in the film.
