@@ -4,7 +4,7 @@ import java.net.URI
 import java.net.URLDecoder
 import java.util.Locale
 
-enum class DownloadAction { SAVE, OPEN_EXTERNAL, REFUSE }
+enum class DownloadAction { SAVE, REFUSE }
 
 enum class DownloadReason { SAME_SCOPE, BLOB, DATA_URL, OUTSIDE_SCOPE, UNSAFE_SCHEME, INVALID }
 
@@ -23,7 +23,7 @@ data class RedirectCheck(val allowed: Boolean, val target: String?, val reason: 
  * 下载策略（设计 §7.3「下载的特殊边界」）：
  * - 只有与 Profile 精确同源的 http(s) 下载才进入原生保存流程；DSH 的下载/API 端点可能位于挂载前缀之外，
  * - 每一次重定向都重新校验，跳出可信范围立即拒绝，绝不把 Cookie 带过去；
- * - `blob:` / `data:` 不开放任何网页可调用的文件写入通道，只做安全回退提示；
+ * - 原始 `blob:` / `data:` 地址不交给外部应用；内容只经同源消息桥进入 SAF；
  * - 文件名来自页面时按白名单清洗，防路径穿越与控制字符。
  */
 object DownloadPolicy {
@@ -42,8 +42,8 @@ object DownloadPolicy {
         if (rawUrl.isNullOrBlank()) {
             return DownloadSpec(DownloadAction.REFUSE, DownloadReason.INVALID, null, name, mime)
         }
-        return when (val scheme = schemeOf(rawUrl)) {
-            "blob" -> DownloadSpec(DownloadAction.OPEN_EXTERNAL, DownloadReason.BLOB, rawUrl, name, mime)
+        return when (schemeOf(rawUrl)) {
+            "blob" -> DownloadSpec(DownloadAction.REFUSE, DownloadReason.BLOB, null, name, mime)
             "data" -> DownloadSpec(DownloadAction.REFUSE, DownloadReason.DATA_URL, null, name, mime)
             "http", "https" ->
                 if (scope?.sameOrigin(rawUrl) == true) {
@@ -91,9 +91,7 @@ object DownloadPolicy {
                 ?.let { decode(it) }
         }
         val base = sanitizeFileName(fromHeader) ?: sanitizeFileName(fromPath) ?: "download"
-        if (base.contains('.')) return base
-        val extension = extensionForMime(mimeType)
-        return if (extension.isBlank()) base else "$base.$extension"
+        return ensureExtension(base, mimeType)
     }
 
     fun sanitizeFileName(raw: String?): String? {
@@ -112,15 +110,22 @@ object DownloadPolicy {
             .trim('_', ' ', '.')
             .trim()
         if (name.isEmpty()) return null
-        if (name.length > MAX_NAME_LENGTH) {
-            val dot = name.lastIndexOf('.')
+        val dot = name.lastIndexOf('.')
+        if (name.length > MAX_NAME_LENGTH || dot in 1 until name.length - 1 && name.length - dot > 16) {
             name = if (dot in 1 until name.length - 1) {
-                name.substring(0, MAX_NAME_LENGTH - (name.length - dot)) + name.substring(dot)
+                val extension = unicodePrefix(name.substring(dot), 16)
+                unicodePrefix(name.substring(0, dot), MAX_NAME_LENGTH - extension.length) + extension
             } else {
-                name.take(MAX_NAME_LENGTH)
+                unicodePrefix(name, MAX_NAME_LENGTH)
             }
         }
         return name.ifEmpty { null }
+    }
+
+    private fun unicodePrefix(value: String, limit: Int): String {
+        var end = minOf(value.length, limit)
+        if (end > 0 && end < value.length && value[end - 1].isHighSurrogate() && value[end].isLowSurrogate()) end--
+        return value.substring(0, end)
     }
 
     fun schemeOf(url: String?): String? {
@@ -145,7 +150,7 @@ object DownloadPolicy {
     fun ensureExtension(name: String, mimeType: String?): String {
         if (name.contains('.')) return name
         val extension = extensionForMime(mimeType)
-        return if (extension.isBlank()) name else "$name.$extension"
+        return if (extension.isBlank()) name else "${unicodePrefix(name, MAX_NAME_LENGTH - extension.length - 1)}.$extension"
     }
 
     private fun extensionForMime(mimeType: String?): String = when (normalizeMime(mimeType)) {

@@ -7,6 +7,8 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.content.FileProvider
 import java.io.File
+import java.io.InputStream
+import java.nio.file.Files
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -29,7 +31,7 @@ enum class OpenSavedResult {
  *
  * 为什么不直接把 SAF 的 content:// 丢给其他应用：文档提供方（网盘、部分 ROM 的文件管理器）
  * 不一定支持跨应用读授权，安装器拿不到流时会直接失败。这里统一复制到应用缓存的
- * downloads/ 目录，再用 FileProvider 授予一次性读权限，任何能读 content:// 的应用都能打开，
+ * downloads/ 目录，再用 FileProvider 授予该文件的临时只读权限，任何能读 content:// 的应用都能打开，
  * 包括 APK 的系统安装器。
  */
 object SavedFileOpener {
@@ -109,25 +111,39 @@ object SavedFileOpener {
     }
 
     private fun copyToCache(context: Context, saved: SavedFile): File? {
-        val dir = File(context.cacheDir, CACHE_DIR).apply { mkdirs() }
-        pruneCache(dir)
-        val target = File(dir, sanitizeFileName(saved.displayName, "download"))
-        return runCatching {
-            val input = context.contentResolver.openInputStream(saved.uri)
-                ?: return null
-            input.use { stream ->
-                target.outputStream().use { out -> stream.copyTo(out) }
-            }
-            target
-        }.getOrNull()
+        return copyToCache(context.cacheDir, saved.displayName) {
+            context.contentResolver.openInputStream(saved.uri)
+        }
     }
 
-    /** 缓存只用于一次性打开，保留最近 24 小时，避免长期占用空间。 */
+    /** 每次授权都使用独立路径，旧 URI 不能读取以后打开的同名文件。 */
+    internal fun copyToCache(cacheDir: File, displayName: String?, openSource: () -> InputStream?): File? {
+        val dir = File(cacheDir, CACHE_DIR).apply { mkdirs() }
+        pruneCache(dir)
+        var directory: File? = null
+        return try {
+            val input = openSource() ?: return null
+            input.use { stream ->
+                val unique = Files.createTempDirectory(dir.toPath(), "open-").toFile()
+                directory = unique
+                val target = File(unique, sanitizeFileName(displayName, "download"))
+                target.outputStream().use { out -> stream.copyTo(out) }
+                target
+            }
+        } catch (_: Exception) {
+            directory?.deleteRecursively()
+            null
+        }
+    }
+
+    /** 下次准备缓存时清理超过 24 小时的副本；不是定时删除，也不等于 URI 授权有效期。 */
     private fun pruneCache(dir: File) {
         val cutoff = System.currentTimeMillis() - MAX_CACHE_AGE_MS
         runCatching {
             dir.listFiles()?.forEach { file ->
-                if (file.isFile && file.lastModified() < cutoff) file.delete()
+                if (file.lastModified() < cutoff) {
+                    if (file.isDirectory) file.deleteRecursively() else file.delete()
+                }
             }
         }
     }

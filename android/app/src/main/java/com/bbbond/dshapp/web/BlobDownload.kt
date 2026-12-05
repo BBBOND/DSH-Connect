@@ -1,12 +1,20 @@
 package com.bbbond.dshapp.web
 
-import android.os.Handler
-import android.os.Looper
-import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import java.util.Base64
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import androidx.webkit.ScriptHandler
+import com.bbbond.dshapp.token.NavigationPolicy
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 
 /** 网页用 `URL.createObjectURL` 生成、准备直接交给浏览器下载的文件。 */
 class PendingBlobDownload(
@@ -23,10 +31,12 @@ class PendingBlobDownload(
  * 2. 脚本把内容读成 base64，通过 `DSHBridge` 交给原生；
  * 3. 原生解码后由调用方用 SAF 保存，全程不经过系统下载器，也不会把 Cookie 带到别处。
  *
- * 只接受同源页面注入的脚本（`inject` 传入当前连接的 Origin）。
+ * 只接受与当前连接精确同源的页面消息；消息通道和 document-start 脚本缺一不可。
  */
 object BlobDownload {
     const val BRIDGE_NAME = "DSHBridge"
+    const val UNSUPPORTED_MESSAGE = "当前 WebView 无法启用应用内安全下载，请更新系统 WebView 后重试"
+    const val BUSY_MESSAGE = "上一个文件正在处理，请完成后重新下载此文件"
 
     /** 单次保存上限，避免 base64 解码时占用过多内存。 */
     const val MAX_BYTES = 64 * 1024 * 1024
@@ -37,8 +47,14 @@ object BlobDownload {
   window.__dshBlobDownloadHook = true;
   var MAX = $MAX_BYTES;
 
+  function post(payload) {
+    if (!window.$BRIDGE_NAME || typeof window.$BRIDGE_NAME.postMessage !== 'function') { return false; }
+    window.$BRIDGE_NAME.postMessage(JSON.stringify(payload));
+    return true;
+  }
+
   function fail(message) {
-    try { window.$BRIDGE_NAME && window.$BRIDGE_NAME.downloadError(String(message).slice(0, 200)); } catch (e) {}
+    try { post({method: 'downloadError', message: String(message).slice(0, 200)}); } catch (e) {}
   }
 
   function toBase64(bytes) {
@@ -66,7 +82,7 @@ object BlobDownload {
         if (blob.size > MAX) { fail('文件超过 64 MB，暂不支持在应用内保存'); return; }
         var bytes = new Uint8Array(await blob.arrayBuffer());
         if (!window.$BRIDGE_NAME) { fail('下载通道未就绪，请重新打开工作台'); return; }
-        window.$BRIDGE_NAME.saveBase64(toBase64(bytes), name, blob.type || declared || '');
+        post({method: 'saveBase64', base64: toBase64(bytes), name: name, mime: blob.type || declared || ''});
       } catch (error) {
         fail(error && error.message ? error.message : '下载失败');
       }
@@ -108,38 +124,89 @@ object BlobDownload {
         return PendingBlobDownload(DownloadPolicy.ensureExtension(name, mime), mime, bytes)
     }
 
-    /** 尽量在文档开始执行时注入；老内核退回加载时注入。返回是否使用了文档级注入。 */
-    fun inject(webView: WebView, pageOrigin: String?): Boolean {
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            val rules = setOf(pageOrigin?.takeIf { it.isNotBlank() } ?: "*")
-            val injected = runCatching { WebViewCompat.addDocumentStartJavaScript(webView, SCRIPT, rules) }.isSuccess
-            if (injected) return true
+    internal fun acceptsOrigin(source: String, expected: String): Boolean =
+        NavigationPolicy.origin(expected)?.let { NavigationPolicy.origin(source) == it } == true
+
+    internal fun decodeMessage(raw: String): BlobDownloadMessage? {
+        if (raw.length > MAX_BYTES / 3 * 4 + 4096) return null
+        val body = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull() ?: return null
+        fun text(key: String) = (body[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
+        return when (text("method")) {
+            "saveBase64" -> decode(text("base64"), text("name"), text("mime"))?.let { BlobDownloadMessage(download = it) }
+            "downloadError" -> BlobDownloadMessage(error = text("message")?.take(200)?.ifBlank { "下载失败" } ?: "下载失败")
+            else -> null
         }
-        webView.evaluateJavascript(SCRIPT, null)
-        return false
+    }
+
+    /** 消息桥必须在首次加载前安装；不支持时拒绝下载，不回落到 JavaScriptInterface。 */
+    internal fun attach(
+        webView: WebView,
+        pageOrigin: String?,
+        onReady: (PendingBlobDownload) -> Unit,
+        onError: (String) -> Unit,
+        supportsMessages: Boolean = WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER),
+        supportsDocumentStart: Boolean = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT),
+    ): BlobDownloadBridge? {
+        val origin = pageOrigin?.let(NavigationPolicy::origin) ?: return null
+        if (!supportsMessages || !supportsDocumentStart) return null
+        val bridge = BlobDownloadBridge(webView, origin, onReady, onError)
+        return try { bridge.install(); bridge } catch (_: Exception) { bridge.close(); null }
     }
 }
 
-/**
- * JS 桥：解码后切回主线程交给 Compose 启动 SAF。
- * 页面侧只能在可信 Origin 里执行（导航与脚本注入都按连接 Origin 放行）。
- */
+internal class BlobDownloadMessage(val download: PendingBlobDownload? = null, val error: String? = null)
+
+/** 来源由 WebView 提供；同源 iframe 可以下载，跨源 iframe 永远拿不到消息入口。 */
 internal class BlobDownloadBridge(
+    private val webView: WebView,
+    private val origin: String,
     private val onReady: (PendingBlobDownload) -> Unit,
     private val onError: (String) -> Unit,
+    private val decodeMessage: (String) -> BlobDownloadMessage? = BlobDownload::decodeMessage,
 ) {
-    private val main = Handler(Looper.getMainLooper())
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var script: ScriptHandler? = null
+    private var active = true
+    private var decoding = false
 
-    @JavascriptInterface
-    fun saveBase64(base64: String?, fileName: String?, mimeType: String?) {
-        val pending = BlobDownload.decode(base64, fileName, mimeType)
-        main.post {
-            if (pending == null) onError("无法读取网页生成的文件") else onReady(pending)
+    fun install() {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(webView, BlobDownload.BRIDGE_NAME, setOf(origin)) { _, message, source, _, _ ->
+                if (!active || !BlobDownload.acceptsOrigin(source.toString(), origin)) return@addWebMessageListener
+                val raw = runCatching { message.data }.getOrNull() ?: return@addWebMessageListener
+                if (decoding) {
+                    onError(BlobDownload.BUSY_MESSAGE)
+                    return@addWebMessageListener
+                }
+                decoding = true
+                scope.launch {
+                    val decoded = decodeMessage(raw)
+                    withContext(Dispatchers.Main) {
+                        decoding = false
+                        if (!active) return@withContext
+                        decoded?.download?.let(onReady)
+                            ?: onError(decoded?.error ?: "无法读取网页生成的文件")
+                    }
+                }
+            }
+        } else {
+            throw IllegalStateException(BlobDownload.UNSUPPORTED_MESSAGE)
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            script = WebViewCompat.addDocumentStartJavaScript(webView, BlobDownload.SCRIPT, setOf(origin))
+        } else {
+            throw IllegalStateException(BlobDownload.UNSUPPORTED_MESSAGE)
         }
     }
 
-    @JavascriptInterface
-    fun downloadError(message: String?) {
-        main.post { onError(message?.takeIf { it.isNotBlank() } ?: "下载失败") }
+    fun close() {
+        active = false
+        scope.cancel()
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            runCatching { script?.remove() }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            runCatching { WebViewCompat.removeWebMessageListener(webView, BlobDownload.BRIDGE_NAME) }
+        }
     }
 }

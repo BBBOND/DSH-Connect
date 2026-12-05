@@ -10,6 +10,14 @@ import org.junit.Test
 /// 故障映射（设计 §9.2）：DNS/TLS/连接/超时/HTTP 状态各自可由标题区分；
 /// TLS 不提供继续入口；Tailscale/VPN 给对应诊断。
 class FailureMessagesTest {
+    @Test fun unsupportedHttpAuthenticationDoesNotSuggestRebindingTheToken() {
+        val failure = Failure(FailureKind.HTTP_AUTH_UNSUPPORTED)
+        assertEquals(HttpAuthentication.UNSUPPORTED_MESSAGE, FailureMessages.title(failure, ConnectionMode.direct))
+        assertTrue(FailureMessages.hint(failure, ConnectionMode.direct)!!.contains("不会弹出 HTTP 用户名、密码框"))
+        assertFalse(FailureMessages.offersNetworkSettings(failure))
+        assertFalse(FailureMessages.offersVpnSettings(failure, ConnectionMode.systemVpn))
+    }
+
     @Test
     fun webViewErrorCodesMapToDistinctKinds() {
         assertEquals(FailureKind.DNS, FailureClassifier.fromWebViewError(-2, "net::ERR_NAME_NOT_RESOLVED").kind)

@@ -2,8 +2,11 @@ package com.bbbond.dshapp.web
 
 import android.content.ContentResolver
 import android.net.Uri
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -44,13 +47,19 @@ class DownloadCoordinator(
         }
         val first = spec.url
             ?: return@withContext DownloadResult(DownloadOutcome.REFUSED, "下载地址无效")
-        transfer(target, userAgent, first)
+        try {
+            transfer(target, userAgent, first)
+        } catch (error: CancellationException) {
+            runCatching { resolver.delete(target, null, null) }
+            throw error
+        }
     }
 
-    private fun transfer(target: Uri, userAgent: String?, first: String): DownloadResult {
+    private suspend fun transfer(target: Uri, userAgent: String?, first: String): DownloadResult {
         var current = first
         var hops = 0
         while (true) {
+            currentCoroutineContext().ensureActive()
             // 每一跳（包括第一跳）在发出请求前重新校验，Cookie 绝不会发往可信范围外。
             if (!DownloadPolicy.canSendCookie(current, scope)) {
                 return refuse(target, "下载地址不在信任范围内，已阻止")
@@ -67,8 +76,14 @@ class DownloadCoordinator(
                 cookieProvider(current)?.takeIf { it.isNotBlank() }?.let { cookie ->
                     connection.setRequestProperty("Cookie", cookie)
                 }
-
                 val code = connection.responseCode
+                if (code == HttpURLConnection.HTTP_UNAUTHORIZED) {
+                    val unsupportedChallenge = HttpAuthentication.hasUnsupportedChallenge(connection.headerFields.entries
+                        .filter { it.key.equals("WWW-Authenticate", ignoreCase = true) }
+                        .flatMap { it.value.orEmpty() })
+                    return fail(target, if (unsupportedChallenge) HttpAuthentication.UNSUPPORTED_MESSAGE
+                        else "下载失败：HTTP 401，请返回工作台确认登录状态后重试")
+                }
                 if (code in REDIRECT_CODES) {
                     val check = DownloadPolicy.redirect(current, connection.getHeaderField("Location"), scope)
                     val next = check.target
@@ -85,6 +100,8 @@ class DownloadCoordinator(
                 }
                 connection.inputStream.use { input -> sink.write(input, target) }
                 return DownloadResult(DownloadOutcome.SAVED, "已保存到所选位置")
+            } catch (error: CancellationException) {
+                throw error
             } catch (error: Exception) {
                 // 只暴露异常类型，不回显 URL / Cookie / 服务器内容。
                 return fail(target, "下载失败：${error.javaClass.simpleName}")

@@ -8,6 +8,7 @@ import com.bbbond.dshapp.web.DownloadCoordinator
 import com.bbbond.dshapp.web.DownloadOutcome
 import com.bbbond.dshapp.web.DownloadPolicy
 import com.bbbond.dshapp.web.TrustScope
+import com.bbbond.dshapp.web.HttpAuthentication
 import java.io.ByteArrayOutputStream
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -23,6 +24,49 @@ import org.junit.runner.RunWith
 class DownloadInstrumentedTest {
     private lateinit var trusted: StubHttpServer
     private lateinit var foreign: StubHttpServer
+
+    private fun fileSpec() = DownloadPolicy.plan("${trusted.origin}/ui/file", null, "text/plain", TrustScope.from(trusted.origin))
+
+    private suspend fun assertRejectedChallenge(challenge: String) {
+        trusted.handler = { StubResponse(401, headers = listOf("WWW-Authenticate" to challenge)) }
+        val result = coordinator(TrustScope.from(trusted.origin)!!).save(fileSpec(), Uri.parse("content://dsh.test/out"), null)
+        assertEquals(DownloadOutcome.FAILED, result.outcome)
+        assertEquals(HttpAuthentication.UNSUPPORTED_MESSAGE, result.message)
+        assertEquals(1, trusted.requests.size)
+        assertEquals(null, trusted.requests.single().header("authorization"))
+        assertEquals("sid=A", trusted.requests.single().header("cookie"))
+        assertTrue(foreign.requests.isEmpty())
+    }
+
+    @Test fun basicChallengeFailsWithoutSubmittingCredentialsOrRetrying() = runBlocking {
+        assertRejectedChallenge("Basic realm=\"files\"")
+    }
+
+    @Test fun digestChallengeFailsWithoutSubmittingCredentialsOrRetrying() = runBlocking {
+        assertRejectedChallenge("Digest realm=\"files\", nonce=\"test-nonce\", qop=\"auth\"")
+    }
+
+    @Test fun expiredCookieFailsOnceAndRequestsWorkspaceLogin() = runBlocking {
+        trusted.handler = { StubResponse(401) }
+        val result = coordinator(TrustScope.from(trusted.origin)!!).save(fileSpec(), Uri.parse("content://dsh.test/out"), null)
+        assertEquals(DownloadOutcome.FAILED, result.outcome)
+        assertTrue(result.message.contains("确认登录状态"))
+        assertEquals(1, trusted.requests.size)
+        assertEquals(null, trusted.requests.single().header("authorization"))
+    }
+
+    @Test fun sameOriginRedirectThenPasswordChallengeDoesNotSubmitCredentials() = runBlocking {
+        trusted.handler = { request ->
+            if (request.path == "/ui/file") StubResponse(302, headers = listOf("Location" to "/actual"))
+            else StubResponse(401, headers = listOf("WWW-Authenticate" to "Basic realm=\"files\""))
+        }
+        val result = coordinator(TrustScope.from(trusted.origin)!!).save(fileSpec(), Uri.parse("content://dsh.test/out"), null)
+        assertEquals(DownloadOutcome.FAILED, result.outcome)
+        assertEquals(HttpAuthentication.UNSUPPORTED_MESSAGE, result.message)
+        assertEquals(2, trusted.requests.size)
+        assertTrue(trusted.requests.all { it.header("authorization") == null && it.header("cookie") == "sid=A" })
+        assertTrue(foreign.requests.isEmpty())
+    }
 
     @Before
     fun setUp() {
@@ -98,6 +142,7 @@ class DownloadInstrumentedTest {
         assertEquals("hello-download", buffer.toString(Charsets.UTF_8.name()))
         val request = trusted.requests.single { it.path == "/ui/file" }
         assertEquals("sid=A", request.header("cookie"))
+        assertEquals(null, request.header("authorization"))
         assertEquals("DSHApp-test", request.header("user-agent"))
         assertEquals("*/*", request.header("accept"))
     }
@@ -112,7 +157,7 @@ class DownloadInstrumentedTest {
     }
 
     @Test
-    fun blobDownload_fallsBackWithoutFileWrite() = runBlocking {
+    fun rawBlobUrlIsRefusedWithoutLeavingTheApp() = runBlocking {
         val scope = TrustScope.from("${trusted.origin}/ui/")!!
         val spec = DownloadPolicy.plan("blob:${trusted.origin}/uuid", null, null, scope)
         val result = coordinator(scope).save(spec, Uri.parse("content://dsh.test/out"), null)

@@ -7,7 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /// 下载边界（设计 §7.3）：只允许与连接精确同源的 http(s) 下载（DSH API/附件可在挂载前缀外）；
-/// data:/javascript: 拒绝，blob: 只提供系统浏览器回退；重定向逐跳校验。
+/// 原始 blob:/data:/javascript: 拒绝；Blob 内容只能通过同源消息桥保存。
 class DownloadPolicyTest {
     private val scope = TrustScope.from("https://dsh.example.com/ui/")!!
 
@@ -38,10 +38,9 @@ class DownloadPolicyTest {
     @Test
     fun dangerousSchemes_areNeverSaved() {
         val blob = DownloadPolicy.plan("blob:https://dsh.example.com/uuid", null, null, scope)
-        assertEquals(DownloadAction.OPEN_EXTERNAL, blob.action)
+        assertEquals(DownloadAction.REFUSE, blob.action)
         assertEquals(DownloadReason.BLOB, blob.reason)
-        // blob 地址只用于“系统浏览器打开”回退，不进入文件写入流程。
-        assertEquals("blob:https://dsh.example.com/uuid", blob.url)
+        assertNull(blob.url)
 
         val data = DownloadPolicy.plan("data:text/html;base64,AAAA", null, null, scope)
         assertEquals(DownloadAction.REFUSE, data.action)
@@ -91,5 +90,27 @@ class DownloadPolicyTest {
         assertEquals("image/png", DownloadPolicy.normalizeMime("IMAGE/PNG; charset=binary"))
         assertEquals("application/octet-stream", DownloadPolicy.normalizeMime("not a mime"))
         assertEquals("application/octet-stream", DownloadPolicy.normalizeMime(null))
+    }
+
+    @Test
+    fun oversizedExtensionNeverProducesANegativeSubstringIndex() {
+        for (length in listOf(30, 119, 130, 500)) {
+            val name = requireNotNull(DownloadPolicy.sanitizeFileName("a." + "x".repeat(length)))
+            assertEquals("a." + "x".repeat(15), name)
+            assertTrue(name.length <= 120)
+            assertTrue(name.substringAfterLast('.').length <= 16)
+        }
+        assertTrue(DownloadPolicy.suggestFileName(null, "attachment; filename=${"a".repeat(140)}", "application/pdf").length <= 120)
+    }
+
+    @Test
+    fun longNamesKeepOrdinaryExtensionsWithoutBreakingUnicode() {
+        for (raw in listOf("a".repeat(200), "报告".repeat(100), "😀".repeat(100))) {
+            val name = requireNotNull(DownloadPolicy.sanitizeFileName("$raw.pdf"))
+            assertTrue(name.length <= 120)
+            assertTrue(name.endsWith(".pdf"))
+            assertFalse(name.dropLast(4).last().isHighSurrogate())
+        }
+        assertEquals("报告.pdf", DownloadPolicy.sanitizeFileName("报告.pdf"))
     }
 }

@@ -10,6 +10,7 @@ enum class FailureKind {
     CONNECT,
     TLS,
     AUTH,
+    HTTP_AUTH_UNSUPPORTED,
     FORBIDDEN,
     NOT_FOUND,
     REDIRECT_LOOP,
@@ -74,6 +75,7 @@ object FailureMessages {
         FailureKind.CONNECT -> "网络不可达"
         FailureKind.TLS -> "无法验证服务器身份。为保护会话凭据，已阻止连接"
         FailureKind.AUTH -> "连接可用，但登录状态已失效"
+        FailureKind.HTTP_AUTH_UNSUPPORTED -> HttpAuthentication.UNSUPPORTED_MESSAGE
         FailureKind.FORBIDDEN -> "服务器拒绝此访问地址；请检查 DSH 可信 Host 和认证配置"
         FailureKind.NOT_FOUND -> "页面不存在；请检查反向代理的路径前缀和尾斜杠"
         FailureKind.REDIRECT_LOOP -> "重定向循环；请检查反向代理前缀与 Cookie Path"
@@ -98,6 +100,7 @@ object FailureMessages {
         }
         FailureKind.TLS -> "不提供“忽略证书错误继续”。请为服务端配置有效证书，或在设备上信任相应 CA。"
         FailureKind.AUTH -> "客户端会尝试本机加密保存的启动令牌一次；仍失败请更新令牌或按网页提示重新认证。"
+        FailureKind.HTTP_AUTH_UNSUPPORTED -> "请使用 DSH 的 Token/Cookie 登录入口；应用不会弹出 HTTP 用户名、密码框或提交此类凭据。"
         FailureKind.FORBIDDEN -> "若使用反向代理，请确认转发 Host 未被改写，并符合 DSH 的可信 Host 配置。"
         FailureKind.NOT_FOUND -> "确认入口地址包含正确的前缀与结尾斜杠，例如 https://host/ui/。"
         FailureKind.REDIRECT_LOOP -> "检查反向代理是否把 /ui 反复重写到自身，以及 Cookie Path 是否匹配。"

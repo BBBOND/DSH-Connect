@@ -151,7 +151,7 @@ Android 客户端按 `DSH_Android_Design.md` 的 V1 边界实现：连接列表/
 
 多连接隔离优先使用 AndroidX WebKit `MULTI_PROFILE`（需在首次加载前绑定）；不支持该能力的 WebView 退回共享存储，并对同主机多连接明确提示限制，不用全局清 Cookie 模拟隔离。连接元数据与 UI 偏好存放在 Preferences DataStore；启动令牌只在 DataStore 中保存 Keystore 加密后的密文信封（绑定 profileId、规范化 baseUrl、参数名），明文不进入 Profile/StateFlow/日志。旧 AES 库会一次性迁移；0.3.0 之前被剥离的 token 无法恢复，升级后需要重新填写一次。
 
-文件上传使用系统文档选择器（SAF），不申请全盘存储权限；认证 HTTP(S) 下载使用 SAF CreateDocument，逐跳校验 Origin 与挂载路径后才发送 Cookie，跨站重定向直接中止；`blob:` 等浏览器内部下载提供安全回退提示。TLS 错误一律拒绝，不提供“信任并继续”。
+文件上传使用系统文档选择器（SAF），不申请全盘存储权限；认证 HTTP(S) 下载使用 SAF CreateDocument，逐跳校验精确 Origin 后才发送 Cookie，跨站重定向直接中止。Blob 文件经限定来源的消息桥在应用内保存，同源 iframe 也可使用；消息通道或 document-start 脚本不可用时提示升级，不提供页面加载完成后的晚注入兜底，也不转交外部浏览器或外部 WebView。系统保存界面只接收文件内容，用户主动打开文件时仅授权独立缓存副本的只读 URI。TLS 错误一律拒绝，不提供“信任并继续”。
 
 debug 构建包名为 `com.bbbond.dshapp.debug`，与正式版隔离。仪器测试会重置测试目标包内的连接库和 WebView 数据，因此不会触碰正式版 `com.bbbond.dshapp`。
 
@@ -177,6 +177,7 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
 - Android：启动令牌使用 Keystore 加密并以密文保存在 DataStore。重启后先打开稳定的 `baseUrl`，主框架返回 401 时尝试用已保存的令牌恢复一次。旧 AES 库迁移成功后才删除，失败则保留并提示。
 - TLS 默认按系统信任验证；任何证书错误都拒绝连接，不提供忽略/继续入口，也不持久化“信任指纹”。Android NSC 的 `base-config` 当前为 `cleartextTrafficPermitted=true`，应用层由 `CleartextGate`/`UrlNormalizer` 划界：HTTPS 放行；回环 HTTP 视为设备内部地址；其他 HTTP 必须是私有目标且逐连接勾选同意，公网 HTTP 一律拒绝，WebView 明文请求还须与连接精确同源。系统级放行会产生 lint `InsecureBaseConfiguration` warning，需作为已知安全边界保留。添加局域网 HTTP 连接时，使用私有 IP 或内网名称并勾选该连接的明文 HTTP 同意开关；公网连接地址使用 HTTPS。
 - 文件上传/下载走 SAF；下载只允许与连接精确同源，逐跳校验重定向，跨源立即中止且不转发 Cookie。日志和诊断不记录 URL 查询参数、Token、Cookie 或网页内容。
+- “打开文件”的缓存副本以 24 小时为过期阈值，在下次准备缓存时清理，并非到期自动销毁。文件的临时只读 URI 授权由 Android 管理，通常随接收方 Activity 栈结束而失效，与缓存阈值不同；不会在退出工作台时删除仍可能被查看器读取的副本。
 - iOS 仍使用 Keychain/AES 整库加密；iOS 的证书信任与启动令牌策略与 Android V1 分开说明。
 - 分享链接和启动 token 不写应用日志，不通过外部链接向第三方站点转发。
 
@@ -218,7 +219,8 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
 
 - 已验证设备：MI 6 / Android API 35 / System WebView 156；折叠屏、平板、分屏、Tailscale、系统 VPN、Android 16/17 未具备环境验证。
 - 是否支持 `MULTI_PROFILE` 取决于设备 WebView 内核；不支持时退回共享存储，同主机多连接不保证账号隔离。设置页显示实际策略。
-- HTTP Basic Auth 仅保存在本次进程会话，不跨启动保存；手动拖拽排序未实现（按收藏/最近访问/名称排序）。
+- Android 不支持 HTTP Basic/Digest 等原生用户名、密码认证：WebView 收到认证挑战一律取消，不弹出密码框，也不保存或提交这类凭据；原生下载遇到此挑战直接失败。DSH 的 Token/Cookie 登录与普通网页登录继续保留；HTTP 密码挑战不会触发已保存启动令牌的恢复。需要反向代理密码认证的服务器会显示不支持提示。
+- 手动拖拽排序未实现（按收藏/最近访问/名称排序）。
 - 0.3.0 之前版本为避免持久化凭据而剥离了 token；升级到 0.4.0 后这些旧 token 无法恢复，需要重新填写一次。之后会加密保存并复用。
 - 0.2.0 升级到 0.3.0 时，若启用独立 WebView Profile，旧共享 Cookie 不会迁移，可能需要重新认证一次。
 

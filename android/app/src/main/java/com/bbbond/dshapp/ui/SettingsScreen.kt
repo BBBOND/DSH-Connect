@@ -328,7 +328,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                         SCard {
                             CardParagraph("网页 Cookie、LocalStorage 与 IndexedDB 由 Android System WebView 管理；启动令牌不写入连接配置，应用日志不记录地址查询参数。")
                             CardParagraph(
-                                "HTTP Basic Auth 凭据只保存在本次应用会话内，不写入连接配置或磁盘；删除连接或关闭应用后自动失效。" +
+                                "不支持 HTTP Basic/Digest 等原生用户名、密码认证；应用不会收集、保存或提交此类凭据。DSH Token/Cookie 登录不受影响。" +
                                     "添加连接时不会自动读取剪贴板，只有点击“从剪贴板粘贴”才会读取一次。",
                             )
                             SSwitchRow(

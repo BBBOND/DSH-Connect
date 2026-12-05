@@ -26,7 +26,7 @@ Android V1 已按设计文档的主边界重做，并按用户后续明确要求
 | §7.1 基本配置 | JS/DOM Storage 开；file/content 访问最小化；Mixed Content 拒绝；调试不输出 Cookie | TLS 不忽略；外部 scheme 按白名单处理 |
 | §7.2 Renderer | `onRenderProcessGone` 清理并展示恢复；用户确认后创建新 WebView | 测试钩子走同一恢复路径；真实杀进程未执行 |
 | §7.3 上传 | `ACTION_OPEN_DOCUMENT`，多个文件、取消恰好回调一次、只接受 `content://` | 取消路径设备测试通过；成功/多选未实测 |
-| §7.3 下载 | SAF `CREATE_DOCUMENT`；逐跳精确同源校验；跨源立即中止且不发送 Cookie；`blob:` 回退、`data:` 拒绝 | 单测覆盖 `/api` 附件、跨源重定向；SAF UI/通知未端到端实测 |
+| §7.3 下载 | SAF `CREATE_DOCUMENT`；逐跳精确同源校验；跨源立即中止；Blob/data 内容经同源消息桥保存，原始地址不转交外部应用；不提交 HTTP 密码凭据，401 直接失败 | 回归测试覆盖文件名边界、消息来源、缓存隔离、Cookie 下载与密码挑战拒绝；设备执行记录见下文 |
 | §7.4 导航 | 精确 Origin + 挂载路径；同源跳出挂载仅用户手势；外部 http(s) 仅手势交系统；`javascript/file/intent` 拒绝 | `NavigationPolicy`/`TrustScope` 单测与设备用例 |
 | §8 自适应 | 连接列表按窗口宽度 1/2/3 列；WindowInfoTracker 折叠信息避让；WebView 连续 resize | 旋转设备通过；折叠/平板/分屏未实测 |
 | §9 原生设计 | Material 3 Expressive + 动态色；Liquid Glass 仅在管理层且可关闭；工作台无工具栏 | 列表/设置/绑定页；WebView 只有错误/离线/隔离提示浮层 |
@@ -65,12 +65,35 @@ Android V1 已按设计文档的主边界重做，并按用户后续明确要求
 - Android 16/17、API 26–34、真实旧版 WebView 内核：未实测；老内核回退通过测试钩子模拟，不等同真实内核。
 - Tailscale 官方 App、系统 VPN、应用内 WireGuard 隧道与路线探测、断网切换/DNS 失败：真实隧道/真实 DSH 仍未验证；已有证据仅为失败分类单测与离线提示。
 - 真实 DSH 服务端认证、Cookie 有效期、代理子路径、WebSocket/流式生成：未通过本轮真实服务验证（原 NAS 会话失效）。
-- 文件上传成功/多选、SAF 保存 UI/通知/文件可打开性、blob 回退端到端：未执行；仅覆盖取消与执行器单测。
+- 文件上传成功/多选、SAF 保存 UI/通知：尚未完整验收。Blob 下载不再提供外部浏览器兜底；安全消息通道不支持时提示升级 WebView。
 - 真正杀 Renderer 进程、手势导航/预测性返回、TalkBack/字体放大/对比度/性能基线：未执行。
 - Android 17 `ACCESS_LOCAL_NETWORK` 运行时权限：目标 SDK 36 未涉及，设备也不具备。
 - 明文 HTTP：`network_security_config` 的 `base-config` 当前为 `cleartextTrafficPermitted=true`，并非仅允许 localhost/127.0.0.1/10.0.2.2。应用层 `CleartextGate`/`UrlNormalizer` 负责边界：HTTPS 放行；回环 HTTP 视为设备内部地址；其他 HTTP 必须是私有目标且逐连接勾选 `allowPrivateHttp`，公网 HTTP 一律拒绝；WebView 中的明文请求还须与已选连接精确同源。系统级放行会产生 lint `InsecureBaseConfiguration` warning；这是已知安全边界，不能写成“局域网 HTTP 不能加载”或据桩测试宣称真实局域网链路已验证。
 - `MULTI_PROFILE` 的实际可用性依赖设备 WebView 内核；设置页显示实际策略。共享回退下同主机多连接无法保证账号隔离。
-- HTTP Basic Auth 仅保存在本次进程会话，不提供跨启动加密记忆（P1）。
+- 不支持 HTTP Basic/Digest 等原生用户名、密码认证。WebView 的认证回调缺少挑战 URL、scheme、port 与主框架标记，无法证明挑战的精确 Origin，因此一律取消；不弹出密码框、不保存密码、不调用 `HttpAuthHandler.proceed`。原生下载也不提交 HTTP 密码凭据或重试密码认证。DSH Token/Cookie 与网页表单登录保留；密码挑战不触发保存令牌的恢复。
 - 手动拖拽排序未实现；列表按“收藏 → 最近访问 → 名称”稳定排序。
 - 0.3.0 之前版本剥离过 token；升级 0.4.0 后需要重新填写一次，0.4.0 起加密保存并复用。
 - 将 0.2.0 升级到 0.3.0 时，若内核支持独立 Profile，旧共享 Cookie 不会迁移，可能需要重新认证一次；这是隔离策略的预期代价，未做 Cookie 复制。
+
+## 6. 2026-12-05 下载与认证修复
+
+本次修复限定 Android，最终边界如下：
+
+- **HTTP 认证**：`onReceivedHttpAuthRequest` 一律取消。删除原生用户名/密码弹窗、凭据仓库和下载密码重试，不再根据页面地址猜测挑战来源。主框架遇到 Basic/Digest 等挑战显示“不支持此登录方式”，不回放保存的 DSH 启动令牌；普通 401 与 Bearer 挑战仍保留既有的单次 Token 恢复。正常 Cookie 会话、网页表单登录与 Cookie 下载保持原有路径。
+- **Blob 能力**：同时要求 `WEB_MESSAGE_LISTENER` 和 `DOCUMENT_START_SCRIPT`，任一能力缺失或注册失败均不安装下载桥。删除 `onPageFinished` 晚注入路径，在开始加载时即同步不支持状态，保持应用内提示，不转交外部应用。
+- **并发下载**：解码尚未完成、或前一个文件还在等待保存时，后一个下载明确提示繁忙，不静默丢弃或覆盖前一个文件，也不建立无上限队列。
+- **文件名与缓存隔离**：超长文件名/扩展名按总长度截断并保护 Unicode 代理对；每次打开都创建独立缓存目录，旧 URI 不能读取后来同名文件的内容。
+- **文件缓存**：24 小时是下次准备副本时使用的过期阈值，不是自动销毁时间。通过 Intent 授予的只读 URI 权限通常随接收方 Activity 栈结束而失效，与缓存阈值不同。保持兼容的按需清理，不在退出工作台或刚发出“打开”Intent 后立即删除文件，避免中断查看器。
+
+依据：[Android HTTP Auth 回调定义](https://developer.android.com/reference/android/webkit/WebViewClient#onReceivedHttpAuthRequest(android.webkit.WebView,%20android.webkit.HttpAuthHandler,%20java.lang.String,%20java.lang.String))、[Chromium 回调实现](https://raw.githubusercontent.com/chromium/chromium/main/android_webview/browser/aw_http_auth_handler.cc)、[FileProvider 临时授权说明](https://developer.android.com/reference/androidx/core/content/FileProvider)。
+
+| 检查 | 结果 |
+| --- | --- |
+| JVM 单元测试 | 214/214 通过，0 失败、0 跳过；删除了已移除密码认证能力的旧用例，补充挑战类型和错误提示用例 |
+| MI 6 / Android API 35 相关设备回归 | 47 个独立用例最终通过；覆盖 HTTP 认证 4、下载 8、下载桥 6、工作台 Blob 1、缓存 1、保存令牌 9、会话失效 5、导航 2、WebView 容器 11 |
+| Debug 构建 | `assembleDebug`、`assembleDebugAndroidTest` 通过 |
+| Android Lint | 0 错误，32 条既有警告 |
+
+设备完整一轮 47 项中有 46 项通过；新增 Bearer 用例因未等待 Compose 页面就绪而超时，补齐等待后 HTTP 认证 4/4 复测通过，生产代码未因此调整。认证用例验证 Basic/Digest 与手动重试均不显示密码框、不发送 Authorization、不回放保存令牌，而 Bearer 挑战仍能恢复 DSH Token 一次。
+
+设备用例使用回环桩服务器和独立 Debug 包，不代表真实 DSH、真实旧内核或完整 SAF 保存/外部文件查看流程已验收。

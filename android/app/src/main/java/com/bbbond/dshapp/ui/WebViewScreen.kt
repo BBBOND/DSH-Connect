@@ -141,6 +141,8 @@ private fun Context.findActivity(): Activity? {
 
 private class WorkspaceState {
     var webView: WebView? = null
+    var blobBridge: BlobDownloadBridge? = null
+    var blobUnsupported by mutableStateOf(false)
     var entryToken: String? = null
     /** 加密保存的令牌只作为 401 后的一次兜底，不主动重放。 */
     var savedEntryToken: String? = null
@@ -183,7 +185,6 @@ private fun HostedWebView(
     downloadNetwork: Network? = null,
 ) {
     val context = LocalContext.current
-    val auth = rememberBrowserAuth()
     val scope = remember(p.baseUrl) { TrustScope.from(p.baseUrl) }
     val capability = remember { WebViewSessions.capability(context) }
     var isolationFallback by remember { mutableStateOf(false) }
@@ -207,7 +208,6 @@ private fun HostedWebView(
     var downloadMessage by remember { mutableStateOf<String?>(null) }
     // 刚刚保存成功的文件：提示条上的「打开」用它交给系统选择器。
     var lastSaved by remember { mutableStateOf<SavedFile?>(null) }
-    var downloadFallbackAvailable by remember { mutableStateOf(false) }
     val downloadSnackbar = remember { SnackbarHostState() }
     var lastUrl by rememberSaveable(p.id) { mutableStateOf<String?>(null) }
     val network by rememberNetworkSnapshot()
@@ -216,6 +216,10 @@ private fun HostedWebView(
 
     fun destroyOnce(web: WebView) {
         if (!destroyed.add(web)) return
+        if (host.webView === web) {
+            host.blobBridge?.close()
+            host.blobBridge = null
+        }
         WebViewHostTestHooks.detach(web)
         runCatching { (web.parent as? ViewGroup)?.removeView(web) }
         runCatching { web.stopLoading() }
@@ -226,7 +230,6 @@ private fun HostedWebView(
     }
 
     fun handleRendererGone(web: WebView) {
-        auth.cancel()
         destroyOnce(web)
         if (host.webView === web) host.webView = null
         pendingFileCallback?.onReceiveValue(null)
@@ -270,7 +273,6 @@ private fun HostedWebView(
                 lastSaved = SavedFile(target, spec.mimeType, spec.suggestedName)
             }
             downloadMessage = result.message
-            downloadFallbackAvailable = false
         }
     }
 
@@ -320,34 +322,23 @@ private fun HostedWebView(
     }
 
     // 下载状态使用 Material Snackbar：短暂结果自动消失，下载中与需要用户操作的提示保持显示。
-    LaunchedEffect(downloadMessage, downloadFallbackAvailable, lastSaved) {
+    LaunchedEffect(downloadMessage, lastSaved) {
         val message = downloadMessage ?: return@LaunchedEffect
-        val hasFallback = downloadFallbackAvailable
         val savedFile = lastSaved
-        val canOpen = !hasFallback && message == "已保存到所选位置" && savedFile != null
+        val canOpen = message == "已保存到所选位置" && savedFile != null
         val result = downloadSnackbar.showSnackbar(
             message = message,
-            actionLabel = when {
-                hasFallback -> "在浏览器打开"
-                canOpen -> "打开"
-                else -> null
-            },
+            actionLabel = if (canOpen) "打开" else null,
             withDismissAction = true,
             duration = when {
-                hasFallback || message == "正在下载…" || message == "正在准备打开…" -> SnackbarDuration.Indefinite
+                message == "正在下载…" || message == "正在准备打开…" -> SnackbarDuration.Indefinite
                 message == "已取消下载" -> SnackbarDuration.Short
                 canOpen -> SnackbarDuration.Long
                 else -> SnackbarDuration.Long
             },
         )
         if (downloadMessage == message) downloadMessage = null
-        downloadFallbackAvailable = false
-        if (result == SnackbarResult.ActionPerformed) {
-            when {
-                hasFallback -> external(p.baseUrl)
-                canOpen -> savedFile?.let { openSaved(it) }
-            }
-        }
+        if (result == SnackbarResult.ActionPerformed && canOpen) savedFile?.let { openSaved(it) }
     }
 
     fun openSettings(action: String) {
@@ -445,7 +436,6 @@ private fun HostedWebView(
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = null
             pendingDownload = null
-            auth.cancel()
         }
     }
 
@@ -545,25 +535,21 @@ private fun HostedWebView(
                                 }
                                 UserAgentPolicy.forProfile(defaultUa, desktop)?.let { userAgentString = it }
                             }
-                            runCatching {
-                                addJavascriptInterface(
-                                    BlobDownloadBridge(
-                                        onReady = {
-                                            WebViewHostTestHooks.recordBlobDownload(it)
-                                            blobInbox.pending.value = it
-                                        },
-                                        onError = { blobInbox.message.value = it },
-                                    ),
-                                    BlobDownload.BRIDGE_NAME,
-                                )
-                            }
+                            host.blobBridge = BlobDownload.attach(
+                                this, NavigationPolicy.origin(p.baseUrl),
+                                onReady = {
+                                    if (blobInbox.offer(it)) {
+                                        WebViewHostTestHooks.recordBlobDownload(it)
+                                    }
+                                },
+                                onError = { blobInbox.message.value = it },
+                            )
                             runCatching {
                                 addJavascriptInterface(
                                     ThemeColorBridge { parsed -> host.themeColor = parsed },
                                     ThemeColorBridge.BRIDGE_NAME,
                                 )
                             }
-                            BlobDownload.inject(this, NavigationPolicy.origin(p.baseUrl))
                             val cookies = WebViewSessions.cookieManager(this)
                             runCatching { cookies.setAcceptCookie(true) }
                             runCatching { cookies.setAcceptThirdPartyCookies(this, false) }
@@ -584,15 +570,11 @@ private fun HostedWebView(
                                             downloadMessage = "没有可用的文件保存界面"
                                         }
                                     }
-                                    DownloadAction.OPEN_EXTERNAL -> {
-                                        pendingDownload = null
-                                        downloadMessage = "网页生成的下载（blob:）无法安全地直接写入文件。可用系统浏览器打开该连接后重试。"
-                                        downloadFallbackAvailable = true
-                                    }
                                     DownloadAction.REFUSE -> {
                                         pendingDownload = null
                                         downloadMessage = when (spec.reason) {
                                             DownloadReason.OUTSIDE_SCOPE -> "已阻止向可信范围外的站点下载文件"
+                                            DownloadReason.BLOB -> if (host.blobBridge == null) BlobDownload.UNSUPPORTED_MESSAGE else "请通过网页的下载按钮在应用内保存文件"
                                             DownloadReason.DATA_URL -> "已阻止 data: 下载"
                                             else -> "不支持此下载地址"
                                         }
@@ -633,6 +615,12 @@ private fun HostedWebView(
 
                                 private fun reportBlockedCleartext() {
                                     host.failure = Failure(FailureKind.BLOCKED_SCOPE, detail = "已阻止当前连接范围外的明文 HTTP 请求。")
+                                    host.failureUrl = null
+                                    host.loading = false
+                                }
+
+                                private fun reportUnsupportedHttpAuthentication() {
+                                    host.failure = Failure(FailureKind.HTTP_AUTH_UNSUPPORTED)
                                     host.failureUrl = null
                                     host.loading = false
                                 }
@@ -685,6 +673,7 @@ private fun HostedWebView(
                                         return
                                     }
                                     host.activeMainFrameUrl = url
+                                    host.blobUnsupported = host.blobBridge == null
                                     host.loading = true
                                     // 新页面可能不声明主题色：先回退到默认底色，等 onPageFinished 注入脚本后再更新。
                                     host.themeColor = null
@@ -707,6 +696,7 @@ private fun HostedWebView(
 
                                 override fun onPageFinished(view: WebView, url: String) {
                                     host.loading = false
+                                    host.blobUnsupported = host.blobBridge == null
                                     WebViewSessions.flush(view)
                                     // 读取并持续跟踪网页的 theme-color，用于填充状态栏；失败时保持默认底色。
                                     runCatching { view.evaluateJavascript(ThemeColorBridge.SCRIPT, null) }
@@ -737,6 +727,13 @@ private fun HostedWebView(
                                     FailureClassifier.fromHttpStatus(response.statusCode)?.let { classified ->
                                         // 网页登录态失效时，只回放“加密保存”的令牌一次；临时入口失败不重复发送。
                                         val token = host.savedEntryToken
+                                        val unsupportedChallenge = HttpAuthentication.hasUnsupportedChallenge(response.responseHeaders.orEmpty().entries
+                                            .filter { it.key.equals("WWW-Authenticate", ignoreCase = true) || it.key.equals("Proxy-Authenticate", ignoreCase = true) }
+                                            .map { it.value })
+                                        if (classified.kind == FailureKind.AUTH && unsupportedChallenge) {
+                                            reportUnsupportedHttpAuthentication()
+                                            return
+                                        }
                                         if (classified.kind == FailureKind.AUTH && token != null && !host.savedTokenRetried) {
                                             host.savedTokenRetried = true
                                             host.entryToken = token
@@ -786,14 +783,9 @@ private fun HostedWebView(
                                     host: String,
                                     realm: String,
                                 ) {
-                                    val baseHost = runCatching { java.net.URI(p.baseUrl).host }.getOrNull()
-                                    val pageUrl = runCatching { view.url }.getOrNull()
-                                    val trustedPage = pageUrl != null && scope?.sameOrigin(pageUrl) == true
-                                    if (trustedPage && baseHost != null && host.equals(baseHost, ignoreCase = true)) {
-                                        auth.request(handler, host, realm)
-                                    } else {
-                                        handler.cancel()
-                                    }
+                                    // 回调缺少挑战 URL/scheme/port，无法证明精确 Origin；一律拒绝代答。
+                                    handler.cancel()
+                                    reportUnsupportedHttpAuthentication()
                                 }
 
                                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
@@ -835,6 +827,13 @@ private fun HostedWebView(
             // 顶部 2dp 细蓝线代替 M3 的 LinearProgressIndicator；进度语义保留为 Indeterminate。
             if (host.loading && !host.rendererGone) {
                 SWebProgressLine(Modifier.fillMaxWidth().testTag("web_progress"))
+            }
+            if (host.blobUnsupported && !host.rendererGone) {
+                SWebNotice(
+                    title = "当前 WebView 不支持应用内安全下载",
+                    body = "请更新系统 WebView 后重新打开连接。网页仍可浏览，下载不会转交外部浏览器。",
+                    testTag = "web_download_unsupported",
+                ) {}
             }
             if (!network.online) {
                 SWebNotice(
@@ -1274,6 +1273,15 @@ private fun collectDocumentUris(intent: Intent?): Array<Uri>? {
 internal class BlobDownloadInbox {
     val pending = mutableStateOf<com.bbbond.dshapp.web.PendingBlobDownload?>(null)
     val message = mutableStateOf<String?>(null)
+
+    fun offer(download: PendingBlobDownload): Boolean {
+        if (pending.value != null) {
+            message.value = BlobDownload.BUSY_MESSAGE
+            return false
+        }
+        pending.value = download
+        return true
+    }
 }
 
 object WebViewHostTestHooks {
