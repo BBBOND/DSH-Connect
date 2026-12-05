@@ -1,13 +1,18 @@
 use gpui::{
-    ClipboardItem, Context, Div, FontWeight, IntoElement, Render, Rgba, SharedString, Stateful,
-    Window, WindowAppearance, div, prelude::*, px, rgb,
+    ClipboardItem, Context, Div, FontWeight, IntoElement, Render, SharedString, Stateful, Window,
+    div, prelude::*, px, rgb,
 };
 use semver::Version;
 
 use crate::{
     APP_NAME, CloseWindow, Home, Pairing, Work,
     locale::{Language, Preference},
-    pairing, self_update, updates,
+    pairing, self_update,
+    smartisan::{
+        BUTTON_HEIGHT, BUTTON_RADIUS, CARD_RADIUS, Palette as Colors, ROW_HEIGHT,
+        TEXT_BUTTON_HEIGHT,
+    },
+    updates,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -29,68 +34,12 @@ impl Section {
     }
 }
 
-struct Colors {
-    background: Rgba,
-    sidebar: Rgba,
-    surface: Rgba,
-    border: Rgba,
-    text: Rgba,
-    muted: Rgba,
-    accent: Rgba,
-    accent_hover: Rgba,
-    accent_text: Rgba,
-    selected: Rgba,
-    hover: Rgba,
-    success: Rgba,
-    error: Rgba,
-}
-
-impl Colors {
-    fn for_window(window: &Window) -> Self {
-        if matches!(
-            window.appearance(),
-            WindowAppearance::Dark | WindowAppearance::VibrantDark
-        ) {
-            Self {
-                background: rgb(0x12161c),
-                sidebar: rgb(0x1b212a),
-                surface: rgb(0x1b212a),
-                border: rgb(0x333d4a),
-                text: rgb(0xecf1f7),
-                muted: rgb(0xa5b2c3),
-                accent: rgb(0x275db0),
-                accent_hover: rgb(0x316bc2),
-                accent_text: rgb(0x98c5ff),
-                selected: rgb(0x233c59),
-                hover: rgb(0x293443),
-                success: rgb(0x65c898),
-                error: rgb(0xf6988d),
-            }
-        } else {
-            Self {
-                background: rgb(0xf5f7fa),
-                sidebar: rgb(0xfbfdfd),
-                surface: rgb(0xffffff),
-                border: rgb(0xdce4ec),
-                text: rgb(0x172636),
-                muted: rgb(0x526477),
-                accent: rgb(0x1c62c9),
-                accent_hover: rgb(0x1459bb),
-                accent_text: rgb(0x1459bb),
-                selected: rgb(0xe8f0fe),
-                hover: rgb(0xf0f4f9),
-                success: rgb(0x20825a),
-                error: rgb(0xaf302e),
-            }
-        }
-    }
-}
-
 #[derive(Clone, Copy)]
 enum ButtonStyle {
     Primary,
     Secondary,
     Quiet,
+    Segment,
     Selected,
 }
 
@@ -101,15 +50,46 @@ fn button(
     style: ButtonStyle,
     enabled: bool,
 ) -> Stateful<Div> {
-    let (background, border, text) = match style {
-        ButtonStyle::Primary if enabled => (colors.accent, colors.accent, rgb(0xffffff)),
-        ButtonStyle::Selected => (colors.selected, colors.selected, colors.accent_text),
-        ButtonStyle::Quiet => (colors.surface, colors.surface, colors.muted),
-        _ => (colors.surface, colors.border, colors.text),
+    let (background, border, text, height, horizontal) = match style {
+        ButtonStyle::Primary => (
+            colors.accent,
+            colors.accent,
+            rgb(0xffffff),
+            BUTTON_HEIGHT,
+            16.0,
+        ),
+        ButtonStyle::Selected => (
+            colors.accent,
+            colors.accent,
+            rgb(0xffffff),
+            BUTTON_HEIGHT,
+            16.0,
+        ),
+        ButtonStyle::Quiet => (
+            gpui::rgba(0),
+            gpui::rgba(0),
+            colors.muted,
+            TEXT_BUTTON_HEIGHT,
+            10.0,
+        ),
+        ButtonStyle::Segment => (
+            gpui::rgba(0),
+            gpui::rgba(0),
+            colors.muted,
+            BUTTON_HEIGHT,
+            14.0,
+        ),
+        ButtonStyle::Secondary => (
+            colors.surface,
+            colors.border,
+            colors.text,
+            BUTTON_HEIGHT,
+            16.0,
+        ),
     };
     let hover = match style {
         ButtonStyle::Primary => colors.accent_hover,
-        ButtonStyle::Selected => colors.selected,
+        ButtonStyle::Selected => colors.accent_hover,
         _ => colors.hover,
     };
     let id: SharedString = id.into();
@@ -119,9 +99,9 @@ fn button(
         .flex()
         .items_center()
         .justify_center()
-        .h(px(32.))
-        .px_3()
-        .rounded_md()
+        .h(px(height))
+        .px(px(horizontal))
+        .rounded(px(BUTTON_RADIUS))
         .border_1()
         .border_color(border)
         .bg(background)
@@ -131,7 +111,7 @@ fn button(
         .whitespace_nowrap()
         .child(label);
     if enabled {
-        let focus = colors.accent_text;
+        let focus = colors.accent;
         button
             .cursor_pointer()
             .tab_index(0)
@@ -142,16 +122,59 @@ fn button(
     }
 }
 
+/// Smartisan 开关：48×28 轨道 + 22 圆钮。状态切换只用它，不再用一对按钮。
+fn switch(colors: &Colors, id: &'static str, checked: bool, enabled: bool) -> Stateful<Div> {
+    let track = if checked {
+        colors.accent
+    } else {
+        colors.switch_off
+    };
+    let border = if checked {
+        colors.accent
+    } else {
+        colors.border
+    };
+    let switch = div()
+        .id(id)
+        .flex()
+        .items_center()
+        .w(px(48.))
+        .h(px(28.))
+        .p(px(3.))
+        .rounded_full()
+        .border_1()
+        .border_color(border)
+        .bg(track)
+        .when(checked, |switch| switch.justify_end())
+        .when(!checked, |switch| switch.justify_start())
+        .child(
+            div()
+                .size(px(22.))
+                .rounded_full()
+                .bg(colors.switch_knob)
+                .border_1()
+                .border_color(colors.border),
+        );
+    if enabled {
+        switch
+            .cursor_pointer()
+            .tab_index(0)
+            .focus(move |switch| switch.border_color(colors.accent))
+    } else {
+        switch.opacity(0.5)
+    }
+}
+
 fn panel(colors: &Colors) -> Div {
     div()
-        .rounded_lg()
+        .rounded(px(CARD_RADIUS))
         .border_1()
         .border_color(colors.border)
         .bg(colors.surface)
 }
 
 fn heading(label: &'static str) -> Div {
-    div().text_2xl().font_weight(FontWeight::BOLD).child(label)
+    div().text_xl().font_weight(FontWeight::BOLD).child(label)
 }
 
 fn metric(label: &'static str, value: impl Into<SharedString>, colors: &Colors) -> Div {
@@ -165,9 +188,49 @@ fn metric(label: &'static str, value: impl Into<SharedString>, colors: &Colors) 
         .child(div().text_sm().font_weight(FontWeight::MEDIUM).child(value))
 }
 
+fn accent_row(
+    colors: &Colors,
+    accent: crate::appearance::Accent,
+    selected: bool,
+    language: Language,
+    cx: &Context<Home>,
+) -> Stateful<Div> {
+    let swatch = accent.rgb();
+    div()
+        .id(accent.label(Language::English))
+        .flex()
+        .items_center()
+        .justify_between()
+        .h(px(ROW_HEIGHT))
+        .mt_1()
+        .border_t_1()
+        .border_color(colors.divider)
+        .cursor_pointer()
+        .tab_index(0)
+        .hover(move |row| row.bg(colors.hover))
+        .on_click(cx.listener(move |home, _, _, cx| home.select_accent(accent, cx)))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(div().size(px(20.)).rounded_full().bg(rgb(swatch)))
+                .child(div().text_sm().child(accent.label(language))),
+        )
+        .when(selected, |row| {
+            row.child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(colors.accent_text)
+                    .child("✓"),
+            )
+        })
+}
+
 impl Render for Home {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let colors = Colors::for_window(window);
+        let colors = Colors::for_window(window, self.accent);
         let page = match self.section {
             Section::Workspace => self.workspace_page(&colors, cx),
             Section::Connections => self.connections_page(&colors, cx),
@@ -212,8 +275,8 @@ impl Render for Home {
                     .h_full()
                     .min_w_0()
                     .overflow_y_scroll()
-                    .px_7()
-                    .py_6()
+                    .px_6()
+                    .py_5()
                     .child(page)
                     .when_some(
                         self.busy
@@ -237,18 +300,18 @@ impl Render for Home {
 
 impl Home {
     fn sidebar(&self, colors: &Colors, cx: &Context<Self>) -> Div {
-        let active_text = colors.accent_text;
         let selected_bg = colors.selected;
         let hover_bg = colors.hover;
         div()
             .flex()
             .flex_col()
             .flex_shrink_0()
-            .w(px(166.))
+            .w(px(176.))
             .h_full()
             .px_3()
-            .py_5()
-            .gap_6()
+            .pt(px(36.))
+            .pb(px(16.))
+            .gap_5()
             .border_r_1()
             .border_color(colors.border)
             .bg(colors.sidebar)
@@ -260,8 +323,8 @@ impl Home {
                     .px_2()
                     .child(
                         div()
-                            .size(px(27.))
-                            .rounded_md()
+                            .size(px(24.))
+                            .rounded(px(4.))
                             .flex()
                             .items_center()
                             .justify_center()
@@ -293,9 +356,9 @@ impl Home {
                             .id(section.label(Language::English))
                             .flex()
                             .items_center()
-                            .h(px(36.))
+                            .h(px(ROW_HEIGHT))
                             .px_3()
-                            .rounded_md()
+                            .rounded(px(6.))
                             .border_1()
                             .border_color(gpui::rgba(0))
                             .text_sm()
@@ -304,12 +367,18 @@ impl Home {
                             } else {
                                 FontWeight::MEDIUM
                             })
-                            .text_color(if active { active_text } else { colors.muted })
+                            .text_color(if active { rgb(0xffffff) } else { colors.muted })
                             .when(active, |nav| nav.bg(selected_bg))
                             .cursor_pointer()
                             .tab_index(0)
-                            .hover(move |nav| nav.bg(if active { selected_bg } else { hover_bg }))
-                            .focus(move |nav| nav.border_color(active_text))
+                            .hover(move |nav| {
+                                nav.bg(if active {
+                                    colors.accent_hover
+                                } else {
+                                    hover_bg
+                                })
+                            })
+                            .focus(move |nav| nav.border_color(colors.accent))
                             .on_click(cx.listener(move |home, _, _, cx| {
                                 home.section = section;
                                 home.confirm = None;
@@ -356,7 +425,7 @@ impl Home {
             .when(
                 self.connections.is_empty() && self.connection_error.is_none(),
                 |page| {
-                    page.child(panel(colors).p_5().text_sm().text_color(colors.muted).child(
+                    page.child(panel(colors).p_4().text_sm().text_color(colors.muted).child(
                     language.text(
                         "Paste a link from DSH Connect on another computer to add its workspace.",
                         "粘贴另一台电脑的 DSH Connect 链接，即可添加它的工作区。",
@@ -372,8 +441,9 @@ impl Home {
                     .flex()
                     .items_center()
                     .gap_2()
+                    .min_h(px(56.))
                     .px_4()
-                    .py_3()
+                    .py_2()
                     .child(
                         div()
                             .flex_1()
@@ -451,7 +521,7 @@ impl Home {
                     .flex()
                     .flex_col()
                     .gap_3()
-                    .p_5()
+                    .p_4()
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
@@ -482,6 +552,29 @@ impl Home {
                                 }),
                         ),
                     ),
+            )
+            .child(
+                panel(colors)
+                    .flex()
+                    .flex_col()
+                    .p_4()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(language.text("Accent color", "主题色")),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(colors.muted)
+                            .child(language.text(
+                                "Tint buttons, selected rows and links.",
+                                "用于按钮、选中行与链接的强调色。",
+                            )),
+                    )
+                    .children(crate::appearance::Accent::ALL.into_iter().map(|accent| {
+                        accent_row(colors, accent, self.accent == accent, language, cx)
+                    })),
             );
         #[cfg(target_os = "macos")]
         let page = page.child(self.login_startup_settings(colors, cx));
@@ -498,15 +591,35 @@ impl Home {
         let changing = self.changing_login_startup;
         let available = status != Status::Unavailable;
         let pending = status == Status::RequiresApproval;
+        let checked = status == Status::Enabled;
+        let can_toggle = !changing && available && !self.editing_dialog && !pending;
         panel(colors)
             .flex()
             .flex_col()
             .gap_3()
-            .p_5()
+            .p_4()
             .child(
                 div()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(language.text("Launch at login", "登录时启动")),
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(language.text("Launch at login", "登录时启动")),
+                    )
+                    .when(available, |row| {
+                        row.child(
+                            switch(colors, "launch-at-login", checked, can_toggle).on_click(
+                                cx.listener(move |home, _, _, cx| {
+                                    if can_toggle {
+                                        home.set_login_startup(!checked, cx);
+                                    }
+                                }),
+                            ),
+                        )
+                    }),
             )
             .child(
                 div()
@@ -517,41 +630,6 @@ impl Home {
                         "登录 macOS 时自动打开 DSH Connect。",
                     )),
             )
-            .when(available, |panel| {
-                panel.child(div().flex().items_center().flex_wrap().gap_2().children(
-                    [false, true].map(|enabled| {
-                        let selected = matches!(
-                            (enabled, status),
-                            (true, Status::Enabled) | (false, Status::Disabled)
-                        );
-                        let ready = !changing && !self.editing_dialog && !(enabled && pending);
-                        button(
-                            colors,
-                            if enabled {
-                                "launch-at-login-on"
-                            } else {
-                                "launch-at-login-off"
-                            },
-                            if enabled {
-                                language.text("On", "开启")
-                            } else {
-                                language.text("Off", "关闭")
-                            },
-                            if selected {
-                                ButtonStyle::Selected
-                            } else {
-                                ButtonStyle::Secondary
-                            },
-                            ready,
-                        )
-                        .on_click(cx.listener(move |home, _, _, cx| {
-                            if ready {
-                                home.set_login_startup(enabled, cx);
-                            }
-                        }))
-                    }),
-                ))
-            })
             .when(pending && !changing, |panel| {
                 panel.child(
                     div()
@@ -613,37 +691,41 @@ impl Home {
             .flex()
             .flex_col()
             .gap_3()
-            .p_5()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(language.text("External access", "对外开放")))
+            .p_4()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(language.text("External access", "对外开放")),
+                    )
+                    .when_some(self.saved_listener, |row, listener| {
+                        let expose = listener.ip() == std::net::Ipv4Addr::UNSPECIFIED;
+                        row.child(
+                            switch(colors, "expose-lan", expose, ready).on_click(
+                                cx.listener(move |home, _, _, cx| {
+                                    if ready {
+                                        home.run(Work::SetExposure(!expose), cx);
+                                    }
+                                }),
+                            ),
+                        )
+                    }),
+            )
             .child(div().text_sm().text_color(colors.muted).child(language.text(
                 "Listen on all IPv4 interfaces (0.0.0.0). HTTP gateways list LAN addresses automatically.",
                 "开启后监听所有 IPv4 网卡（0.0.0.0）。HTTP 网关会自动列出局域网地址。",
             )))
             .when_some(self.saved_listener, |panel, listener| {
-                panel.child(
-                    div().flex().items_center().flex_wrap().gap_2().children(
-                        [false, true].map(|expose| {
-                            let selected = if expose {
-                                listener.ip() == std::net::Ipv4Addr::UNSPECIFIED
-                            } else {
-                                listener.ip().is_loopback()
-                            };
-                            button(
-                                colors,
-                                if expose { "exposure-on" } else { "exposure-off" },
-                                if expose { language.text("On", "开启") } else { language.text("Off", "关闭") },
-                                if selected { ButtonStyle::Selected } else { ButtonStyle::Secondary },
-                                ready,
-                            )
-                            .on_click(cx.listener(move |home, _, _, cx| {
-                                if !selected {
-                                    home.run(Work::SetExposure(expose), cx);
-                                }
-                            }))
-                        })
-                    )
-                )
-                .child(metric(language.text("Saved listener", "已保存的监听地址"), listener.to_string(), colors))
+                panel.child(metric(
+                    language.text("Saved listener", "已保存的监听地址"),
+                    listener.to_string(),
+                    colors,
+                ))
             })
             .when(self.saved_listener.is_none() && ready, |panel| {
                 panel.child(div().text_sm().text_color(colors.muted).child(language.text(
@@ -680,7 +762,7 @@ impl Home {
             .flex()
             .flex_col()
             .gap_3()
-            .p_5()
+            .p_4()
             .child(
                 div()
                     .flex()
@@ -850,7 +932,7 @@ impl Home {
             .flex()
             .flex_col()
             .gap_4()
-            .p_5()
+            .p_4()
             .child(
                 div()
                     .flex()
@@ -1299,11 +1381,11 @@ impl Home {
                             .items_center()
                             .justify_between()
                             .gap_3()
-                            .min_h(px(41.))
+                            .min_h(px(ROW_HEIGHT))
                             .px_4()
                             .py_1()
                             .border_t_1()
-                            .border_color(colors.border)
+                            .border_color(colors.divider)
                             .child(
                                 div()
                                     .font_weight(FontWeight::MEDIUM)
@@ -1391,27 +1473,33 @@ impl Home {
                         .on_click(cx.listener(|_, _, _, cx| updates::check(cx))),
                     ),
             )
-            .child(panel(colors).p_1().flex().flex_wrap().gap_1().children(
-                updates::Channel::ALL.into_iter().map(|option| {
-                    button(
-                        colors,
-                        option.label(Language::English),
-                        option.label(language),
-                        if option == channel {
-                            ButtonStyle::Selected
-                        } else {
-                            ButtonStyle::Quiet
-                        },
-                        true,
-                    )
-                    .on_click(cx.listener(move |home, _, _, cx| {
-                        home.channel = Some(option);
-                        home.version_page = 0;
-                        home.confirm = None;
-                        cx.notify();
-                    }))
-                }),
-            ))
+            .child(
+                panel(colors)
+                    .p_1()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .bg(colors.segment_bg)
+                    .children(updates::Channel::ALL.into_iter().map(|option| {
+                        button(
+                            colors,
+                            option.label(Language::English),
+                            option.label(language),
+                            if option == channel {
+                                ButtonStyle::Selected
+                            } else {
+                                ButtonStyle::Segment
+                            },
+                            true,
+                        )
+                        .on_click(cx.listener(move |home, _, _, cx| {
+                            home.channel = Some(option);
+                            home.version_page = 0;
+                            home.confirm = None;
+                            cx.notify();
+                        }))
+                    })),
+            )
             .child(
                 panel(colors)
                     .flex()

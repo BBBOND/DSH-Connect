@@ -103,8 +103,8 @@ fn builder<'a>(url: &Url) -> WebViewBuilder<'a> {
 mod mac {
     use super::*;
     use gpui::{
-        App, Bounds, Context, FocusHandle, TitlebarOptions, Window, WindowBounds, WindowHandle,
-        WindowOptions, div, prelude::*, px, size,
+        App, Bounds, Context, FocusHandle, TitlebarOptions, Window, WindowAppearance, WindowBounds,
+        WindowHandle, WindowOptions, div, prelude::*, px, rgb, size,
     };
     use wry::{Rect, WebView, dpi::LogicalSize};
 
@@ -123,13 +123,23 @@ mod mac {
     }
 
     impl Render for Workspace {
-        fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let dark = matches!(
+                window.appearance(),
+                WindowAppearance::Dark | WindowAppearance::VibrantDark
+            );
             div()
                 .size_full()
+                .bg(if dark { rgb(0x141414) } else { rgb(0xF5F5F5) })
                 .track_focus(&self.focus)
                 .on_action(cx.listener(|work, _: &crate::CloseWindow, window, _| {
                     work.release_webview_focus();
                     window.remove_window();
+                }))
+                .on_action(cx.listener(|work, _: &crate::RefreshWorkspace, _, _| {
+                    if let Some(webview) = &work.webview {
+                        let _ = webview.reload();
+                    }
                 }))
         }
     }

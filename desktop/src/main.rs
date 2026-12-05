@@ -1,3 +1,4 @@
+mod appearance;
 mod dashboard;
 mod gateway_address;
 mod locale;
@@ -6,6 +7,7 @@ mod login_startup;
 mod pairing;
 mod remote_connections;
 mod self_update;
+mod smartisan;
 mod tray;
 mod updates;
 mod workspace;
@@ -15,16 +17,17 @@ use std::{net::SocketAddr, path::PathBuf, process::Command, sync::Arc, time::Dur
 use anyhow::{Context as _, Result, bail};
 use gpui::{
     App, Application, Bounds, ClipboardItem, Context, FocusHandle, KeyBinding, TitlebarOptions,
-    Window, WindowBounds, WindowHandle, WindowOptions, actions, prelude::*, px, size,
+    Window, WindowBounds, WindowHandle, WindowOptions, actions, point, prelude::*, px, size,
 };
 use qrcode::QrCode;
 use serde::Deserialize;
 
+use crate::appearance::Accent;
 use crate::locale::{Language, Preference};
 
 const APP_NAME: &str = "DSH Connect";
 
-actions!(dsh_desktop, [CloseWindow]);
+actions!(dsh_desktop, [CloseWindow, RefreshWorkspace]);
 #[cfg(target_os = "macos")]
 actions!(dsh_desktop, [QuitDesktop, Cut, Copy, Paste, SelectAll]);
 
@@ -90,6 +93,7 @@ struct Home {
     focus: FocusHandle,
     language: Language,
     language_preference: Preference,
+    accent: Accent,
     #[cfg(target_os = "macos")]
     login_startup_status: login_startup::Status,
     #[cfg(target_os = "macos")]
@@ -115,6 +119,7 @@ impl Home {
         let focus = cx.focus_handle();
         focus.focus(window);
         let language_preference = Preference::load();
+        let accent = Accent::load();
         let (connections, connection_error) = match saved_connections() {
             Ok(connections) => (connections, None),
             Err(error) => (Vec::new(), Some(error.to_string())),
@@ -123,6 +128,7 @@ impl Home {
             focus,
             language: language_preference.language(),
             language_preference,
+            accent,
             #[cfg(target_os = "macos")]
             login_startup_status: login_startup::status(),
             #[cfg(target_os = "macos")]
@@ -241,6 +247,23 @@ impl Home {
                 cx.set_global(MenuLanguage(self.language));
                 workspace::set_language(cx, self.language);
             }
+        }
+        cx.notify();
+    }
+
+    fn select_accent(&mut self, accent: Accent, cx: &mut Context<Self>) {
+        if accent == self.accent {
+            return;
+        }
+        if let Err(error) = accent.save() {
+            self.message = Some(format!(
+                "{} {error}",
+                self.language
+                    .text("Couldn’t save the accent color.", "无法保存主题色。"),
+            ));
+        } else {
+            self.accent = accent;
+            self.message = None;
         }
         cx.notify();
     }
@@ -700,7 +723,8 @@ fn window(cx: &mut App) -> Result<WindowHandle<Home>> {
         WindowOptions {
             titlebar: Some(TitlebarOptions {
                 title: Some(APP_NAME.into()),
-                ..Default::default()
+                appears_transparent: true,
+                traffic_light_position: Some(point(px(12.), px(12.))),
             }),
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             app_id: Some("com.bbbond.dsh-desktop".into()),
@@ -743,6 +767,7 @@ fn application() {
                 KeyBinding::new("cmd-c", Copy, None),
                 KeyBinding::new("cmd-v", Paste, None),
                 KeyBinding::new("cmd-a", SelectAll, None),
+                KeyBinding::new("cmd-r", RefreshWorkspace, None),
             ]);
             cx.on_action(|_: &QuitDesktop, cx| cx.quit());
             set_macos_menus(cx, language);
@@ -802,6 +827,13 @@ fn set_macos_menus(cx: &mut App, language: Language) {
                     OsAction::SelectAll,
                 ),
             ],
+        },
+        Menu {
+            name: language.text("View", "视图").into(),
+            items: vec![MenuItem::action(
+                language.text("Refresh Page", "刷新页面"),
+                RefreshWorkspace,
+            )],
         },
     ]);
 }
