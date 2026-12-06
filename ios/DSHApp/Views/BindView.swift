@@ -177,10 +177,16 @@ struct BindDraft: Equatable {
     var tokenCleared = false
     var advancedExpanded = false
     var networkMode: ConnectionMode = .direct
+    var favorite = false
+    var desktopSite = false
+    var openExternal = true
+    var allowPrivateHTTP = false
 
     func hasSameContent(as other: BindDraft) -> Bool {
         url == other.url && token == other.token && name == other.name &&
-        makeDefault == other.makeDefault && tokenCleared == other.tokenCleared && networkMode == other.networkMode
+        makeDefault == other.makeDefault && tokenCleared == other.tokenCleared && networkMode == other.networkMode &&
+        favorite == other.favorite && desktopSite == other.desktopSite &&
+        openExternal == other.openExternal && allowPrivateHTTP == other.allowPrivateHTTP
     }
 }
 
@@ -213,16 +219,17 @@ struct BindView: View {
     @State private var saveAttemptID: UUID?
     @State private var failureText: String?
     @State private var failureCanForce = false
-    @State private var trustedFingerprint: String?
-    @State private var trustedOrigin: String?
-    @State private var tlsResult: ValidationResult?
-    @State private var showTLS = false
+        @State private var tlsResult: ValidationResult?
+    @State private var favorite = false
+    @State private var desktopSite = false
+    @State private var openExternal = true
+    @State private var allowPrivateHTTP = false
+    @AppStorage("appearance.reduceMotion") private var appReduceMotion = false
 
     // 纯 UI 状态
     @State private var tokenVisible = false
     @State private var tokenEdited = false
     @State private var tokenCleared = false
-    @State private var advancedExpanded = false
     @State private var clipboardNotice: String?
     @State private var showScanner = false
     @State private var layoutSize = BindingLayoutSize()
@@ -231,13 +238,15 @@ struct BindView: View {
     @State private var hingeInfo = HingeUpdate()
     @FocusState private var focus: Field?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     private enum Field { case url, token, name }
 
     private var currentDraft: BindDraft {
         BindDraft(url: urlText, token: tokenText, name: nameText, makeDefault: makeDefault,
-                  tokenEdited: tokenEdited, tokenCleared: tokenCleared, advancedExpanded: advancedExpanded,
-                  networkMode: networkMode)
+                  tokenEdited: tokenEdited, tokenCleared: tokenCleared,
+                  networkMode: networkMode, favorite: favorite, desktopSite: desktopSite,
+                  openExternal: openExternal, allowPrivateHTTP: allowPrivateHTTP)
     }
 
     private var isDirty: Bool {
@@ -369,8 +378,10 @@ struct BindView: View {
             let measured = BindingLayoutSize(
                 width: formBounds.width,
                 height: formBounds.height,
-                leading: proxy.safeAreaInsets.leading,
-                trailing: proxy.safeAreaInsets.trailing,
+                // GeometryReader is already proposed the navigation content's safe width.
+                // Subtracting these insets again collapses a landscape iPhone into one column.
+                leading: 0,
+                trailing: 0,
                 top: proxy.safeAreaInsets.top,
                 bottom: proxy.safeAreaInsets.bottom
             )
@@ -439,8 +450,8 @@ struct BindView: View {
                     urlText = p.baseUrl; tokenText = p.token ?? ""; nameText = p.name
                     makeDefault = repository.vault.defaultProfileID == p.id
                     networkMode = p.networkMode
-                    advancedExpanded = false
-                    trustedFingerprint = p.trustedCertFingerprint; trustedOrigin = p.trustedOrigin
+                    favorite = p.isFavorite; desktopSite = p.usesDesktopSite
+                    openExternal = p.opensExternalLinks; allowPrivateHTTP = p.allowsPrivateHTTP
                 }
                 if let initialDraft {
                     urlText = initialDraft.url
@@ -449,8 +460,9 @@ struct BindView: View {
                     makeDefault = initialDraft.makeDefault
                     tokenEdited = initialDraft.tokenEdited
                     tokenCleared = initialDraft.tokenCleared
-                    advancedExpanded = initialDraft.advancedExpanded
                     networkMode = initialDraft.networkMode
+                    favorite = initialDraft.favorite; desktopSite = initialDraft.desktopSite
+                    openExternal = initialDraft.openExternal; allowPrivateHTTP = initialDraft.allowPrivateHTTP
                 }
                 if let importedURL { importURL(importedURL) }
                 initialSnapshot = currentDraft
@@ -469,19 +481,17 @@ struct BindView: View {
             .onChange(of: nameText) { _, _ in publishDraft() }
             .onChange(of: makeDefault) { _, _ in publishDraft() }
             .onChange(of: networkMode) { _, _ in resetValidation(); publishDraft() }
+            .onChange(of: favorite) { _, _ in publishDraft() }
+            .onChange(of: desktopSite) { _, _ in publishDraft() }
+            .onChange(of: openExternal) { _, _ in publishDraft() }
+            .onChange(of: allowPrivateHTTP) { _, _ in resetValidation(); publishDraft() }
             .onChange(of: tokenCleared) { _, _ in publishDraft() }
-            .onChange(of: advancedExpanded) { _, _ in publishDraft() }
-            .alert("仅信任此连接的证书？", isPresented: $showTLS) {
-                Button("取消", role: .cancel) {}
-                Button("指纹已核实，信任") {
-                    trustedFingerprint = tlsResult?.fingerprint; trustedOrigin = tlsResult?.origin
-                    tlsResult = nil; save(force: false)
-                }
-            } message: { Text("请通过可信渠道核对 SHA-256 指纹。\n\(tlsResult?.origin ?? "")\n\(tlsResult?.fingerprint ?? "")") }
+
         }
         // Probe the whole container, not the resized safe-side form, so coordinates
         // remain stable while the fold or keyboard changes.
         .background(HingeProbe(hinge: $hingeInfo))
+        .foregroundStyle(DSHTheme.text)
     }
 
     private var embeddedHeader: some View {
@@ -489,7 +499,7 @@ struct BindView: View {
             HStack(alignment: .center, spacing: 12) {
                 Text(isEditing ? "编辑连接" : "添加连接")
                     .font(.title3.weight(.semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(DSHTheme.text)
                 Spacer(minLength: 8)
                 if let onCancel {
                     Button(action: onCancel) {
@@ -519,9 +529,8 @@ struct BindView: View {
         switch mode {
         case .compactPortrait:
             VStack(alignment: .leading, spacing: fieldSpacing) {
-                if !embedded { compactIntro }
                 formFields
-                advancedSettings
+                networkSettings
             }
             .frame(maxWidth: 520, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -534,7 +543,7 @@ struct BindView: View {
                     }
                     .frame(maxWidth: 480, alignment: .leading)
                     VStack(alignment: .leading, spacing: 12) {
-                        advancedSettings
+                        networkSettings
                     }
                     .frame(width: 220, alignment: .leading)
                 }
@@ -543,7 +552,7 @@ struct BindView: View {
             } else {
                 VStack(alignment: .leading, spacing: fieldSpacing) {
                     formFields
-                    advancedSettings
+                    networkSettings
                 }
                 .frame(maxWidth: 520, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -555,7 +564,7 @@ struct BindView: View {
                     .frame(width: expandedBrandWidth, alignment: .leading)
                 VStack(alignment: .leading, spacing: fieldSpacing) {
                     formFields
-                    advancedSettings
+                    networkSettings
                     ctaBlock
                 }
                 .frame(maxWidth: 480, alignment: .leading)
@@ -565,25 +574,6 @@ struct BindView: View {
         }
     }
 
-    /// S1：小号品牌提示，标题一行，不展示大副标题。
-    private var compactIntro: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image("DSHLogo")
-                .resizable().scaledToFit()
-                .frame(height: 30)
-                .accessibilityLabel("DSH")
-            Text("连接到 DSH")
-                .font(.system(size: 24, weight: .semibold))
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(height: 38)
-    }
-
-    /// S2：短屏完全隐藏 Hero。
-    @ViewBuilder private var shortIntro: some View { EmptyView() }
-
-    /// S3/S4：左侧只保留品牌图标和简短说明，不重复显示应用名称。
     private var expandedIntro: some View {
         VStack(alignment: .leading, spacing: 12) {
             Image("DSHLogo")
@@ -601,12 +591,31 @@ struct BindView: View {
     // MARK: - 表单（三种布局共用同一份状态）
 
     private var formFields: some View {
-        VStack(alignment: .leading, spacing: fieldSpacing) {
-            VStack(alignment: .leading, spacing: mode == .compactShort ? 5 : 8) {
-                urlField
-                if let failureText { errorBlock(failureText) }
+        VStack(alignment: .leading, spacing: 9) {
+            DSHSectionTitle("连接信息")
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 8) {
+                    urlField
+                    if let failureText { errorBlock(failureText) }
+                }
+                .padding(13)
+                Divider()
+                tokenField.padding(13)
+                Divider()
+                VStack(alignment: .leading, spacing: 8) {
+                    FieldLabel(title: "连接名称", optional: true)
+                    FieldCard(minHeight: fieldMinHeight) {
+                        TextField("例如：工作电脑", text: $nameText)
+                            .font(.body).submitLabel(.done)
+                            .focused($focus, equals: .name)
+                            .onSubmit { focus = nil }
+                            .accessibilityIdentifier("nameField")
+                            .accessibilityLabel("连接名称")
+                    }
+                }
+                .padding(13)
             }
-            tokenField
+            .modifier(DSHCardSurface())
         }
     }
 
@@ -619,10 +628,6 @@ struct BindView: View {
             FieldLabel(title: "服务器地址", required: true)
 
             FieldCard(minHeight: fieldMinHeight) {
-                Image(systemName: "link")
-                    .foregroundStyle(DSHTheme.secondaryText)
-                    .accessibilityHidden(true)
-
                 TextField("https://dsh.example.com", text: urlInput)
                     .font(.body)
                     .keyboardType(.URL)
@@ -641,8 +646,7 @@ struct BindView: View {
                     Label("粘贴", systemImage: "doc.on.clipboard")
                         .font(.subheadline)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
+                .buttonStyle(DSHSecondaryButtonStyle())
                 .accessibilityIdentifier("pasteURL")
             }
 
@@ -665,6 +669,7 @@ struct BindView: View {
             } label: {
                 Label("扫码", systemImage: "qrcode.viewfinder")
             }
+            .foregroundStyle(DSHTheme.accent)
             .accessibilityIdentifier("scanURL")
 
             if let clipboardNotice {
@@ -674,15 +679,7 @@ struct BindView: View {
                     .transition(.opacity)
             }
 
-            Picker("网络方式", selection: $networkMode) {
-                ForEach(ConnectionMode.allCases, id: \.self) { option in
-                    Text(option.title).tag(option)
-                }
-            }
-            .accessibilityIdentifier("connectionMode")
-            if networkMode != .direct {
-                FieldHint(text: "打开工作台前会先连接并检查 VPN 路径。")
-            }
+
         }
         .id(Field.url)
     }
@@ -692,10 +689,6 @@ struct BindView: View {
             FieldLabel(title: "访问令牌", optional: true)
 
             FieldCard(minHeight: fieldMinHeight) {
-                Image(systemName: "key")
-                    .foregroundStyle(DSHTheme.secondaryText)
-                    .accessibilityHidden(true)
-
                 Group {
                     if tokenVisible {
                         TextField("输入访问令牌（可稍后补填）", text: tokenInput)
@@ -736,7 +729,7 @@ struct BindView: View {
                 Button {
                     tokenVisible.toggle()
                 } label: {
-                    Text(tokenVisible ? "隐藏" : "显示")
+                    Image(systemName: tokenVisible ? "eye.slash" : "eye")
                         .font(.footnote.weight(.medium))
                         .frame(minWidth: DSHTheme.Metrics.hitTarget, minHeight: DSHTheme.Metrics.hitTarget)
                         .contentShape(Rectangle())
@@ -752,73 +745,72 @@ struct BindView: View {
         .id(Field.token)
     }
 
-    private var advancedSettings: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                focus = nil
-                withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.2)) {
-                    advancedExpanded.toggle()
+    private var networkSettings: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            DSHSectionTitle("网络方式")
+                .accessibilityIdentifier("networkSection")
+            VStack(spacing: 0) {
+                Group {
+                    if dynamicTypeSize.isAccessibilitySize {
+                        networkPicker.pickerStyle(.menu)
+                    } else {
+                        networkPicker.pickerStyle(.segmented)
+                    }
                 }
-            } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "gearshape")
-                        .foregroundStyle(DSHTheme.secondaryText)
-                        .accessibilityHidden(true)
-                    Text("更多设置").font(.body.weight(.medium))
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.down")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(DSHTheme.secondaryText)
-                        .rotationEffect(.degrees(advancedExpanded ? 180 : 0))
-                        .accessibilityHidden(true)
+                .padding(13)
+                Divider()
+                Toggle(isOn: $makeDefault) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("启动时自动打开").font(.body)
+                        Text("设为默认启动连接").font(.footnote).foregroundStyle(DSHTheme.secondaryText)
+                    }
                 }
-                .padding(.horizontal, 16)
-                .frame(minHeight: mode == .compactShort ? 44 : 48)
-                .contentShape(Rectangle())
+                .tint(DSHTheme.cta)
+                .padding(13)
+                .accessibilityIdentifier("defaultToggle")
             }
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("advancedSettings")
-            .accessibilityLabel("更多设置")
-            .accessibilityValue(advancedExpanded ? "已展开" : "已收起")
-
-            if advancedExpanded {
-                VStack(alignment: .leading, spacing: 12) {
-                    Divider()
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("连接名称（可选）")
-                            .font(.footnote)
-                            .foregroundStyle(DSHTheme.secondaryText)
-                        TextField("例如：家用服务器", text: $nameText)
-                            .font(.body)
-                            .submitLabel(.done)
-                            .focused($focus, equals: .name)
-                            .onSubmit { focus = nil }
-                            .accessibilityIdentifier("nameField")
-                            .accessibilityLabel("连接名称")
-                            .padding(.horizontal, 12)
-                            .frame(minHeight: 48)
-                            .background(DSHTheme.surface, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                    .strokeBorder(DSHTheme.separator, lineWidth: 1)
-                            )
-                    }
-                    Toggle(isOn: $makeDefault) {
-                        Text("启动时自动打开（默认连接）").font(.subheadline)
-                    }
-                    .accessibilityIdentifier("defaultToggle")
-                }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 14)
-                .padding(.top, 2)
-                .transition(.opacity)
+            .modifier(DSHCardSurface())
+            securitySettings
+            if networkMode != .direct {
+                FieldHint(text: "打开工作台前会先连接并检查 VPN 路径。")
+                    .padding(.horizontal, 12)
+            }
+            if !isEditing {
+                FieldHint(text: "首次连接可能需要在 DSH Web 中完成登录")
+                    .padding(.horizontal, 12)
             }
         }
-        .background(DSHTheme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(DSHTheme.separator, lineWidth: 1)
-        )
+    }
+
+    private var securitySettings: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            DSHSectionTitle("安全与显示")
+            VStack(spacing: 0) {
+                Toggle("收藏此连接", isOn: $favorite).accessibilityIdentifier("favoriteToggle").padding(13)
+                Divider()
+                Toggle("外部链接用系统浏览器打开", isOn: $openExternal)
+                    .accessibilityIdentifier("externalLinksToggle").padding(13)
+                Divider()
+                Toggle("桌面版网页", isOn: $desktopSite).accessibilityIdentifier("desktopSiteToggle").padding(13)
+                if URLComponents(string: urlText)?.scheme?.lowercased() == "http" {
+                    Divider()
+                    Toggle("允许此私有地址使用明文 HTTP", isOn: $allowPrivateHTTP)
+                        .accessibilityIdentifier("privateHTTPToggle").padding(13)
+                    Text("HTTP 不加密 Cookie 和网页内容。公网 HTTP 始终拒绝；设备回环地址无需确认。")
+                        .font(.footnote).foregroundStyle(.secondary).padding([.horizontal, .bottom], 13)
+                }
+            }
+            .modifier(DSHCardSurface())
+        }
+    }
+
+    private var networkPicker: some View {
+        Picker("网络方式", selection: $networkMode) {
+            ForEach(ConnectionMode.allCases, id: \.self) { option in
+                Text(option.title).tag(option)
+            }
+        }
+        .accessibilityIdentifier("connectionMode")
     }
 
     private func errorBlock(_ message: String) -> some View {
@@ -833,10 +825,7 @@ struct BindView: View {
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("forceSave")
             }
-            if tlsResult?.fingerprint != nil {
-                Button("核对证书指纹") { showTLS = true }
-                    .buttonStyle(.bordered)
-            }
+
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -850,45 +839,22 @@ struct BindView: View {
             .frame(maxWidth: 520)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, horizontalPadding)
-            .padding(.top, 10)
-            .padding(.bottom, 12)
-            .background(embedded ? Color.clear : Color(uiColor: .systemBackground))
+            .padding(.vertical, 10)
     }
 
-    /// 短屏与双栏模式复用的表单内 CTA。
     private var ctaBlock: some View {
-        VStack(spacing: 8) {
-            Button {
-                save(force: false)
-            } label: {
-                HStack(spacing: 8) {
-                    if validating {
-                        ProgressView().controlSize(.small).tint(enabledForSave ? .white : .primary)
-                    }
-                    Text(validating ? "正在保存…" : (isEditing ? "保存修改" : "保存并打开"))
-                        .font(.body.weight(.semibold))
-                }
-                .frame(maxWidth: .infinity, minHeight: mode == .compactShort ? 48 : 52)
-                .background(
-                    enabledForSave ? DSHTheme.cta : Color(uiColor: .systemGray4),
-                    in: RoundedRectangle(cornerRadius: 14, style: .continuous)
-                )
-                .foregroundStyle(enabledForSave ? Color.white : Color(uiColor: .secondaryLabel))
-                .contentShape(Rectangle())
+        Button { save(force: false) } label: {
+            HStack(spacing: 8) {
+                if validating { ProgressView().controlSize(.small).tint(DSHTheme.secondaryText) }
+                Text(validating ? "正在保存…" : (isEditing ? "保存修改" : "保存并打开"))
+                Image(systemName: "arrow.up.right").font(.subheadline)
             }
-            .buttonStyle(.plain)
-            .disabled(!enabledForSave)
-            .accessibilityIdentifier("saveProfile")
-            .accessibilityLabel(validating ? "正在保存" : (isEditing ? "保存修改" : "保存并打开"))
-
-            if !isEditing {
-                Text("首次连接可能需要在 DSH Web 中完成登录")
-                    .font(.caption)
-                    .foregroundStyle(DSHTheme.secondaryText)
-                    .multilineTextAlignment(.center)
-            }
+            .frame(maxWidth: .infinity, minHeight: 24)
         }
-        .frame(maxWidth: .infinity)
+        .modifier(DSHPrimaryActionStyle())
+        .disabled(!enabledForSave)
+        .accessibilityIdentifier("saveProfile")
+        .accessibilityLabel(validating ? "正在保存" : (isEditing ? "保存修改" : "保存并打开"))
     }
 
     private var tokenHint: String {
@@ -902,7 +868,7 @@ struct BindView: View {
         !trimmedURL.isEmpty && !validating
     }
 
-    private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
+    private var reduceMotion: Bool { appReduceMotion || UIAccessibility.isReduceMotionEnabled }
 
     // MARK: - 既有逻辑（未改动）
 
@@ -951,8 +917,14 @@ struct BindView: View {
             tlsResult = nil
             return
         }
-        p.trustedCertFingerprint = trustedOrigin == TokenURL.origin(p.baseUrl) ? trustedFingerprint : nil
-        p.trustedOrigin = p.trustedCertFingerprint == nil ? nil : trustedOrigin
+        p.favorite = favorite; p.desktopSite = desktopSite
+        p.openExternalLinksInBrowser = openExternal; p.allowPrivateHttp = allowPrivateHTTP
+        p.trustedCertFingerprint = nil; p.trustedOrigin = nil
+        guard ConnectionPolicy.allows(p.baseUrl, privateHTTP: p.allowsPrivateHTTP) else {
+            failureText = "仅允许 HTTPS，或明确同意的私有网络 HTTP；公网 HTTP 不可用。"
+            failureCanForce = false
+            return
+        }
         let originalProfile = editing
         let expectedExistingID = profileId
         let forcedRejected = force && tlsResult?.kind == .rejected
@@ -988,6 +960,10 @@ struct BindView: View {
                       latest.baseUrl == originalProfile.baseUrl,
                       latest.token == originalProfile.token,
                       latest.networkMode == originalProfile.networkMode,
+                      latest.isFavorite == originalProfile.isFavorite,
+                      latest.usesDesktopSite == originalProfile.usesDesktopSite,
+                      latest.opensExternalLinks == originalProfile.opensExternalLinks,
+                      latest.allowsPrivateHTTP == originalProfile.allowsPrivateHTTP,
                       latest.credentialParamName == originalProfile.credentialParamName,
                       latest.trustedCertFingerprint == originalProfile.trustedCertFingerprint,
                       latest.trustedOrigin == originalProfile.trustedOrigin else {
@@ -997,6 +973,7 @@ struct BindView: View {
                 // Cookie snapshots are independently updated/cleared while validation awaits.
                 // Merge the current snapshot instead of resurrecting a captured old one.
                 p.cookies = latest.cookies
+                p.lastOpenedAt = latest.lastOpenedAt
                 p.createdAt = latest.createdAt
             }
             p.status = (kind == .rejected || forcedRejected) ? .invalid : .ok

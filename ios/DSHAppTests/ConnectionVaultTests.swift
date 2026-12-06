@@ -82,6 +82,31 @@ struct ConnectionVaultTests {
         #expect(expired.cookie == nil)
     }
 
+    @Test(arguments: ["http://192.168.2.10:8787/", "https://gateway.example.com/"])
+    func cookieRestorePreservesTransportAndHTTPOnlyFlags(_ address: String) throws {
+        let url = try #require(URL(string: address))
+        let secure = url.scheme == "https"
+        let cookie = try #require(HTTPCookie.cookies(withResponseHeaderFields: [
+            "Set-Cookie": "dshctl_session=fixture; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000" + (secure ? "; Secure" : "")
+        ], for: url).first)
+        #expect(cookie.isSecure == secure)
+        #expect(cookie.isHTTPOnly)
+        let restored = try #require(JSONDecoder().decode(StoredCookie.self, from: JSONEncoder().encode(StoredCookie(cookie))).cookie)
+        #expect(restored.isSecure == secure, "恢复 HTTP Cookie 不能擅自加上 Secure，否则局域网 HTTP 冷启动无法登录")
+        #expect(restored.isHTTPOnly)
+        #expect(restored.domain == cookie.domain && restored.path == cookie.path)
+        #expect(restored.expiresDate == cookie.expiresDate)
+    }
+
+    @Test func legacySecureCookieOnPrivateHTTPIsSkippedWithoutDowngradingHTTPS() throws {
+        let cookie = try #require(HTTPCookie(properties: [.name: "dshctl_session", .value: "fixture", .domain: "192.168.2.10", .path: "/", .secure: "TRUE"]))
+        let stored = StoredCookie(cookie)
+        #expect(stored.cookieForRestoration(baseURL: "http://192.168.2.10:8787/") == nil)
+        #expect(stored.cookieForRestoration(baseURL: "https://192.168.2.10/")?.isSecure == true)
+        #expect(stored.cookie?.isSecure == true, "旧 Secure Cookie 只跳过，不降级")
+        #expect(stored.cookieForRestoration(baseURL: "http://other.lan/")?.isSecure == true)
+    }
+
     @Test @MainActor func transactionsPreserveStateOnFailure() throws {
         let saved = try JSONEncoder().encode(ConnectionVault.empty)
         var failures = 0
@@ -130,15 +155,15 @@ struct ConnectionVaultTests {
         #expect(repo.profiles[0].cookies?.isEmpty != false)
     }
 
-    @Test @MainActor func trustFingerprintBindsToOrigin() throws {
-        var initial = ConnectionVault.empty
-        initial.upsertProfile(ConnectionProfile(id: "p", name: "家", baseUrl: "https://example.com/"))
-        let repo = ProfileRepository(load: { initial }) { _ in }
-        try repo.setTrustedFingerprint("p", "AA:BB", origin: "https://example.com:443")
-        #expect(repo.profiles[0].trustedCertFingerprint == "AA:BB")
-        #expect(throws: VaultStoreError.self) {
-            try repo.setTrustedFingerprint("p", "CC:DD", origin: "https://other.com:443")
-        }
+    @Test func migrationRemovesLegacyTrustAndURLSecretsWithoutLosingIdentity() throws {
+        var profile = ConnectionProfile(id: "p", name: "家", baseUrl: "https://example.com/?access_token=secret&view=compact", token: "saved-token")
+        profile.trustedCertFingerprint = "AA:BB"; profile.trustedOrigin = "https://example.com:443"
+        let old = ConnectionVault(profiles: [profile], defaultProfileID: "p")
+        let migrated = try old.normalizedForCurrentPolicy()
+        #expect(migrated.profiles[0].baseUrl == "https://example.com/?view=compact")
+        #expect(migrated.profiles[0].id == "p" && migrated.defaultProfileID == "p")
+        #expect(migrated.profiles[0].token == "saved-token")
+        #expect(migrated.profiles[0].trustedCertFingerprint == nil && migrated.profiles[0].trustedOrigin == nil)
     }
 
     @Test func vaultFileIsEncryptedOnDisk() throws {

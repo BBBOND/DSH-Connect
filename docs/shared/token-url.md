@@ -7,22 +7,23 @@
 输入：用户粘贴或分享的完整启动 URL。
 
 1. 仅接受 `http` / `https` scheme，否则判定 `invalidUrl`。
-2. 解析 query：凭据参数为固定名 **`token`**（与 DSH 实现一致，不猜测其他参数名）。其余全部为非凭据参数。
+2. 解析 query：凭据参数为固定名 **`token`**（与 DSH 实现一致，不猜测其他参数名）。参数名按大小写不敏感比较；重复 token 拒绝。其他已知敏感参数（access_token、password、code、session、signature 等）移除，不作为 DSH 启动凭据猜测。
 3. 无 `token` 参数时：允许保存为基础 URL（token 留空，对应 specs/connection-profiles「粘贴的 URL 缺少 token」场景）。
-4. **基础 URL** = scheme + host + port + path（如 `/ui/`）+ 非凭据 query + fragment 保留原样。规范化：空 path 记为 `/`。注意 DSH 入口交换成功后 303 跳转 `./` 会清除全部 query，非凭据参数仅在 App 存储与首个请求中保留。
+4. **基础 URL** = scheme + host + port + path（如 `/ui/`）+ 非敏感 query；fragment 丢弃。规范化：空 path 记为 `/`。注意 DSH 入口交换成功后 303 跳转 `./` 会清除全部 query，非凭据参数仅在 App 存储与首个请求中保留。
 5. 保存：`baseUrl`、`token` 分开存储（`credentialParamName` 固定 `token`，可随 schema 存储以兼容未来变化）；`token` 只进加密库。
 
-## 组装（每次进入 WebView）
+## 组装（首次显式认证或 401 恢复）
 
 ```
 launchUrl = baseUrl + "?" + credentialParamName + "=" + urlEncode(token)   // baseUrl 已含非凭据 query 时用 "&" 连接
 ```
 
 - token 必须 URL 编码后拼入；参数名不编码。
-- 组装结果只用于 WebView 首次加载请求；不得写入日志。
+- 冷启动先使用稳定基础 URL 与已有 Cookie。主框架同源 401 时最多用保存的令牌恢复一次，Basic/Digest 等密码挑战不触发恢复；403 不触发恢复。
+- 组装结果只用于认证请求，不得写入日志或外部链接。
 - 剪贴板检测（添加页）：剪贴板内容为含凭据参数的 http(s) URL 时提供一键填入。
 
-## 加密库 JSON schema v1
+## iOS 加密库 JSON schema v1（兼容新增可选字段）
 
 整库单文件，AES-256-GCM 加密后落盘，文件首字段 `version`：
 
@@ -47,3 +48,5 @@ launchUrl = baseUrl + "?" + credentialParamName + "=" + urlEncode(token)   // ba
 ```
 
 `status: "invalid"` 仅由运行期失效判定（见 validation-and-invalidation.md）写入；列表页据此显示失效标识。
+
+新增可选字段为 `favorite`、`lastOpenedAt`、`desktopSite`、`openExternalLinksInBrowser`、`allowPrivateHttp`。旧记录缺失这些字段时采用安全默认值，不更改 ID、默认连接或加密库标识。历史指纹信任只用于兼容解码，加载迁移时移除，不再参与网络验证。Android 使用其独立的 DataStore schema 与凭据密文信封。

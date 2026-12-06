@@ -4,7 +4,7 @@
 
 ```
 读取加密库
-  ├─ profiles 为空            → BindView（绑定流程，无中间页）
+  ├─ profiles 为空            → 连接首页空状态（添加连接入口）
   ├─ defaultProfileId != null → 直接进入 WebView(defaultProfile)   // 点开即用，无选择页
   └─ 有配置但无默认           → ProfilePicker（选择页；选择后可当场设默认）
 ```
@@ -17,9 +17,9 @@
 - **同源判定**：scheme 与 authority（host:port）均与该配置 baseUrl 相同 → WebView 内放行；页面内 API / WebSocket 请求不拦截不改写。
 - **外部链接**：非同源 http(s) → 系统浏览器打开；非 http(s) scheme（`mailto:` 等）→ 系统对应处理器；均不得在应用内 WebView 加载。
 - **导航手势**：系统返回手势/返回键先回退 WebView 历史；到达历史起点后再返回 → 退出 WebView 层（回到选择页/管理入口）。
-- **会话保持**：iOS 使用内存 WebKit store，并将 cookie 快照加入本机加密库，在冷启动恢复；Android 使用 `CookieManager` 并在页面完成/进入后台时 flush。同连接冷启动先恢复会话再发带 token 的首请求，后台返回保留当前页面；刷新不重放 token。
-- **会话清除**（specs/launch-flow「切换到另一环境」、tasks 8.4）：切换或删除配置时清除 WebView 网站数据（cookie、cache），不残留上一配置会话。
-- **自签名证书**（specs/web-view-hosting「自签名证书信任」）：默认拒绝；仅在用户对 SHA-256 指纹显式确认后，按 baseUrl 记录 `trustedCertFingerprint` 并放行；信任仅对该配置生效。
+- **会话保持**：iOS 使用内存 WebKit store，并将 cookie 快照加入本机加密库，在冷启动恢复；Android 使用 `CookieManager` 并在页面完成/进入后台时 flush。同连接冷启动先恢复会话并访问净化地址，主框架 401 时最多自动恢复一次保存的 Token；后台返回保留当前页面，正常刷新不重放 Token。iOS 明确刷新 401 失败页或回首页后重开失败连接会开始新一次认证尝试，不复用旧失败页；已成功打开的页面继续保留草稿。
+- **会话隔离与清除**：iOS 切换连接前保存加密 Cookie 快照并释放原内存会话，其他连接不复用该会话。明确清理登录状态或删除连接时移除对应快照；清理动作不自动重新登录。
+- **证书校验**：TLS 按系统信任验证，证书错误直接拒绝，不提供忽略错误或指纹确认放行入口。历史 `trustedCertFingerprint` 仅兼容旧库解码，加载迁移时移除。
 
 ## 分享入口（specs/connection-profiles「通过分享面板添加」）
 

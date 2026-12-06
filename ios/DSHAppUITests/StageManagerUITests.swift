@@ -5,7 +5,7 @@ final class StageManagerUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     private func launchFixture() -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = "[{\"name\":\"StageFixture\",\"baseUrl\":\"https://stage.example.com/\",\"makeDefault\":false}]"
         app.launch()
@@ -30,7 +30,7 @@ final class StageManagerUITests: XCTestCase {
     func testWebPageSurvivesSwitchingToSettingsAndBack() throws {
         let server = try FixtureServer(mode: .exchange, useTLS: false)
         try server.start(); defer { server.stop() }
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = "{\"name\":\"StageFixture\",\"baseUrl\":\"http://127.0.0.1:\(server.port)/ui/\",\"token\":\"fixture-token\",\"makeDefault\":true}"
         app.launch()

@@ -12,8 +12,9 @@ struct VaultStore {
         let blob = try Data(contentsOf: url)
         guard blob.count <= 8_388_608 else { throw VaultStoreError.decodeFailure }
         let plain = try VaultCrypto.decrypt(blob)
-        let vault = try JSONDecoder().decode(ConnectionVault.self, from: plain)
-        try vault.validate()
+        let original = try JSONDecoder().decode(ConnectionVault.self, from: plain)
+        let vault = try original.normalizedForCurrentPolicy()
+        if vault != original { try save(vault) }
         return vault
     }
 
@@ -36,8 +37,7 @@ struct VaultStore {
         let legacy = legacyURL ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("dshapp_vault.bin")
         if FileManager.default.fileExists(atPath: legacy.path) {
             let data = try Data(contentsOf: legacy)
-            let vault = try JSONDecoder().decode(ConnectionVault.self, from: VaultCrypto.decrypt(data))
-            try vault.validate()
+            let vault = try JSONDecoder().decode(ConnectionVault.self, from: VaultCrypto.decrypt(data)).normalizedForCurrentPolicy()
             try save(vault)
             try FileManager.default.removeItem(at: legacy)
         } else if !FileManager.default.fileExists(atPath: vaultFileURL().path) {

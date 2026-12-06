@@ -32,19 +32,14 @@ struct TokenValidatorTests {
     }
 
     @Test @MainActor func messagesCoverAllKinds() {
-        for kind in [ValidationResultKind.reachable, .rejected, .blocked, .notFound, .untrustedTls, .networkUnreachable, .invalidUrl] {
+        for kind in [ValidationResultKind.reachable, .rejected, .blocked, .notFound, .untrustedTls, .networkUnreachable, .invalidUrl, .unsupportedAuthentication] {
             #expect(!ValidationMessages.text(kind).isEmpty)
         }
     }
 
-    @Test func tlsFingerprintShape() throws {
-        #expect(TLSTrust.matches(profile: ConnectionProfile(id: "p", name: "n", baseUrl: "https://e.com/"),
-                                 origin: "https://e.com:443", fingerprint: "AA") == false)
-        var trusted = ConnectionProfile(id: "p", name: "n", baseUrl: "https://e.com/")
-        trusted.trustedOrigin = "https://e.com:443"
-        trusted.trustedCertFingerprint = "AA"
-        #expect(TLSTrust.matches(profile: trusted, origin: "https://e.com:443", fingerprint: "AA"))
-        #expect(TLSTrust.matches(profile: trusted, origin: "https://e.com:8443", fingerprint: "AA") == false)
+    @Test func TLSFailuresDoNotOfferAppLevelTrustBypass() {
+        #expect(!ValidationMessages.text(.untrustedTls).contains("指纹"))
+        #expect(ValidationMessages.text(.unsupportedAuthentication) == SessionAuthentication.unsupportedMessage)
     }
 
     private func profile(_ id: String) -> ConnectionProfile {

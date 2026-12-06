@@ -1,7 +1,7 @@
 import XCTest
 final class InlineEditV22Tests: XCTestCase {
     func testInnerInlineCreateAndEdit() throws {
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = "[{\"name\":\"NAS\",\"baseUrl\":\"https://dsh.example.com:8443/\",\"makeDefault\":false},{\"name\":\"Mac Studio\",\"baseUrl\":\"https://studio.example.ts.net/\",\"makeDefault\":false}]"
         app.launch()
@@ -29,7 +29,7 @@ final class InlineEditV22Tests: XCTestCase {
     }
 
     func testDraftGuardOnSelection() throws {
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = "[{\"name\":\"NAS\",\"baseUrl\":\"https://dsh.example.com:8443/\",\"makeDefault\":false},{\"name\":\"Mac Studio\",\"baseUrl\":\"https://studio.example.ts.net/\",\"makeDefault\":false}]"
         app.launch()
@@ -48,8 +48,8 @@ final class InlineEditV22Tests: XCTestCase {
         XCTAssertTrue(app.buttons["cancelEmbeddedEdit"].waitForExistence(timeout: 5))
     }
 
-    func testEditStartsCollapsedAndDuplicateCreateKeepsDraft() throws {
-        let app = XCUIApplication()
+    func testVisibleEditFieldsAndDuplicateCreateKeepsDraft() throws {
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = "[{\"name\":\"NAS\",\"baseUrl\":\"https://dsh.example.com:8443/\",\"makeDefault\":false},{\"name\":\"Mac Studio\",\"baseUrl\":\"https://studio.example.ts.net/\",\"makeDefault\":false}]"
         app.launch()
@@ -60,7 +60,7 @@ final class InlineEditV22Tests: XCTestCase {
         XCTAssertTrue(edit.waitForExistence(timeout: 8)); edit.tap()
         let url = app.textFields["urlField"]
         XCTAssertTrue(url.waitForExistence(timeout: 8))
-        XCTAssertEqual(app.buttons["advancedSettings"].value as? String, "已收起", "首次进入编辑不应自动展开更多设置")
+        XCTAssertTrue(app.textFields["nameField"].exists, "连接名称应直接显示在连接信息分组")
         app.buttons["cancelEmbeddedEdit"].tap()
 
         add.tap()
@@ -73,7 +73,7 @@ final class InlineEditV22Tests: XCTestCase {
     }
 
     func testPushEditScrollableAndSaveReachable() throws {
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = "[{\"name\":\"NAS\",\"baseUrl\":\"https://dsh.example.com:8443/\",\"makeDefault\":false},{\"name\":\"Mac Studio\",\"baseUrl\":\"https://studio.example.ts.net/\",\"makeDefault\":false}]"
         app.launch()
@@ -89,13 +89,12 @@ final class InlineEditV22Tests: XCTestCase {
         let form = app.scrollViews["formScroll"]
         XCTAssertTrue(form.waitForExistence(timeout: 5), "表单仍应可滚动")
         form.swipeUp()
-        let advanced = app.buttons["advancedSettings"]
-        XCTAssertTrue(advanced.waitForExistence(timeout: 5), "滚动后应能看到更多设置")
+        XCTAssertTrue(app.textFields["nameField"].waitForExistence(timeout: 5), "连接名称应始终存在于可滚动表单")
         XCTAssertTrue(save.isHittable, "滚动后保存按钮仍应可见")
     }
 
     func testLandscapeShortScreenKeepsSaveVisible() throws {
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = "[{\"name\":\"NAS\",\"baseUrl\":\"https://dsh.example.com:8443/\",\"makeDefault\":false}]"
         app.launch()
@@ -113,7 +112,7 @@ final class InlineEditV22Tests: XCTestCase {
     }
 
     func testInnerDetailManagementActions() throws {
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = "[{\"name\":\"NAS\",\"baseUrl\":\"https://dsh.example.com:8443/\",\"makeDefault\":false},{\"name\":\"Mac Studio\",\"baseUrl\":\"https://studio.example.ts.net/\",\"makeDefault\":false}]"
         app.launch()
@@ -136,7 +135,7 @@ final class InlineEditV22Tests: XCTestCase {
     }
 
     func testInlineKeyboardAppears() throws {
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = "[{\"name\":\"NAS\",\"baseUrl\":\"https://dsh.example.com:8443/\",\"makeDefault\":false}]"
         app.launch()
@@ -152,7 +151,7 @@ final class InlineEditV22Tests: XCTestCase {
     }
 
     func testOuterKeepsPush() throws {
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = "[{\"name\":\"NAS\",\"baseUrl\":\"https://dsh.example.com:8443/\",\"makeDefault\":false}]"
         app.launch()

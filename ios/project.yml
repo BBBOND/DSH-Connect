@@ -52,7 +52,8 @@ targets:
         SharedKeychainGroup: $(SHARED_KEYCHAIN_GROUP)
         VPNKeychainGroup: $(VPN_KEYCHAIN_GROUP)
         NSLocalNetworkUsageDescription: 连接你配置的本地 DSH Web 服务。
-        NSCameraUsageDescription: 扫描 DSH Web 启动二维码，填写连接地址和访问令牌。
+        NSCameraUsageDescription: 扫描启动二维码，或允许可信 DSH 网页使用摄像头。
+        NSMicrophoneUsageDescription: 允许当前连接的可信 DSH 网页使用麦克风。
         # 必须 plist 布尔值；true 会让 iPad 以 iPhone 兼容窄窗口运行。
         LSRequiresIPhoneOS: false
         UIApplicationSceneManifest:

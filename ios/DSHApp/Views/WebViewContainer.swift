@@ -1,12 +1,7 @@
 import SwiftUI
 import WebKit
 import Security
-
-struct CertificatePrompt: Identifiable {
-    let id = UUID()
-    let origin: String
-    let fingerprint: String
-}
+import AVFoundation
 
 @Observable @MainActor
 final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver, WKScriptMessageHandler {
@@ -16,7 +11,14 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
     var loading = true
     var banner: String?
     var unauthorized = false
-    var certificate: CertificatePrompt?
+    var rendererGone = false
+    private(set) var canGoBack = false
+    private(set) var canGoForward = false
+    private var navigationObservations: [NSKeyValueObservation] = []
+    private var authentication = SessionAuthentication()
+    private var passwordChallengeRejected = false
+    private var lastMainStatus: Int?
+    private var downloads: SessionDownloads?
     private static let sessions = NSHashTable<WebSession>.weakObjects()
     private(set) static var isClearingWebData = false
     private var startupTask: Task<Void, Never>?
@@ -32,11 +34,22 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
         // WebKit's default persistent store can leave bearer cookies in plaintext SQLite.
         // Keep the renderer store in memory; encrypted vault snapshots provide cold-start persistence.
         config.websiteDataStore = .nonPersistent()
+        config.defaultWebpagePreferences.preferredContentMode = profile.usesDesktopSite ? .desktop : .mobile
         webView = WKWebView(frame: .zero, configuration: config)
         super.init()
+        // WebKit can update its history after didFinish; SwiftUI must observe those changes too.
+        navigationObservations = [
+            webView.observe(\.canGoBack, options: [.initial, .new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in self?.updateNavigationState() }
+            },
+            webView.observe(\.canGoForward, options: [.initial, .new]) { [weak self] _, _ in
+                Task { @MainActor [weak self] in self?.updateNavigationState() }
+            }
+        ]
+        downloads = SessionDownloads(profile: profile) { [weak self] in self?.banner = $0 }
         // 网页生成的下载（blob:）由注入脚本回传，再用系统的“存储到文件”保存。
         let contentController = webView.configuration.userContentController
-        contentController.addUserScript(BlobDownload.userScript())
+        contentController.addUserScript(BlobDownload.userScript(origin: TokenURL.origin(profile.baseUrl) ?? "https://invalid.invalid"))
         contentController.add(WeakScriptMessageHandler(delegate: self), name: BlobDownload.handlerName)
         webView.navigationDelegate = self; webView.uiDelegate = self
         webView.allowsBackForwardNavigationGestures = true
@@ -46,14 +59,31 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
         Self.sessions.add(self)
         startupTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            guard ConnectionPolicy.allows(profile.baseUrl, privateHTTP: profile.allowsPrivateHTTP) else {
+                loading = false; banner = "此 HTTP 地址未获允许，请编辑连接确认私有网络 HTTP，或改用 HTTPS。"; return
+            }
+            do {
+                let rules = try ConnectionPolicy.contentRules(for: profile)
+                let list: WKContentRuleList = try await withCheckedThrowingContinuation { continuation in
+                    WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "dsh-http-" + profile.id,
+                        encodedContentRuleList: rules) { list, error in
+                        if let list { continuation.resume(returning: list) }
+                        else { continuation.resume(throwing: error ?? URLError(.cannotLoadFromNetwork)) }
+                    }
+                }
+                guard active else { return }
+                webView.configuration.userContentController.add(list)
+            } catch { loading = false; banner = "无法启用网络保护，已停止加载。"; return }
             for stored in profile.cookies ?? [] {
                 guard active else { return }
-                if let cookie = stored.cookie { await webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie) }
+                if let cookie = stored.cookieForRestoration(baseURL: profile.baseUrl) {
+                    await webView.configuration.websiteDataStore.httpCookieStore.setCookie(cookie)
+                }
             }
             guard active else { return }
             webView.configuration.websiteDataStore.httpCookieStore.add(self)
             started = true
-            let launch = TokenURL.assemble(profile.baseUrl, profile.credentialParamName, profile.token)
+            let launch = profile.baseUrl
             if let url = URL(string: launch) { webView.load(URLRequest(url: url)) }
         }
     }
@@ -61,16 +91,29 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
     @objc private func edgeBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
         if gesture.state == .ended && gesture.translation(in: webView).x > 70 && !webView.canGoBack { onExit?() }
     }
+    private func updateNavigationState() {
+        guard active else { return }
+        canGoBack = webView.canGoBack
+        canGoForward = webView.canGoForward
+    }
     func back() { guard active else { return }; if webView.canGoBack { webView.goBack() } else { onExit?() } }
     func refresh() {
         guard active else { return }
+        // A user retry after a terminal 401 gets one new recovery budget; success refreshes do not.
+        if unauthorized {
+            authentication = SessionAuthentication()
+            if let url = URL(string: profile.baseUrl) { webView.load(URLRequest(url: url)) }
+            return
+        }
         // Never replay a token URL on ordinary refresh or failed navigation.
         if let url = webView.url, TokenURL.isCredentialURL(url.absoluteString) == false { webView.reload() }
         else if let url = URL(string: profile.baseUrl) { webView.load(URLRequest(url: url)) }
     }
     /// 同步封住所有 Cookie 回写与导航入口，然后才允许异步删除数据。
     func stop() {
-        active = false; loading = false; certificate = nil; onExit = nil
+        active = false; loading = false; onExit = nil
+        downloads?.close()
+        navigationObservations.removeAll()
         webView.stopLoading()
         webView.configuration.userContentController.removeScriptMessageHandler(forName: BlobDownload.handlerName)
         webView.configuration.websiteDataStore.httpCookieStore.remove(self)
@@ -128,75 +171,122 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
         } while cookiesDirty
         savingCookies = false
     }
-    func trustCertificate(_ certificate: CertificatePrompt) {
-        guard active else { return }
-        do {
-            try ProfileRepository.shared.setTrustedFingerprint(profile.id, certificate.fingerprint, origin: certificate.origin)
-            self.certificate = nil
-            if let url = URL(string: TokenURL.assemble(profile.baseUrl, profile.credentialParamName, profile.token)) { webView.load(URLRequest(url: url)) }
-        } catch { banner = "证书信任保存失败，连接仍被拒绝。"; self.certificate = nil }
-    }
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard active, let url = action.request.url else { decisionHandler(.cancel); return }
-        if TokenURL.origin(url.absoluteString) == TokenURL.origin(profile.baseUrl) {
-            if action.targetFrame == nil { decisionHandler(.cancel); webView.load(action.request) }
+        if ["about:blank", "about:srcdoc"].contains(url.absoluteString),
+           action.targetFrame?.isMainFrame == false {
+            decisionHandler(.allow); return
+        }
+        if action.shouldPerformDownload && !ConnectionPolicy.allowsDownload(url.absoluteString, profile: profile) {
+            decisionHandler(.cancel); banner = "已阻止可信来源之外的下载"; return
+        }
+        if ConnectionPolicy.sameOrigin(url.absoluteString, base: profile.baseUrl),
+           ConnectionPolicy.allows(url.absoluteString, privateHTTP: profile.allowsPrivateHTTP) {
+            if action.shouldPerformDownload { decisionHandler(.download) }
+            else if action.targetFrame == nil { decisionHandler(.cancel); webView.load(action.request) }
             else { decisionHandler(.allow) }
         } else {
             decisionHandler(.cancel)
-            if action.navigationType == .linkActivated, let safe = TokenURL.safeExternal(url, token: profile.token) { UIApplication.shared.open(safe) }
-            else { banner = "已阻止跨站跳转或含凭据的外部链接。" }
+            if profile.opensExternalLinks, action.navigationType == .linkActivated,
+               let safe = TokenURL.safeExternal(url, token: profile.token) { UIApplication.shared.open(safe) }
+            else { banner = "已阻止外部链接、跨站跳转或未获允许的 HTTP 请求。" }
         }
     }
-    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse, decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
-        guard active else { decisionHandler(.cancel); return }
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        guard active, let url = response.response.url else { decisionHandler(.cancel); return }
+        if !response.isForMainFrame, ["about:blank", "about:srcdoc"].contains(url.absoluteString) {
+            decisionHandler(.allow); return
+        }
+        guard
+              ConnectionPolicy.sameOrigin(url.absoluteString, base: profile.baseUrl),
+              ConnectionPolicy.allows(url.absoluteString, privateHTTP: profile.allowsPrivateHTTP) else {
+            decisionHandler(.cancel); return
+        }
         if response.isForMainFrame, let http = response.response as? HTTPURLResponse {
-            let entryPath = URLComponents(string: profile.baseUrl)?.percentEncodedPath
-            let responsePath = http.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false)?.percentEncodedPath }
-            if http.statusCode == 401 && entryPath == responsePath {
+            lastMainStatus = http.statusCode
+            if http.statusCode == 401 {
+                let challenge = http.value(forHTTPHeaderField: "WWW-Authenticate")
+                if SessionAuthentication.unsupportedChallenge(challenge) {
+                    passwordChallengeRejected = true; unauthorized = false; banner = SessionAuthentication.unsupportedMessage
+                    decisionHandler(.cancel); loading = false; return
+                }
+                if let recovery = authentication.recoveryURL(status: 401, url: url.absoluteString,
+                                                               challenge: challenge, profile: profile) {
+                    decisionHandler(.cancel); webView.load(URLRequest(url: recovery)); return
+                }
                 unauthorized = true; banner = ValidationMessages.text(.rejected)
                 do { try ProfileRepository.shared.markInvalid(profile.id) }
                 catch { banner = "无法登录 DSH Web；失效标记保存失败，请重新绑定。" }
             } else if http.statusCode == 403 {
                 unauthorized = false; banner = ValidationMessages.text(.blocked)
             }
+            let attachment = http.value(forHTTPHeaderField: "Content-Disposition")?
+                .trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("attachment") == true
+            if (attachment || !response.canShowMIMEType), (200...299).contains(http.statusCode) {
+                decisionHandler(.download); return
+            }
         }
-        if !response.canShowMIMEType {
-            decisionHandler(.cancel)
-            if let url = response.response.url, let safe = TokenURL.safeExternal(url, token: profile.token) { UIApplication.shared.open(safe) }
-            return
-        }
+        if !response.canShowMIMEType { decisionHandler(.cancel); loading = false; return }
         decisionHandler(.allow)
     }
+
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        downloads?.accept(download)
+    }
+    func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) {
+        downloads?.accept(download)
+    }
+
     // MARK: - 网页生成的下载（blob: / data:）
 
+    private func acceptsOrigin(_ source: WKSecurityOrigin) -> Bool {
+        let port = source.port == 0 ? "" : ":\(source.port)"
+        return ConnectionPolicy.sameOrigin("\(source.protocol)://\(source.host)\(port)", base: profile.baseUrl)
+    }
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard active, message.name == BlobDownload.handlerName, let body = message.body as? [String: Any] else { return }
-        if let error = body["error"] as? String, !error.isEmpty { banner = error; return }
-        guard let pending = BlobDownload.decode(body: body) else { banner = "无法读取网页生成的文件"; return }
-        guard let url = BlobDownload.stageForExport(pending) else { banner = "保存文件失败，请重试"; return }
-        presentExport(url)
+        guard active, message.webView === webView, message.name == BlobDownload.handlerName,
+              acceptsOrigin(message.frameInfo.securityOrigin), let body = message.body as? [String: Any] else { return }
+        if body["error"] != nil { banner = "无法读取网页生成的文件，请重试（单文件上限 64 MB）。"; return }
+        if body["method"] as? String == "downloadHTTP", let raw = body["url"] as? String, raw.utf8.count <= 32_768 {
+            downloads?.start(raw, in: webView); return
+        }
+        downloads?.saveBlob(body)
     }
 
-    private func presentExport(_ url: URL) {
-        guard let top = Self.topViewController() else { banner = "没有可用的文件保存界面"; return }
-        let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
-        top.present(picker, animated: true)
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        guard active, acceptsOrigin(origin), acceptsOrigin(frame.securityOrigin) else { decisionHandler(.deny); return }
+        let media: [AVMediaType]
+        switch type {
+        case .camera: media = [.video]
+        case .microphone: media = [.audio]
+        case .cameraAndMicrophone: media = [.video, .audio]
+        @unknown default: decisionHandler(.deny); return
+        }
+        let allowed = media.allSatisfy { AVCaptureDevice.authorizationStatus(for: $0) == .authorized }
+        decisionHandler(allowed ? .grant : .deny)
+        if !allowed { banner = "请先在应用设置中授权摄像头或麦克风，再重试网页操作。" }
     }
 
-    private static func topViewController() -> UIViewController? {
-        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
-        var top = scene?.windows.first { $0.isKeyWindow }?.rootViewController
-        while let presented = top?.presentedViewController { top = presented }
-        return top
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard active else { return }
+        loading = false; rendererGone = true
+        banner = "网页进程已退出，可以重新加载；保存的连接与凭据仍然保留。"
+    }
+    func recoverRenderer() {
+        guard active, let url = URL(string: profile.baseUrl) else { return }
+        rendererGone = false; banner = nil; loading = true
+        webView.load(URLRequest(url: url))
     }
 
-    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { guard active else { return }; loading = true; banner = nil; unauthorized = false }
+    func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) { guard active else { return }; loading = true; banner = nil; unauthorized = false; lastMainStatus = nil; passwordChallengeRejected = false }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         loading = false
         // A successfully entered DSH page proves the credential works; clear a stale invalid mark.
         guard active else { return }
-        if !unauthorized, let p = ProfileRepository.shared.profiles.first(where: { $0.id == profile.id }), p.status == .invalid {
+        if !unauthorized, let status = lastMainStatus, (200...399).contains(status), let p = ProfileRepository.shared.profiles.first(where: { $0.id == profile.id }), p.status == .invalid {
             do { try ProfileRepository.shared.markOK(profile.id) }
             catch { banner = "连接已打开，但状态保存失败。" }
         }
@@ -207,23 +297,17 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
     private func failure(_ error: Error) {
         guard active else { return }
         loading = false
+        if passwordChallengeRejected { banner = SessionAuthentication.unsupportedMessage; return }
         if (error as NSError).code != NSURLErrorCancelled { banner = "页面无法加载，请检查网络、地址或证书信任设置。" }
     }
     func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
                  completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         guard active else { completionHandler(.cancelAuthenticationChallenge, nil); return }
-        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-              let trust = challenge.protectionSpace.serverTrust else { completionHandler(.performDefaultHandling, nil); return }
-        if SecTrustEvaluateWithError(trust, nil) { completionHandler(.performDefaultHandling, nil); return }
-        let origin = TLSTrust.origin(challenge.protectionSpace)
-        guard let fingerprint = TLSTrust.fingerprint(trust), origin == TokenURL.origin(profile.baseUrl) else {
-            completionHandler(.cancelAuthenticationChallenge, nil); return
-        }
-        if let latest = ProfileRepository.shared.profiles.first(where: { $0.id == profile.id }), TLSTrust.matches(profile: latest, origin: origin, fingerprint: fingerprint) {
-            completionHandler(.useCredential, URLCredential(trust: trust))
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust {
+            completionHandler(.performDefaultHandling, nil)
         } else {
             completionHandler(.cancelAuthenticationChallenge, nil)
-            certificate = CertificatePrompt(origin: origin, fingerprint: fingerprint)
+            passwordChallengeRejected = true; unauthorized = false; banner = SessionAuthentication.unsupportedMessage
         }
     }
 }
@@ -237,34 +321,23 @@ struct WebViewContainer: View {
     var onSessionCleared: () -> Void = {}
     @State private var repository = ProfileRepository.shared
     @State private var notice: String?
-    @State private var sideToolbar = false
     @State private var clearing = false
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        // 只在背景里量尺寸，不改变内容布局；否则 WebView 会被 GeometryReader 重新布局。
         content
-            .background(
-                GeometryReader { proxy in
-                    Color.clear.preference(
-                        key: SideToolbarKey.self,
-                        value: ToolbarLayout.isSideToolbar(
-                            width: proxy.size.width,
-                            height: proxy.size.height,
-                            trailingInset: proxy.safeAreaInsets.trailing
-                        )
+            .navigationTitle("")
+            .toolbar(.hidden, for: .navigationBar)
+            .overlay(alignment: .topTrailing) {
+                GeometryReader { geometry in
+                    FloatingWebControls(
+                        availableHeight: geometry.size.height,
+                        title: repository.profiles.first { $0.id == session.profile.id }?.name ?? session.profile.name,
+                        actions: webActions, disabled: clearing, onBack: onConnections
                     )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 }
-            )
-            .onPreferenceChange(SideToolbarKey.self) { sideToolbar = $0 }
-            // 侧边形态（Duo 展开/横置）去掉标题，顶部形态保留。
-            .navigationTitle(sideToolbar ? "" : session.profile.name)
-            .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                webMenu
             }
-        }
         .overlay(alignment: .bottom) {
             if let notice {
                 Text(notice)
@@ -277,17 +350,7 @@ struct WebViewContainer: View {
             }
         }
         .onAppear { session.onExit = onExit }
-        .alert(item: $session.certificate) { cert in
-            Alert(title: Text("信任此连接的证书？"), message: Text("通过可信渠道核对 SHA-256 指纹：\n\(cert.origin)\n\(cert.fingerprint)"),
-                  primaryButton: .default(Text("指纹已核实，信任"), action: { session.trustCertificate(cert) }),
-                  secondaryButton: .cancel(Text("拒绝")))
-        }
-    }
 
-    /// 侧边工具栏形态：窗口横向更宽，或右侧安全区被工具栏占去。
-    private struct SideToolbarKey: PreferenceKey {
-        static var defaultValue = false
-        static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
     }
 
     private var content: some View {
@@ -296,6 +359,9 @@ struct WebViewContainer: View {
             if let banner = session.banner {
                 VStack(alignment: .leading) {
                     Text(banner).font(.footnote).accessibilityIdentifier("webBanner")
+                    if session.rendererGone {
+                        Button("重新加载") { session.recoverRenderer() }.accessibilityIdentifier("recoverWebRenderer")
+                    }
                     if session.unauthorized { Button("重新绑定", action: onRebind).accessibilityIdentifier("rebindAction") }
                 }.padding().frame(maxWidth: .infinity, alignment: .leading).background(.orange.opacity(0.12))
             }
@@ -303,46 +369,28 @@ struct WebViewContainer: View {
         }
     }
 
-    /// 页面内操作：系统「更多」菜单（设计 §2.3 C）。
-    /// 用 Menu 而不是一排按钮，工具栏被系统挪到侧边时也只占一个位置。
-    private var webMenu: some View {
-        Menu {
-            Button { session.back() } label: { Label("后退", systemImage: "chevron.backward") }
-                .disabled(!session.webView.canGoBack)
-                .accessibilityIdentifier("webBack")
-            Button { session.webView.goForward() } label: { Label("前进", systemImage: "chevron.forward") }
-                .disabled(!session.webView.canGoForward)
-                .accessibilityIdentifier("webForward")
-            Button { session.refresh() } label: { Label("刷新", systemImage: "arrow.clockwise") }
-                .accessibilityIdentifier("refreshWeb")
-            Button { copyAddress() } label: { Label("复制当前地址", systemImage: "doc.on.doc") }
-                .accessibilityIdentifier("copyAddress")
-            Button { openInSafari() } label: { Label("用 Safari 打开", systemImage: "safari") }
-                .accessibilityIdentifier("openInSafari")
-            Divider()
-            Button { onConnections() } label: { Label("连接主页", systemImage: "square.grid.2x2") }
-                .accessibilityIdentifier("goHome")
-            Button(role: .destructive) { clearWebSession() } label: {
-                Label("清理此连接的登录状态", systemImage: "trash")
-            }.accessibilityIdentifier("clearSession")
-        } label: {
-            Image(systemName: "ellipsis.circle")
-        }
-        .accessibilityIdentifier("webMenu")
-        .accessibilityLabel("更多")
-        .disabled(clearing)
+    private var webActions: [WebControlAction] {
+        [
+            WebControlAction(id: "webBack", title: "后退", symbol: "chevron.backward", isEnabled: session.canGoBack) { session.back() },
+            WebControlAction(id: "webForward", title: "前进", symbol: "chevron.forward", isEnabled: session.canGoForward) { session.webView.goForward() },
+            WebControlAction(id: "refreshWeb", title: "刷新", symbol: "arrow.clockwise") { session.refresh() },
+            WebControlAction(id: "copyAddress", title: "复制当前地址", symbol: "doc.on.doc") { copyAddress() },
+            WebControlAction(id: "openInSafari", title: "用 Safari 打开", symbol: "safari") { openInSafari() },
+            WebControlAction(id: "goHome", title: "连接主页", symbol: "square.grid.2x2", beginsGroup: true) { onConnections() },
+            WebControlAction(id: "clearSession", title: "清理此连接的登录状态", symbol: "trash", destructive: true) { clearWebSession() },
+        ]
     }
 
     /// 复制当前地址时抹掉一次性凭据与查询串，只保留可分享的入口。
     private func copyAddress() {
         let raw = session.webView.url?.absoluteString
-        let clean = raw.flatMap { TokenURL.parse($0)?.baseURL } ?? session.profile.baseUrl
+        let clean = raw.flatMap(TokenURL.publicAddress) ?? TokenURL.publicAddress(session.profile.baseUrl) ?? ""
         UIPasteboard.general.string = clean
         flash("已复制入口地址")
     }
 
     private func openInSafari() {
-        guard let url = URL(string: session.profile.baseUrl) else { return }
+        guard let clean = TokenURL.publicAddress(session.profile.baseUrl), let url = URL(string: clean) else { return }
         openURL(url)
     }
 

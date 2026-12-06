@@ -8,6 +8,11 @@ struct ParsedLaunchURL: Equatable, Sendable {
 
 enum TokenURL {
     static let credentialParam = "token"
+    static let sensitiveParameters: Set<String> = [
+        "token", "access_token", "refresh_token", "id_token", "auth", "authorization",
+        "password", "passwd", "secret", "client_secret", "api_key", "apikey", "session",
+        "sessionid", "session_id", "sig", "signature", "jwt", "credential", "code", "ticket"
+    ]
 
     // Decode query values as application/x-www-form-urlencoded, matching URLSearchParams.
     static func decodeQuery(_ value: String) -> String? {
@@ -32,7 +37,9 @@ enum TokenURL {
             let pair = part.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
             guard let name = decodeQuery(String(pair[0])),
                   let value = decodeQuery(pair.count == 2 ? String(pair[1]) : "") else { return nil }
-            if name == credentialParam { tokens.append(value) } else { retained.append(String(part)) }
+            let key = name.lowercased()
+            if key == credentialParam { tokens.append(value) }
+            else if !sensitiveParameters.contains(key) { retained.append(String(part)) }
         }
         guard tokens.count <= 1 else { return nil }
         c.percentEncodedQuery = retained.isEmpty ? nil : retained.joined(separator: "&")
@@ -55,20 +62,34 @@ enum TokenURL {
     static func isCredentialURL(_ raw: String) -> Bool { parse(raw)?.credentialParamName != nil }
 
     static func origin(_ raw: String) -> String? {
-        guard let c = URLComponents(string: raw), let scheme = c.scheme?.lowercased(),
+        guard let c = URLComponents(string: raw), c.user == nil, c.password == nil,
+              c.port.map({ (1...65535).contains($0) }) ?? true, let scheme = c.scheme?.lowercased(),
               let host = c.host?.lowercased(), ["https", "http"].contains(scheme) else { return nil }
         return "\(scheme)://\(host):\(c.port ?? (scheme == "https" ? 443 : 80))"
     }
 
     static func safeExternal(_ url: URL?, token: String?) -> URL? {
-        guard let url, ["https", "http", "mailto", "tel"].contains(url.scheme?.lowercased() ?? ""),
+        guard let url, ["https", "http", "mailto", "tel", "sms", "geo"].contains(url.scheme?.lowercased() ?? ""),
               var c = URLComponents(url: url, resolvingAgainstBaseURL: false), c.user == nil, c.password == nil else { return nil }
         // Never forward credentials, including copies nested in redirect query values or fragments.
         let decoded = url.absoluteString.removingPercentEncoding ?? url.absoluteString
         if let token, !token.isEmpty, decoded.contains(token) { return nil }
+        // Explicit credential URLs remain refused; other sensitive query fields are removed.
         if c.queryItems?.contains(where: { $0.name.lowercased() == credentialParam }) == true { return nil }
+        let query = c.percentEncodedQuery?.split(separator: "&").filter { part in
+            let name = String(part.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)[0])
+            guard let decoded = decodeQuery(name) else { return false }
+            return !sensitiveParameters.contains(decoded.lowercased())
+        }.joined(separator: "&")
+        c.percentEncodedQuery = query.flatMap { $0.isEmpty ? nil : $0 }
         c.fragment = nil
         return c.url
+    }
+
+    static func publicAddress(_ raw: String) -> String? {
+        guard let parsed = parse(raw), var parts = URLComponents(string: parsed.baseURL) else { return nil }
+        parts.query = nil; parts.fragment = nil
+        return parts.url?.absoluteString
     }
 
     private static func validEscapes(_ text: String) -> Bool {

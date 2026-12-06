@@ -44,6 +44,8 @@ final class ProfileRepository {
     private struct SeedSpec: Decodable {
         var name: String; var baseUrl: String; var token: String?; var makeDefault: Bool?; var fingerprint: String?
         var connectionMode: ConnectionMode?
+        var allowPrivateHttp: Bool?
+        var cookies: [StoredCookie]?
     }
     /// UI 测试专用：通过启动环境注入连接（单个对象或对象数组，仅 DEBUG，绝不用于发布构建）。
     private func debugSeedIfRequested() throws {
@@ -56,6 +58,8 @@ final class ProfileRepository {
             guard let base = TokenURL.parse(spec.baseUrl)?.baseURL else { return }
             var p = ConnectionProfile(name: spec.name, baseUrl: base, token: spec.token)
             p.connectionMode = spec.connectionMode
+            p.allowPrivateHttp = spec.allowPrivateHttp
+            p.cookies = spec.cookies
             if let fingerprint = spec.fingerprint {
                 p.trustedCertFingerprint = fingerprint; p.trustedOrigin = TokenURL.origin(base)
             }
@@ -105,8 +109,30 @@ final class ProfileRepository {
         }
     }
 
+    func importScannedConnection(_ raw: String) throws -> ScannedConnectionResult {
+        guard loadError == nil else { throw VaultStoreError.unavailable }
+        let profile = try ScannedConnection.makeProfile(raw)
+        if let existing = profiles.first(where: { $0.baseUrl == profile.baseUrl && $0.token == profile.token }) {
+            return ScannedConnectionResult(profile: existing, created: false)
+        }
+        try upsert(profile)
+        return ScannedConnectionResult(profile: profile, created: true)
+    }
+
     func remove(_ id: String) throws { try transaction { $0.removingProfile(id) } }
     func setDefault(_ id: String?) throws { try transaction { $0.defaultProfileID = id } }
+    func toggleFavorite(_ id: String) throws {
+        try transaction { vault in
+            guard let index = vault.profiles.firstIndex(where: { $0.id == id }) else { return }
+            vault.profiles[index].favorite = !vault.profiles[index].isFavorite
+        }
+    }
+    func recordOpened(_ id: String) throws {
+        try transaction { vault in
+            guard let index = vault.profiles.firstIndex(where: { $0.id == id }) else { return }
+            vault.profiles[index].lastOpenedAt = ISO8601Timestamp.now
+        }
+    }
     func markOK(_ id: String) throws {
         guard var p = profiles.first(where: { $0.id == id }), p.status != .ok else { return }
         p.status = .ok; try upsert(p)
@@ -122,11 +148,6 @@ final class ProfileRepository {
         profile.credentialParamName = "token"
         profile.status = parsed.token == nil ? .invalid : .ok
         try upsert(profile)
-    }
-    func setTrustedFingerprint(_ id: String, _ fingerprint: String, origin: String) throws {
-        guard var p = profiles.first(where: { $0.id == id }), TokenURL.origin(p.baseUrl) == origin else { throw VaultStoreError.unavailable }
-        p.trustedCertFingerprint = fingerprint; p.trustedOrigin = origin
-        try upsert(p)
     }
     func saveCookies(_ id: String, cookies: [StoredCookie]) throws {
         guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }

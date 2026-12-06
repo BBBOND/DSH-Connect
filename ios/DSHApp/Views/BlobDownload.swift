@@ -3,7 +3,7 @@ import UIKit
 import WebKit
 
 /// 网页用 `URL.createObjectURL` 生成、准备直接交给浏览器下载的文件。
-struct PendingBlobDownload: Equatable {
+struct PendingBlobDownload: Equatable, Sendable {
     let fileName: String
     let mimeType: String
     let bytes: Data
@@ -46,7 +46,16 @@ enum BlobDownload {
 
           function handle(anchor) {
             var href = anchor.getAttribute('href') || '';
-            if (!isBlobLike(href)) { return false; }
+            if (!isBlobLike(href)) {
+              // A cross-origin `download` attribute can be ignored by WebKit. Intercept
+              // it before it becomes an ordinary external navigation.
+              var absolute = anchor.href || '';
+              if (anchor.hasAttribute('download') && /^https?:/i.test(absolute)) {
+                try { window.webkit.messageHandlers.\(handlerName).postMessage({method:'downloadHTTP',url:absolute}); } catch (e) {}
+                return true;
+              }
+              return false;
+            }
             var name = anchor.getAttribute('download') || 'download';
             var declared = anchor.getAttribute('type') || '';
             (async function () {
@@ -87,8 +96,10 @@ enum BlobDownload {
         return source
     }()
 
-    static func userScript() -> WKUserScript {
-        WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+    static func userScript(origin: String) -> WKUserScript {
+        let encoded = String(decoding: try! JSONSerialization.data(withJSONObject: [origin]), as: UTF8.self)
+        let guarded = "if (location.origin === new URL(\(encoded)[0]).origin) {\n" + script + "\n}"
+        return WKUserScript(source: guarded, injectionTime: .atDocumentStart, forMainFrameOnly: false)
     }
 
     /// 校验并解码网页送来的内容；MIME 与文件名沿用下载策略的清洗规则。
@@ -107,11 +118,9 @@ enum BlobDownload {
 
     /// 写到临时目录，再交给系统“存储到文件”。返回 nil 表示写盘失败。
     static func stageForExport(_ pending: PendingBlobDownload) -> URL? {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("dsh-downloads", isDirectory: true)
-        guard (try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)) != nil else { return nil }
-        let target = directory.appendingPathComponent(pending.fileName)
         do {
-            try pending.bytes.write(to: target, options: .atomic)
+            let target = try DownloadStaging.destination(fileName: pending.fileName)
+            try pending.bytes.write(to: target, options: [.atomic, .completeFileProtection])
             return target
         } catch {
             return nil
@@ -134,11 +143,25 @@ enum DownloadNaming {
         guard var name = raw, !name.isEmpty else { return nil }
         name = name.components(separatedBy: "/").last ?? name
         name = name.components(separatedBy: "\\").last ?? name
-        let forbidden = CharacterSet(charactersIn: ":\"<>|*?\n\r\t")
+        let forbidden = CharacterSet(charactersIn: ":\"<>|*?").union(.controlCharacters)
         name = name.components(separatedBy: forbidden).joined(separator: "_")
         name = name.trimmingCharacters(in: CharacterSet(charactersIn: " ._"))
         guard !name.isEmpty else { return nil }
-        if name.count > maxNameLength { name = String(name.prefix(maxNameLength)) }
+        if name.count > maxNameLength {
+            let ext = (name as NSString).pathExtension
+            let suffix = !ext.isEmpty && ext.count <= 16 ? "." + ext : ""
+            let stem = suffix.isEmpty ? name : String(name.dropLast(suffix.count))
+            var shortened = String(stem.prefix(maxNameLength - suffix.count))
+            while shortened.utf8.count + suffix.utf8.count > 240 && !shortened.isEmpty { shortened.removeLast() }
+            name = shortened + suffix
+        }
+        if name.utf8.count > 240 {
+            let ext = (name as NSString).pathExtension
+            let suffix = !ext.isEmpty && ext.utf8.count <= 20 ? "." + ext : ""
+            var stem = suffix.isEmpty ? name : String(name.dropLast(suffix.count))
+            while stem.utf8.count + suffix.utf8.count > 240 && !stem.isEmpty { stem.removeLast() }
+            name = stem + suffix
+        }
         return name.isEmpty ? nil : name
     }
 
@@ -151,5 +174,35 @@ enum DownloadNaming {
         ]
         guard let suffix = extensionForMime[mime] else { return name }
         return "\(name).\(suffix)"
+    }
+}
+
+enum DownloadStaging {
+    private static var root: URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent("dsh-downloads", isDirectory: true)
+    }
+
+    static func destination(fileName: String) throws -> URL {
+        let directory = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                               attributes: [.protectionKey: FileProtectionType.complete])
+        var excluded = directory
+        var values = URLResourceValues(); values.isExcludedFromBackup = true
+        try excluded.setResourceValues(values)
+        return directory.appendingPathComponent(DownloadNaming.sanitizeFileName(fileName) ?? "download")
+    }
+
+    static func remove(_ file: URL?) {
+        guard let file, file.deletingLastPathComponent().deletingLastPathComponent() == root else { return }
+        try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
+    }
+
+    static func pruneExpired() {
+        guard let children = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey]) else { return }
+        for child in children {
+            guard let date = try? child.resourceValues(forKeys: [.creationDateKey]).creationDate,
+                  date < Date().addingTimeInterval(-86_400) else { continue }
+            try? FileManager.default.removeItem(at: child)
+        }
     }
 }

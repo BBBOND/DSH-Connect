@@ -26,7 +26,7 @@ final class DSHAppUITests: XCTestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
     func testColdLaunchWithoutDefaultKeepsSelection() throws {
-        let app = XCUIApplication(); app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"; app.launch()
+        let app = testApplication(); app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"; app.launch()
         // v2 连接主页：0 连接显示空状态，经「添加连接」进入绑定页
         let emptyAdd = app.buttons["emptyAddProfile"]
         let url = app.textFields["urlField"]

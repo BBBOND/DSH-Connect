@@ -1,15 +1,18 @@
 import SwiftUI
 
-/// 原生导航栈里的目的地。工作区、编辑、设置都以 push 的方式进入，
-/// 这样返回键由系统导航栏提供——在 iPhone Duo 这类会把工具栏移到侧边的
-/// 形态下，系统会自己重排，不需要（也不应该）在视口里再画一个固定按钮。
+/// 编辑、设置保留系统导航栏；工作区使用可贴边收起的原生浮动控件，仍由此栈管理返回。
 enum AppRoute: Hashable {
     case workspace(String)
+    case details(String)
     case edit(String?)
     case settings
 }
 
 struct RootView: View {
+    @AppStorage(DSHAppearance.storageKey) private var appearance = DSHAppearance.system.rawValue
+    @AppStorage("appearance.accent") private var accent = DSHAccent.blue.rawValue
+    @AppStorage("appearance.reduceMotion") private var reduceMotion = false
+    @AppStorage("privacy.hidePreview") private var hidePreview = false
     @State private var repository = ProfileRepository.shared
     @State private var path: [AppRoute] = []
     @State private var session: WebSession?
@@ -29,6 +32,8 @@ struct RootView: View {
                     switch route {
                     case .workspace(let id):
                         workspace(for: id)
+                    case .details(let id):
+                        connectionList(detailID: id)
                     case .edit(let id):
                         BindView(profileId: id, onSaved: { saved($0) },
                                  onDiscard: { if path.last == .edit(id) { path.removeLast() } },
@@ -37,6 +42,19 @@ struct RootView: View {
                         SettingsView(onWebDataClearing: cancelPendingOpen, onWebDataCleared: webDataCleared)
                     }
                 }
+        }
+        .preferredColorScheme(DSHAppearance(rawValue: appearance)?.colorScheme)
+        .tint((DSHAccent(rawValue: accent) ?? .blue).color)
+        .accentColor((DSHAccent(rawValue: accent) ?? .blue).color)
+        .transaction { if reduceMotion { $0.animation = nil; $0.disablesAnimations = true } }
+        .overlay {
+            if hidePreview && scenePhase != .active {
+                ZStack {
+                    DSHTheme.page.ignoresSafeArea()
+                    Label("DSH Connect", systemImage: "lock.fill").font(.title2)
+                }
+                .accessibilityIdentifier("privacyCover")
+            }
         }
         .task { initialize(); receiveImport() }
         .onChange(of: scenePhase) { _, phase in
@@ -75,8 +93,26 @@ struct RootView: View {
         } else if ProcessInfo.processInfo.environment["DSH_DEBUG_HOME"] == "1" {
             DebugHomeView()
         } else {
-            ProfileListView(onSelect: { open($0) }, onChanged: changed, onEdit: { path.append(.edit($0.id)) }, onAdd: { path.append(.edit(nil)) }, onSaved: inlineSaved)
+            connectionList()
         }
+    }
+
+    private func connectionList(detailID: String? = nil) -> some View {
+        ProfileListView(
+            onSelect: { open($0) },
+            onChanged: { id in
+                changed(id)
+                if !repository.profiles.contains(where: { $0.id == id }) {
+                    path.removeAll { $0 == .details(id) }
+                }
+            },
+            onEdit: { path.append(.edit($0.id)) },
+            onAdd: { path.append(.edit(nil)) },
+            onSaved: inlineSaved,
+            onDetails: { path.append(.details($0.id)) },
+            onClearSession: clearProfileSession,
+            detailProfileID: detailID
+        )
     }
 
     @ViewBuilder private func workspace(for id: String) -> some View {
@@ -99,7 +135,7 @@ struct RootView: View {
         if let session, session.profile.id == id {
             WebViewContainer(
                 session: session,
-                onConnections: { path.removeLast() },
+                onConnections: { if path.last == .workspace(id) { path.removeLast() } },
                 onRebind: { path.append(.edit(id)) },
                 onExit: { exitWeb() },
                 onSessionCleared: { sessionCleared(session) }
@@ -146,26 +182,25 @@ struct RootView: View {
         guard !switching, !WebSession.isClearingWebData,
               let latest = repository.profiles.first(where: { $0.id == p.id }) else { return }
         let sameProfile = session?.profile.id == latest.id
-        if sameProfile && !force { pushWorkspace(latest.id); return }
+        // Keep healthy pages and drafts; explicitly reopening a failed login starts a new attempt.
+        if sameProfile && !force && session?.unauthorized == false { pushWorkspace(latest.id); return }
         guard let old = session else {
             if latest.networkMode == .direct { session = WebSession(profile: latest) }
             pushWorkspace(latest.id)
             return
         }
-        do { try repository.clearCookies([old.profile.id, latest.id]) }
-        catch { errorText = "无法清理旧会话，连接未切换。"; return }
-        old.stop()
-        session = nil
         switching = true
         let operation = UUID()
         operationID = operation
         pendingProfileID = latest.id
         let requestedPath = path
         Task { @MainActor in
-            await old.clear()
+            await old.persistCookies()
+            guard operationID == operation, path == requestedPath else { return }
+            old.stop(); session = nil
+            await old.release()
             guard operationID == operation else { return }
             defer { switching = false; pendingProfileID = nil }
-            // 等待 WebKit 期间用户可能返回、进设置、编辑或删除了目标。
             guard !WebSession.isClearingWebData, path == requestedPath,
                   let current = repository.profiles.first(where: { $0.id == latest.id }) else { return }
             if current.networkMode == .direct { session = WebSession(profile: current) }
@@ -175,7 +210,11 @@ struct RootView: View {
 
     /// 只在栈顶不是该工作区时 push，避免重复入栈导致"返回一次还在工作区"。
     private func pushWorkspace(_ id: String) {
-        if path.last != .workspace(id) { path.append(.workspace(id)) }
+        if path.last != .workspace(id) {
+            do { try repository.recordOpened(id) }
+            catch { errorText = "连接可继续打开，但最近访问记录保存失败。" }
+            path.append(.workspace(id))
+        }
     }
 
     private func saved(_ p: ConnectionProfile) {
@@ -212,23 +251,39 @@ struct RootView: View {
         guard let old = session, old.profile.id == profile.id else { return }
         guard old.profile.baseUrl != profile.baseUrl || old.profile.token != profile.token ||
               old.profile.networkMode != profile.networkMode ||
-              old.profile.credentialParamName != profile.credentialParamName || old.unauthorized else { return }
-        changed(profile.id)
+              old.profile.credentialParamName != profile.credentialParamName ||
+              old.profile.usesDesktopSite != profile.usesDesktopSite ||
+              old.profile.opensExternalLinks != profile.opensExternalLinks ||
+              old.profile.allowsPrivateHTTP != profile.allowsPrivateHTTP || old.unauthorized else { return }
+        let credentialsChanged = old.profile.baseUrl != profile.baseUrl || old.profile.token != profile.token ||
+            old.profile.credentialParamName != profile.credentialParamName || old.unauthorized
+        changed(profile.id, clearCookies: credentialsChanged)
     }
 
-    private func changed(_ id: String) {
+    private func clearProfileSession(_ profile: ConnectionProfile) {
+        do { try repository.clearCookies([profile.id]) }
+        catch { errorText = "清理失败，原有登录态已保留。"; return }
+        if pendingProfileID == profile.id { cancelPendingOpen() }
+        guard let current = session, current.profile.id == profile.id else { return }
+        current.stop(); session = nil
+        path.removeAll { $0 == .workspace(profile.id) }
+        Task { await current.clear() }
+    }
+
+    private func changed(_ id: String, clearCookies: Bool = true) {
         if pendingProfileID == id { cancelPendingOpen() }
         guard let old = session, old.profile.id == id else { return }
         old.stop()
         session = nil
         path.removeAll { $0 == .workspace(id) }
-        do { try repository.clearCookies([id]) }
-        catch { errorText = "连接已更新，但旧会话快照清理失败；请在设置中重试清理。" }
+        if clearCookies {
+            do { try repository.clearCookies([id]) }
+            catch { errorText = "连接已更新，但旧会话快照清理失败；请在设置中重试清理。" }
+        }
         Task { await old.clear() }
     }
 
-    /// 退出工作区：清理会话并回到连接主页。这里的"返回"由系统导航栏提供，
-    /// 本方法只处理会话收尾，不负责绘制按钮。
+    /// 网页历史起点的边缘返回手势会释放会话；浮动返回按钮沿用连接主页导航，保留网页内容。
     private func exitWeb() {
         closeSession()
         if let last = path.last, case .workspace = last { path.removeLast() }

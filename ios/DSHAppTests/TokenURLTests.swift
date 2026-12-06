@@ -79,4 +79,13 @@ struct TokenURLTests {
         #expect(TokenURL.safeExternal(withCopy, token: "abc123") == nil)
         #expect(TokenURL.safeExternal(js, token: nil) == nil)
     }
+    @Test func sensitiveParametersNeverBecomePublicAddresses() throws {
+        let parsed = try #require(TokenURL.parse("https://example.com/ui/?TOKEN=start&access_token=secret&password=p&code=c&view=compact"))
+        #expect(parsed.token == "start")
+        #expect(parsed.baseURL == "https://example.com/ui/?view=compact")
+        #expect(TokenURL.parse("https://example.com/?token=a&TOKEN=b") == nil)
+        let external = TokenURL.safeExternal(URL(string: "https://docs.example.com/?access_token=secret&code=c&view=compact"), token: "start")
+        #expect(external?.absoluteString == "https://docs.example.com/?view=compact")
+    }
+
 }

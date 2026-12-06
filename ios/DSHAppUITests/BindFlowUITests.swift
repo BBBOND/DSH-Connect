@@ -6,7 +6,7 @@ final class BindFlowUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     func testBindWithForceSave() throws {
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launch()
 
@@ -47,7 +47,7 @@ final class BindFlowUITests: XCTestCase {
     }
 
     func testDuplicateTokenURLRejected() throws {
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launch()
 
@@ -55,6 +55,8 @@ final class BindFlowUITests: XCTestCase {
         if !urlField.waitForExistence(timeout: 5) {
             let add = app.buttons["emptyAddProfile"].exists ? app.buttons["emptyAddProfile"] : app.buttons["addProfile"]
             XCTAssertTrue(add.waitForExistence(timeout: 15), "空状态应提供添加连接")
+            let screen = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+            screen.name = "空状态添加连接"; screen.lifetime = .keepAlways; self.add(screen)
             add.tap()
         }
         XCTAssertTrue(urlField.waitForExistence(timeout: 20))

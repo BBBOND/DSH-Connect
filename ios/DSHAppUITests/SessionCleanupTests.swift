@@ -1,11 +1,11 @@
 import XCTest
 
-/// 仅向回环 fixture 发请求。必须运行在专用测试 simulator，启动参数会重置测试连接库。
+/// 仅向回环 fixture 发请求。必须运行在隔离测试包，启动参数会重置测试连接库。
 final class SessionCleanupTests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     private func launch(_ server: FixtureServer) -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = testApplication()
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
         app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = "{\"name\":\"CleanupFixture\",\"baseUrl\":\"http://127.0.0.1:\(server.port)/ui/\",\"token\":\"fixture-token\",\"makeDefault\":true}"
         app.launch()
@@ -14,8 +14,9 @@ final class SessionCleanupTests: XCTestCase {
     }
 
     private func menu(_ app: XCUIApplication, action: String) {
+        revealWebControls(app)
         let more = app.buttons["webMenu"]
-        XCTAssertTrue(more.waitForExistence(timeout: 10)); more.tap()
+        more.tap()
         let button = app.buttons[action]
         if button.waitForExistence(timeout: 3) { button.tap() }
         else {
@@ -66,7 +67,12 @@ final class SessionCleanupTests: XCTestCase {
         menu(app, action: "goHome")
         let settings = app.buttons["openSettings"]
         XCTAssertTrue(settings.waitForExistence(timeout: 10)); settings.tap()
+        let clearButton = app.buttons["clearAllWebData"]
+        for _ in 0..<6 where !clearButton.isHittable { app.swipeUp() }
+        XCTAssertTrue(clearButton.isHittable)
         let usage = app.staticTexts["webDataUsage"]
+        // A partially visible clear button does not imply the following lazy Form row is loaded.
+        for _ in 0..<3 where !usage.isHittable { app.swipeUp() }
         XCTAssertTrue(usage.waitForExistence(timeout: 10))
         let hasSnapshot = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in
             usage.label.contains("1 个连接有加密 Cookie 快照")

@@ -34,8 +34,17 @@ struct ConnectionProfile: Codable, Equatable, Identifiable, Sendable {
     var trustedOrigin: String?
     var cookies: [StoredCookie]?
     var connectionMode: ConnectionMode?
+    var favorite: Bool?
+    var lastOpenedAt: String?
+    var desktopSite: Bool?
+    var openExternalLinksInBrowser: Bool?
+    var allowPrivateHttp: Bool?
 
     var networkMode: ConnectionMode { connectionMode ?? .direct }
+    var isFavorite: Bool { favorite ?? false }
+    var usesDesktopSite: Bool { desktopSite ?? false }
+    var opensExternalLinks: Bool { openExternalLinksInBrowser ?? true }
+    var allowsPrivateHTTP: Bool { allowPrivateHttp ?? false }
 
     init(
         id: String = UUID().uuidString,
@@ -45,8 +54,7 @@ struct ConnectionProfile: Codable, Equatable, Identifiable, Sendable {
         token: String? = nil,
         status: ProfileStatus = .ok,
         createdAt: String = ISO8601Timestamp.now,
-        updatedAt: String = ISO8601Timestamp.now,
-        trustedCertFingerprint: String? = nil
+        updatedAt: String = ISO8601Timestamp.now
     ) {
         self.id = id
         self.name = name
@@ -56,7 +64,6 @@ struct ConnectionProfile: Codable, Equatable, Identifiable, Sendable {
         self.status = status
         self.createdAt = createdAt
         self.updatedAt = updatedAt
-        self.trustedCertFingerprint = trustedCertFingerprint
     }
 }
 
@@ -77,6 +84,31 @@ struct ConnectionVault: Codable, Equatable, Sendable {
 
     var defaultProfile: ConnectionProfile? {
         profiles.first { $0.id == defaultProfileID }
+    }
+
+    var orderedProfiles: [ConnectionProfile] {
+        profiles.sorted { a, b in
+            if (a.id == defaultProfileID) != (b.id == defaultProfileID) { return a.id == defaultProfileID }
+            if a.isFavorite != b.isFavorite { return a.isFavorite }
+            if a.lastOpenedAt != b.lastOpenedAt { return (a.lastOpenedAt ?? "") > (b.lastOpenedAt ?? "") }
+            let order = a.name.localizedCaseInsensitiveCompare(b.name)
+            return order == .orderedSame ? a.id < b.id : order == .orderedAscending
+        }
+    }
+
+    /// Additive migration retains IDs, credentials and cookies; old URL secrets stay encrypted
+    /// until the replacement is committed. Invalid data still fails validation without overwrite.
+    func normalizedForCurrentPolicy() throws -> ConnectionVault {
+        var copy = self
+        for index in copy.profiles.indices {
+            guard let parsed = TokenURL.parse(copy.profiles[index].baseUrl) else { throw VaultStoreError.decodeFailure }
+            copy.profiles[index].baseUrl = parsed.baseURL
+            if copy.profiles[index].token == nil { copy.profiles[index].token = parsed.token }
+            copy.profiles[index].trustedCertFingerprint = nil
+            copy.profiles[index].trustedOrigin = nil
+        }
+        try copy.validate()
+        return copy
     }
 
     func validate() throws {

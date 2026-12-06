@@ -35,7 +35,7 @@ Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发�
 
 每个安装包旁都有同名 `.sha256` 校验文件。桌面端安装包使用暂存签名，不包含开发者 ID 签名与公证。
 
-应用内可以检查更新：桌面端在「设置 → 关于 DSH Connect」，Android 在「设置 → 关于 → 版本更新」，命令行用 `dshctl self check`。更新源是本仓库的 GitHub Release；发现新版本后桌面端与 Android 只负责打开下载页，`dshctl self update` 会下载对应平台包、校验 SHA-256 后原地替换二进制。iOS 没有自更新，安装包需要重新签名构建。
+应用内可以检查更新：桌面端在「设置 → 关于 DSH Connect」，Android 在「设置 → 关于 → 版本更新」，命令行用 `dshctl self check`。更新源是本仓库的 GitHub Release；发现新版本后桌面端与 Android 只负责打开下载页，`dshctl self update` 会下载对应平台包、校验 SHA-256 后原地替换二进制。iOS 在「设置 → 关于 → 检查更新」查看新版本及发布说明；不自动安装，安装包需要重新签名构建。
 
 桌面端目前只实现 macOS（Cocoa / WKWebView）与 Linux（GTK / WebKitGTK）两套后端，暂不支持 Windows。
 
@@ -97,6 +97,8 @@ DSH Connect 使用 DeepSeek Harness 提供的工作区和运行时。已有 DSH 
 
 地址应与终端打印的公开启动地址一致，保留端口和路径前缀。服务挂在域名根路径时不要自行添加 `/ui/`。
 
+iOS 首页的中央「添加连接」和右上角加号均可长按扫码，识别后直接保存配置。工作台右侧玻璃控件会自动贴边，轻点或向左拖动唤出；长按贴边短条后可上下调整并记住位置。
+
 ## 构建
 
 ### iOS
@@ -123,11 +125,11 @@ iOS 分享流程：在系统分享面板选择「保存到 DSH Connect」，扩�
 
 ### iOS 导航与工作区
 
-导航遵循 iOS 设计范式：连接主页是 `NavigationStack` 的根，工作区/编辑/设置都以 push 进入，**返回键由系统提供**。iPhone Duo 折叠形态下系统会把工具栏排成右侧竖向，返回键随之移动并保持可达——不要在视口里自绘固定按钮。
+连接主页是 `NavigationStack` 的根，工作区/编辑/设置都以 push 进入。编辑和设置保留系统导航栏；工作区隐藏标题与导航栏，右上角竖排显示原生玻璃控件：上方「更多」，下方「返回连接主页」。
 
-工作区的页面内操作放在系统「更多」菜单：后退、前进、刷新、复制当前地址（已去敏）、用 Safari 打开、连接主页、清理此连接的登录状态。
+工作区的「更多」弹出菜单提供后退、前进、刷新、复制当前地址（已去敏）、用 Safari 打开、连接主页和清理此连接的登录状态。控件闲置约 4 秒后收成右侧短条，点击或从短条向左拖动可唤出；菜单打开、手指按住或 VoiceOver 使用时暂停收起。
 
-标题按工具栏位置取舍：系统把工具栏排到**侧边**（Duo 展开/横置）时隐藏标题，把空间让给网页；工具栏在**顶部**时保留标题。判定用窗口宽高与右侧安全区（`ToolbarLayout.isSideToolbar`），测量放在背景里，不改变 WebView 布局。
+浮动控件遵循屏幕安全区，展开与收起不改变网页尺寸、不重载页面。iOS 26 及以上使用系统 Liquid Glass；旧系统和减少透明度模式使用适配的回退表面。
 
 ### iOS 连接主页（v2）
 
@@ -147,7 +149,7 @@ iOS 分享流程：在系统分享面板选择「保存到 DSH Connect」，扩�
 - `AppIcon-1024-dark.png`：Terminal Dark（深蓝底 + 白字 + `#7AAAFF`），iOS 18 起由系统在「深色图标」样式下自动使用
 - `AppIcon-1024-tinted.png`：灰度图，供 iOS 18 着色图标样式
 
-iOS 没有应用内切换图标的机制：深浅由系统「主屏幕 → 编辑 → 自定义」的图标样式决定，不像 Android 那样能在 App 里选。
+当前 iOS 版本未提供应用内切换图标：深浅由系统「主屏幕 → 编辑 → 自定义」的图标样式决定；Android 可在 App 内选择。
 
 ### Android
 
@@ -189,7 +191,8 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
 - TLS 默认按系统信任验证；任何证书错误都拒绝连接，不提供忽略/继续入口，也不持久化“信任指纹”。Android NSC 的 `base-config` 当前为 `cleartextTrafficPermitted=true`，应用层由 `CleartextGate`/`UrlNormalizer` 划界：HTTPS 放行；回环 HTTP 视为设备内部地址；其他 HTTP 必须是私有目标且逐连接勾选同意，公网 HTTP 一律拒绝，WebView 明文请求还须与连接精确同源。系统级放行会产生 lint `InsecureBaseConfiguration` warning，需作为已知安全边界保留。添加局域网 HTTP 连接时，使用私有 IP 或内网名称并勾选该连接的明文 HTTP 同意开关；公网连接地址使用 HTTPS。
 - 文件上传/下载走 SAF；下载只允许与连接精确同源，逐跳校验重定向，跨源立即中止且不转发 Cookie。日志和诊断不记录 URL 查询参数、Token、Cookie 或网页内容。
 - “打开文件”的缓存副本以 24 小时为过期阈值，在下次准备缓存时清理，并非到期自动销毁。文件的临时只读 URI 授权由 Android 管理，通常随接收方 Activity 栈结束而失效，与缓存阈值不同；不会在退出工作台时删除仍可能被查看器读取的副本。
-- iOS 仍使用 Keychain/AES 整库加密；iOS 的证书信任与启动令牌策略与 Android V1 分开说明。
+- iOS 使用 Keychain/AES 整库加密与独立内存 WebKit 会话，加密 Cookie 快照提供冷启动恢复；LocalStorage/IndexedDB 不跨会话持久化。打开连接先使用稳定地址和 Cookie，主框架 401 时最多恢复一次保存令牌。证书错误直接拒绝，历史应用内指纹信任不再生效。
+- iOS 普通 HTTP(S) 下载使用 WKDownload，逐跳校验精确 Origin；Blob 消息按 WebKit 提供的 frame Origin 校验。同源 iframe 可下载，跨源或不透明来源被拒绝。系统保存界面只接收文件内容，下载地址和登录态不交给外部浏览器。临时文件使用独立目录与设备文件保护，保存或取消后清理。
 - 分享链接和启动 token 不写应用日志，不通过外部链接向第三方站点转发。
 
 ## 应用图标

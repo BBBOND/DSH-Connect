@@ -5,7 +5,7 @@ final class CredentialEditingUITests: XCTestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     private func launch(baseURL: String, token: String) -> XCUIApplication {
-        let app = XCUIApplication()
+        let app = testApplication()
         let seed: [[String: Any]] = [["name": "CredentialFixture", "baseUrl": baseURL,
                                       "token": token, "makeDefault": false]]
         app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"

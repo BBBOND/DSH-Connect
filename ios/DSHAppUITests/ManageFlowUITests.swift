@@ -84,7 +84,7 @@ final class ManageFlowUITests: XCTestCase {
         // 该用例围绕 iPhone 卡片 + 导航栏菜单；iPad 的窗口/菜单形态由
         // StageManagerUITests 与 iPad 验收覆盖，避免在台前调度下误判。
         if UIDevice.current.userInterfaceIdiom == .pad { throw XCTSkip("iPad 管理流程另测") }
-        let app = XCUIApplication(); app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"; app.launch()
+        let app = testApplication(); app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"; app.launch()
         addProfile(app, host: "10.255.255.1", name: "Home", defaultOn: false)
         XCTAssertTrue(app.buttons["addProfile"].waitForExistence(timeout: 10)); app.buttons["addProfile"].tap()
         addProfile(app, host: "10.255.255.2", name: "Remote", defaultOn: true)
