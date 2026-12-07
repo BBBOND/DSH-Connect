@@ -48,7 +48,7 @@ class UpdateSettingsInstrumentedTest {
         assertTrue("测试包应能读到 versionName", versionName.isNotBlank())
 
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         compose.onNodeWithContentDescription("设置").performClick()
         compose.waitForText("设置")
         compose.onNodeWithTag("settings_update_section").performScrollTo()

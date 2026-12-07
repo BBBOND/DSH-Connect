@@ -48,7 +48,14 @@ class OverflowMenuPositionInstrumentedTest {
         val device = TestSupport.device()
         val copyAddress = device.wait(Until.findObject(By.text("复制地址")), 5_000)
         assertNotNull("点击三点后应弹出菜单", copyAddress)
-        val bounds = requireNotNull(copyAddress).visibleBounds
+        // Text 的 bounds 只覆盖左对齐的字形，不能代表菜单的位置。
+        // 找到包住文字的可点击菜单项，用整行范围判断弹层是否贴近右侧按钮。
+        var menuRow = requireNotNull(copyAddress)
+        while (!menuRow.isClickable && menuRow.parent != null) {
+            menuRow = requireNotNull(menuRow.parent)
+        }
+        assertTrue("应找到可点击的菜单项", menuRow.isClickable)
+        val bounds = menuRow.visibleBounds
         val screenWidth = device.displayWidth
         // 菜单锚在右侧三点按钮附近时，其中心应落在屏幕右半侧；锚到卡片左上角的旧实现会落在左侧。
         val center = (bounds.left + bounds.right) / 2

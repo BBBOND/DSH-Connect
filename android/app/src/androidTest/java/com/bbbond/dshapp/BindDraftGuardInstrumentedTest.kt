@@ -80,7 +80,7 @@ class BindDraftGuardInstrumentedTest {
 
         TestSupport.sendBackKey()
 
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         compose.onAllNodesWithText("有未保存的修改").assertCountEquals(0)
     }
 
@@ -99,7 +99,7 @@ class BindDraftGuardInstrumentedTest {
         TestSupport.sendBackKey()
         compose.waitForText("有未保存的修改")
         compose.onNodeWithTag("discard_return").performClick()
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         assertEquals("甲", TestSupport.repo().profiles.single().name)
     }
 
@@ -113,7 +113,7 @@ class BindDraftGuardInstrumentedTest {
         compose.waitForText("有未保存的修改")
         compose.onNodeWithTag("discard_save").performClick()
 
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         compose.onAllNodesWithText("有未保存的修改").assertCountEquals(0)
         TestSupport.waitForCondition { TestSupport.repo().profiles.single().name == "弹框保存的新名" }
     }
@@ -126,7 +126,7 @@ class BindDraftGuardInstrumentedTest {
 
         compose.onNodeWithTag("bind_save").performClick()
 
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         compose.onAllNodesWithText("有未保存的修改").assertCountEquals(0)
         TestSupport.waitForCondition { TestSupport.repo().profiles.single().name == "已保存的新名" }
     }

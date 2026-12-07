@@ -258,7 +258,7 @@ class WebViewHostingInstrumentedTest {
         }
         TestSupport.seed(TestSupport.profile("a", "甲", "${stub!!.origin}/ui/"))
         launch()
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         compose.openProfile("a")
         compose.waitForTag("web_content")
         val next = TestSupport.device().wait(Until.findObject(By.text("OPEN-NEXT-PAGE")), 20_000)

@@ -211,7 +211,7 @@ object TestSupport {
     fun ComposeTestRule.confirmExitToConnections() {
         waitForText("返回连接列表？")
         onNodeWithText("确认返回").performClick()
-        waitForText("DSH Connect")
+        waitForText("连接")
     }
 
     fun triggerRendererGone(): Boolean {

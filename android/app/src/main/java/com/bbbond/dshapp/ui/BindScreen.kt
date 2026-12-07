@@ -28,6 +28,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import com.bbbond.dshapp.R
+import androidx.compose.ui.res.stringResource
 import com.bbbond.dshapp.model.ConnectionMode
 import com.bbbond.dshapp.model.ConnectionProfile
 import com.bbbond.dshapp.model.ProfileStatus
@@ -44,7 +46,6 @@ import com.bbbond.dshapp.token.UrlNormalizer
 import com.bbbond.dshapp.token.CleartextPolicy
 import com.bbbond.dshapp.ui.smartisan.NoticeTone
 import com.bbbond.dshapp.ui.smartisan.SAppBar
-import com.bbbond.dshapp.ui.smartisan.SAppBarText
 import com.bbbond.dshapp.ui.smartisan.SCard
 import com.bbbond.dshapp.ui.smartisan.SCheckRow
 import com.bbbond.dshapp.ui.smartisan.SColor
@@ -79,7 +80,7 @@ import java.time.Instant
  * - 编辑导致 Origin/路径变化时提示可能需要重新认证；
  * - 与其他连接同主机时提示 Cookie 不按端口隔离。
  *
- * 界面按 `design/smartisan/` 的锤子规范重排：SPage 底 + 居中 AppBar（左返回、右保存）
+ * 界面使用实色内容卡片、轻量顶栏与底部胶囊保存按钮
  * + 分组卡片（连接信息 / 网络连接方式 / 安全与显示）+ 底部固定主按钮。
  * 这里只换皮：草稿快照、返回拦截、令牌决策与保存流程与改造前完全一致。
  */
@@ -356,15 +357,6 @@ fun BindScreen(
             SAppBar(
                 title = title,
                 onBack = { if (!busy) requestLeave() },
-                // 顶栏文字操作是唯一的保存入口：底部按钮栏与它调用同一个 save()，属于重复。
-                actions = {
-                    SAppBarText(
-                        "保存",
-                        modifier = Modifier.testTag("bind_save"),
-                        enabled = canCommit,
-                        onClick = { save() },
-                    )
-                },
             )
 
             Column(
@@ -376,13 +368,10 @@ fun BindScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Column(Modifier.widthIn(max = 600.dp).fillMaxWidth()) {
-                    SNotice(
-                        if (rebind) {
-                            "更新连接信息后继续使用原工作区；新令牌会覆盖旧值，留空则保留已保存令牌。"
-                        } else {
-                            "保存远程 DSH Web 地址；启动令牌会加密保存在本机，后续自动复用，不需要反复填写。"
-                        },
-                        modifier = Modifier.padding(top = SDimen.CardMargin),
+                    Text(
+                        stringResource(if (rebind) R.string.bind_rebind_intro else R.string.bind_intro),
+                        style = SType.RowSubtitle,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
                     )
 
                     // ------------------------------------------------ 连接信息
@@ -394,7 +383,6 @@ fun BindScreen(
                                 onValueChange = { inputUrl(it) },
                                 label = "DSH Web 地址",
                                 placeholder = "https://你的服务器/ui/",
-                                supportingText = "支持粘贴完整启动 URL；保存时移除 token 与 # 片段",
                                 singleLine = true,
                                 enabled = !busy,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -411,13 +399,13 @@ fun BindScreen(
                         }
                         SDivider()
                         Row(
-                            Modifier.fillMaxWidth().padding(horizontal = SDimen.CardMargin, vertical = 6.dp),
+                            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             STextButton(
-                                "从剪贴板粘贴启动链接",
-                                modifier = Modifier.testTag("bind_paste"),
+                                stringResource(R.string.bind_paste_label),
+                                modifier = Modifier.weight(1f).testTag("bind_paste"),
                                 enabled = !busy,
                                 onClick = {
                                     val clip = readClipboard(context)
@@ -426,7 +414,7 @@ fun BindScreen(
                             )
                             STextButton(
                                 "扫码",
-                                modifier = Modifier.testTag("bind_scan"),
+                                modifier = Modifier.weight(1f).testTag("bind_scan"),
                                 enabled = !busy,
                                 onClick = {
                                     scanner.launch(ScanOptions()
@@ -447,7 +435,7 @@ fun BindScreen(
                                 supportingText = when {
                                     tokenCleared -> "保存后将清除本机已保存的令牌。"
                                     hasSavedToken -> "本机已加密保存；留空保留，输入新值会替换。密码框内容不会写入日志。"
-                                    else -> "加密保存在本机，后续打开自动复用；服务端撤销或重启后仍需更新。"
+                                    else -> stringResource(R.string.bind_token_hint)
                                 },
                                 singleLine = true,
                                 enabled = !busy,
@@ -495,8 +483,8 @@ fun BindScreen(
                             SSegmented(
                                 options = ConnectionMode.entries.map { modeLabel(it) },
                                 selectedIndex = ConnectionMode.entries.indexOf(mode),
-                                // SSegmented 没有 enabled 参数：保存中用同样的“不响应”语义，
-                                // 不改变已选值，也不假装可选。
+                                enabled = !busy,
+                                // 保存中禁用切换，沿用原有草稿和保存逻辑。
                                 onSelect = { index -> if (!busy) mode = ConnectionMode.entries[index] },
                             )
                         }
@@ -580,6 +568,18 @@ fun BindScreen(
                 }
             }
 
+            Box(
+                Modifier.fillMaxWidth().background(SColor.Page).navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                SPrimaryButton(
+                    text = saveLabel,
+                    modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth().testTag("bind_save"),
+                    enabled = canCommit,
+                    onClick = { save() },
+                )
+            }
         }
     }
 
@@ -605,7 +605,7 @@ fun BindScreen(
     if (confirmDiscard) {
         // 有未保存修改时，返回路径给三个明确出口：
         // 取消（留在页面）、返回（放弃修改回列表）、保存（保存后回列表）。
-        // 右侧主操作固定为「保存」，与顶栏保存同一个入口语义。
+        // 右侧主操作固定为「保存」，沿用同一个保存流程。
         SDialog(
             title = "有未保存的修改",
             body = "可以直接保存后返回，也可以放弃这次修改。",
@@ -642,11 +642,11 @@ fun BindScreen(
 }
 
 /**
- * 卡片内的字段区块：四周 12dp 内边距（锤子列表行/表单行的统一缩进）。
+ * 卡片内的字段区块：横向 16dp、纵向 12dp 内边距。
  */
 @Composable
 private fun BindField(content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxWidth().padding(SDimen.CardMargin)) { content() }
+    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) { content() }
 }
 
 /**

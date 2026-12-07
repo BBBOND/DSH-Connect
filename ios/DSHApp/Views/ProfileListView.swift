@@ -400,10 +400,14 @@ struct ProfileListView: View {
                 HStack(spacing: 12) {
                     DSHAppTile()
                     VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
+                        HStack(spacing: 4) {
                             Text(profile.name).font(.body.weight(.medium)).foregroundStyle(DSHTheme.text)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
                             if profile.isFavorite {
-                                Image(systemName: "heart.fill").font(.caption).foregroundStyle(DSHTheme.accent)
+                                Image(systemName: "heart.fill").font(.caption2).foregroundStyle(DSHTheme.accent)
+                                    .fixedSize()
+                                    .layoutPriority(1)
                                     .accessibilityLabel("已收藏")
                             }
                         }
@@ -415,7 +419,7 @@ struct ProfileListView: View {
                             Text("需要重新登录").font(.caption).foregroundStyle(.orange)
                         }
                     }
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
                 .contentShape(Rectangle())
@@ -481,9 +485,11 @@ struct ProfileListView: View {
                         Text(profile.name)
                             .font(.headline)
                             .foregroundStyle(DSHTheme.text)
-                            .lineLimit(isAccessibilityText ? 2 : 1)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                         if isDefault(profile) {
                             Text("· 默认").font(.subheadline).foregroundStyle(DSHTheme.secondaryText)
+                                .fixedSize()
                                 .accessibilityIdentifier("isDefault_\(profile.name)")
                         }
                     }
@@ -494,7 +500,7 @@ struct ProfileListView: View {
                         .truncationMode(.tail)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                Spacer(minLength: 0)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
             .padding(.horizontal, 12)

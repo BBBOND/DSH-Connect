@@ -10,6 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -60,6 +61,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -68,8 +71,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -83,12 +86,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Smartisan OS 风格的原生组件层。
- *
- * 数值来自 `design/smartisan/`（Figma Kit + R2 真机实测），落地说明见
- * `design/smartisan/android-compose.md`。这里刻意不复用 Material 控件的形状与
- * 动效：锤子的特征是「无 ripple、瞬时按压、细描边、内凹、单一强调色」，
- * 外面包一层 Material 控件只会得到两种风格混搭的结果。
+ * DSH 原生组件层：Smartisan 的实色分组内容与轻量玻璃质感操作层。
+ * 基础参考保存在 design/smartisan/，当前 Android 与 iOS 的对齐取舍见
+ * design/smartisan/android-ios-alignment.md。
  */
 
 // ---------------------------------------------------------------- tokens
@@ -246,7 +246,7 @@ object SmartisanPalettes {
     }
 
     private fun lightPalette(accent: Accent) = SmartisanPalette(
-        page = Color(0xFFF5F5F5),
+        page = Color(0xFFF2F2F1),
         pageReal = Color(0xFFF0F0F0),
         textureLine = Color(0x07000000),
         card = Color(0xFFFFFFFF),
@@ -257,9 +257,9 @@ object SmartisanPalettes {
         borderLight = Color(0xFFEEEEEE),
         stroke = Color(0xFFDFDFDF),
         textBody = Color(0xFF333333),
-        textTitle = Color(0xFF636363),
-        textSubtitle = Color(0xFF7F7F7F),
-        textSecondary = Color(0xFF9D9D9D),
+        textTitle = Color(0xFF333333),
+        textSubtitle = Color(0xFF6D7075),
+        textSecondary = Color(0xFF6D7075),
         textDisabled = Color(0xFFBABABA),
         placeholder = Color(0xFFD9D9D9),
         arrow = Color(0xFFB2B2B2),
@@ -435,31 +435,31 @@ object SColor {
 }
 
 object SDimen {
-    val AppBar = 48.dp
-    val AppBarShadow = 14.dp
+    val AppBar = 64.dp
     val Row = 60.dp
-    val BigButton = 60.dp
+    val BigButton = 54.dp
     val DialogAction = 54.dp
     val Control = 48.dp
     val InCardButton = 48.dp
     val DialogWidth = 368.dp
-    val CardMargin = 12.dp
+    val CardMargin = 20.dp
     val SwitchWidth = 52.dp
     val SwitchHeight = 24.dp
     val Knob = 22.dp
 }
 
 object SShape {
-    val Segment = RoundedCornerShape(3.dp)
+    val Segment = RoundedCornerShape(10.dp)
     val Small = RoundedCornerShape(4.dp)
-    val Control = RoundedCornerShape(6.dp)
-    val Card = RoundedCornerShape(10.dp)
-    val Dialog = RoundedCornerShape(12.dp)
+    val Control = RoundedCornerShape(12.dp)
+    val Card = RoundedCornerShape(20.dp)
+    val Capsule = RoundedCornerShape(50)
+    val Dialog = RoundedCornerShape(22.dp)
     val Sheet = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
 }
 
 object SType {
-    val AppBarTitle: TextStyle get() = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = SColor.TextTitle)
+    val AppBarTitle: TextStyle get() = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = SColor.TextTitle)
     val RowTitle: TextStyle get() = TextStyle(fontSize = 16.sp, color = SColor.TextBody)
     val RowTitlePressed: TextStyle get() = RowTitle.copy(color = Color.White)
     val RowSubtitle: TextStyle get() = TextStyle(fontSize = 12.sp, color = SColor.TextSubtitle)
@@ -516,28 +516,32 @@ fun SPage(textured: Boolean = false, modifier: Modifier = Modifier, content: @Co
  * 按压态：按下瞬时换色，没有 ripple、没有淡入淡出。
  * 页面里的可点元素都应经由它或它包裹的组件。
  */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SPressable(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onLongClickLabel: String? = null,
     content: @Composable (pressed: Boolean) -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
-    val clickable = Modifier.clickable(
+    val clickable = Modifier.combinedClickable(
         interactionSource = interaction,
         indication = null,
         enabled = enabled,
         role = Role.Button,
         onClickLabel = null,
         onClick = { onClick?.invoke() },
+        onLongClick = onLongClick,
+        onLongClickLabel = onLongClickLabel,
     )
     Box(modifier.then(clickable).semantics { if (!enabled) disabled() }) { content(pressed && enabled) }
 }
 
-/** 白底卡片：圆角 10、0.8dp 描边、极淡投影。 */
+/** 实色内容卡片：20dp 圆角、细边框与轻投影。 */
 @Composable
 fun SCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Column(
@@ -545,14 +549,14 @@ fun SCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
             .fillMaxWidth()
             .padding(horizontal = SDimen.CardMargin)
             .shadow(
-                elevation = 10.dp,
+                elevation = 3.dp,
                 shape = SShape.Card,
                 ambientColor = Color.Black.copy(alpha = 0.04f),
                 spotColor = Color.Black.copy(alpha = 0.04f),
             )
             .clip(SShape.Card)
             .background(SColor.Card)
-            .border(0.8.dp, SColor.Border, SShape.Card),
+            .border(0.6.dp, SColor.Border.copy(alpha = 0.65f), SShape.Card),
         content = content,
     )
 }
@@ -562,7 +566,7 @@ fun SCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> 
 fun SSectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
         text,
-        modifier = modifier.padding(start = SDimen.CardMargin + 4.dp, top = 18.dp, bottom = 6.dp),
+        modifier = modifier.padding(start = SDimen.CardMargin + 4.dp, top = 24.dp, bottom = 10.dp),
         style = SType.SectionTitle,
     )
 }
@@ -648,10 +652,7 @@ fun SChevron(pressed: Boolean = false) {
 
 // ---------------------------------------------------------------- 顶栏
 
-/**
- * 顶栏：48dp、标题绝对居中、左侧返回、右侧文字操作，**下方没有分割线**，
- * 而是一道 14dp 的渐隐阴影。
- */
+/** 轻量顶栏与玻璃质感操作按钮，保持至少 48dp 的点击热区。 */
 @Composable
 fun SAppBar(
     title: String,
@@ -660,81 +661,68 @@ fun SAppBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
-    Column(modifier.fillMaxWidth().background(background)) {
-        Row(
-            Modifier.fillMaxWidth().height(SDimen.AppBar),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(Modifier.width(56.dp), contentAlignment = Alignment.CenterStart) {
-                if (onBack != null) {
-                    SBarIcon(contentDescription = "返回", onClick = onBack) {
-                        Icon(
-                            Icons.Rounded.KeyboardArrowLeft,
-                            contentDescription = null,
-                            tint = SColor.TextTitle,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                }
+    Row(
+        modifier.fillMaxWidth().background(background).heightIn(min = SDimen.AppBar).padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (onBack != null) {
+            SBarIcon(contentDescription = "返回", onClick = onBack) {
+                Icon(Icons.Rounded.KeyboardArrowLeft, null, tint = SColor.TextBody, modifier = Modifier.size(26.dp))
             }
-            Text(
-                title,
-                modifier = Modifier.weight(1f),
-                style = SType.AppBarTitle,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Row(
-                Modifier.widthIn(min = 56.dp).padding(end = 6.dp),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-                content = actions,
-            )
+            Spacer(Modifier.width(10.dp))
         }
-        Box(
-            Modifier.fillMaxWidth().height(SDimen.AppBarShadow).drawBehind {
-                drawRect(Brush.verticalGradient(listOf(SColor.Stroke, Color.Transparent)))
-            }
+        Text(
+            title,
+            modifier = Modifier.weight(1f).padding(start = if (onBack == null) 4.dp else 0.dp),
+            style = SType.AppBarTitle,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
+        Row(verticalAlignment = Alignment.CenterVertically, content = actions)
     }
 }
 
-/**
- * 顶栏图标：按住变深并弹性放大到 1.33 倍（120ms 冲到 1.39 再落回），
- * 松手先缩到 0.95 再弹回；没有背景高亮。
- */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun SBarIcon(
     contentDescription: String?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    size: androidx.compose.ui.unit.Dp = 44.dp,
+    size: androidx.compose.ui.unit.Dp = 48.dp,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     content: @Composable () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 1.33f else 1f,
-        animationSpec = spring(dampingRatio = 0.34f, stiffness = Spring.StiffnessMedium),
+        targetValue = if (pressed) 0.96f else 1f,
+        animationSpec = tween(if (com.bbbond.dshapp.ui.LocalReduceMotion.current) 0 else 100),
         label = "barIconScale",
     )
+    val clickModifier = if (onLongClick == null) {
+        Modifier.clickable(interactionSource = interaction, indication = null, role = Role.Button, onClick = onClick)
+    } else {
+        Modifier.combinedClickable(interactionSource = interaction, indication = null, role = Role.Button,
+            onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel)
+    }
     Box(
-        modifier
-            .size(size)
+        modifier.size(size.coerceAtLeast(48.dp))
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clickable(
-                interactionSource = interaction,
-                indication = null,
-                role = Role.Button,
-                onClickLabel = contentDescription,
-                onClick = onClick,
-            )
-            .semantics {
-                if (contentDescription != null) this.contentDescription = contentDescription
-            },
+            .then(clickModifier)
+            .semantics { if (contentDescription != null) this.contentDescription = contentDescription },
         contentAlignment = Alignment.Center,
-    ) { content() }
+    ) {
+        Box(
+            Modifier.fillMaxSize().padding(3.dp).clip(CircleShape)
+                .background(Brush.verticalGradient(listOf(
+                    lerp(SColor.Card, Color.White, 0.12f),
+                    if (pressed) SColor.ButtonPressedBottom else SColor.Card.copy(alpha = 0.85f),
+                )))
+                .border(0.6.dp, SColor.Border.copy(alpha = 0.6f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    }
 }
 
 /** 顶栏文字按钮（「保存」「添加」这类主操作）。 */
@@ -771,38 +759,41 @@ fun SAppBarText(
 
 // ---------------------------------------------------------------- 按钮
 
-/** 主按钮：60dp、上浅下深的蓝色渐变、0.8dp 深蓝描边、按下变纯色。 */
+/** 胶囊主按钮：轻高光与细边框，正文保持清晰，不依赖背景模糊。 */
 @Composable
 fun SPrimaryButton(
     text: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     height: androidx.compose.ui.unit.Dp = SDimen.BigButton,
-    shape: androidx.compose.ui.graphics.Shape = SShape.Card,
+    shape: androidx.compose.ui.graphics.Shape = SShape.Capsule,
+    icon: ImageVector? = null,
+    onLongClick: (() -> Unit)? = null,
+    onLongClickLabel: String? = null,
     onClick: () -> Unit,
 ) {
-    SPressable(onClick = onClick, enabled = enabled, modifier = modifier) { pressed ->
+    SPressable(onClick = onClick, onLongClick = onLongClick, onLongClickLabel = onLongClickLabel, enabled = enabled, modifier = modifier) { pressed ->
         Box(
-            Modifier
-                .fillMaxWidth()
-                .height(height)
-                .graphicsLayer { alpha = if (enabled) 1f else 0.3f }
-                .shadow(
-                    // 规范 drop-shadow 0 4px 2px rgba(0,0,0,.1)：Compose 用 elevation 近似，
-                    // 透明度不超过 0.1 的上限。
-                    elevation = 4.dp,
-                    shape = shape,
-                    ambientColor = Color.Black.copy(alpha = 0.1f),
-                    spotColor = Color.Black.copy(alpha = 0.1f),
-                )
+            Modifier.fillMaxWidth().heightIn(min = height)
+                .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
+                .shadow(3.dp, shape, ambientColor = Color.Black.copy(alpha = 0.08f), spotColor = Color.Black.copy(alpha = 0.08f))
                 .clip(shape)
                 .background(
-                    if (pressed) SolidColor(SColor.BluePressed)
-                    else Brush.verticalGradient(listOf(SColor.BlueTop, SColor.BlueBottom))
+                    if (pressed) SolidColor(lerp(SColor.BluePressed, Color.Black, 0.18f))
+                    else Brush.verticalGradient(listOf(
+                        lerp(SColor.BlueTop, Color.Black, 0.18f),
+                        lerp(SColor.BlueBottom, Color.Black, 0.24f),
+                    ))
                 )
-                .border(0.8.dp, if (pressed) SColor.BluePressedStroke else SColor.BlueStroke, shape),
+                .border(0.7.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.45f), SColor.BlueStroke.copy(alpha = 0.4f))), shape)
+                .padding(horizontal = 20.dp, vertical = 14.dp),
             contentAlignment = Alignment.Center,
-        ) { Text(text, style = SType.Button) }
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (icon != null) Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Text(text, style = SType.Button, textAlign = TextAlign.Center, modifier = Modifier.weight(1f, fill = false))
+            }
+        }
     }
 }
 
@@ -810,7 +801,7 @@ fun SPrimaryButton(
 /**
  * 白色按钮：规范原型是底部弹窗的 392×48 白按钮对——圆角 8、白底、0.8dp #EEE 描边、
  * 16sp 700 `#636363`；按下 `#EBEBEB→#F2F2F2` 渐变。与主按钮配对时传相同的
- * height 与 shape（默认即与 `SShape.Card` 同为 10dp 圆角），保证几何对称。
+ * height 与 shape（默认即采用胶囊圆角），保证几何对称。
  */
 @Composable
 fun SSecondaryButton(
@@ -818,7 +809,7 @@ fun SSecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     height: androidx.compose.ui.unit.Dp = SDimen.BigButton,
-    shape: androidx.compose.ui.graphics.Shape = SShape.Card,
+    shape: androidx.compose.ui.graphics.Shape = SShape.Capsule,
     danger: Boolean = false,
     onClick: () -> Unit,
 ) {
@@ -826,14 +817,15 @@ fun SSecondaryButton(
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(height)
+                .heightIn(min = height)
                 .graphicsLayer { alpha = if (enabled) 1f else 0.3f }
                 .clip(shape)
                 .background(
                     if (pressed) Brush.verticalGradient(listOf(SColor.ButtonPressedTop, SColor.ButtonPressedBottom))
                     else SolidColor(SColor.ButtonBg)
                 )
-                .border(0.8.dp, SColor.BorderLight, shape),
+                .border(0.7.dp, SColor.BorderLight, shape)
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
@@ -1029,57 +1021,36 @@ fun SSwitchRow(
 
 // ---------------------------------------------------------------- 分段控件
 
-/**
- * 分段 Tab：整宽浅色框、圆角 6，选中段是内凹的灰块 + 白字。
- * 不是 Material 的下划线 Tab。
- */
+/** 紧凑分段选择；每段仍有独立的 48dp 热区与选中语义。 */
 @Composable
 fun SSegmented(
     options: List<String>,
     selectedIndex: Int,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    optionModifier: (Int) -> Modifier = { Modifier },
 ) {
     Row(
-        modifier
-            .fillMaxWidth()
-            .clip(SShape.Control)
-            .background(SColor.SegmentBg)
-            .border(0.8.dp, SColor.Border, SShape.Control)
-            .padding(2.dp),
+        modifier.fillMaxWidth().clip(SShape.Control).background(SColor.SegmentBg).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         options.forEachIndexed { index, label ->
             val selected = index == selectedIndex
             SPressable(
-                onClick = { onSelect(index) },
-                modifier = Modifier.weight(1f),
+                onClick = { onSelect(index) }, enabled = enabled,
+                modifier = Modifier.weight(1f).then(optionModifier(index)).semantics { this.selected = selected },
             ) { pressed ->
                 Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(32.dp)
-                        .clip(SShape.Segment)
-                        .then(
-                            if (selected) Modifier.background(
-                                Brush.verticalGradient(
-                                    listOf(SColor.BlueTop, SColor.BlueBottom)
-                                )
-                            ) else Modifier
-                        ),
+                    Modifier.fillMaxWidth().heightIn(min = 48.dp).clip(SShape.Segment)
+                        .background(if (selected) SColor.Card else Color.Transparent)
+                        .padding(horizontal = 2.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        label,
-                        style = TextStyle(
-                            fontSize = 13.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            color = when {
-                                selected -> Color.White
-                                pressed -> SColor.BlueText
-                                else -> SColor.TextTitle
-                            },
-                        ),
+                        label, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = TextStyle(fontSize = 13.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (pressed) SColor.BlueText else SColor.TextBody),
                     )
                 }
             }
@@ -1096,17 +1067,32 @@ fun SEmptyState(
     actionText: String? = null,
     onAction: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    actionIcon: ImageVector? = null,
+    onLongAction: (() -> Unit)? = null,
+    onLongActionLabel: String? = null,
+    actionModifier: Modifier = Modifier,
 ) {
     Column(
         modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 48.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(title, style = TextStyle(fontSize = 16.sp, color = SColor.TextDisabled, fontWeight = FontWeight.Bold))
+        if (icon != null) {
+            Box(
+                Modifier.padding(bottom = 12.dp).size(76.dp)
+                    .background(SColor.BlueTop.copy(alpha = 0.1f), RoundedCornerShape(24.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = SColor.BlueText, modifier = Modifier.size(34.dp))
+            }
+        }
+        Text(title, style = TextStyle(fontSize = 22.sp, color = SColor.TextBody, fontWeight = FontWeight.SemiBold))
         Text(description, style = SType.Hint.copy(fontSize = 13.sp), textAlign = TextAlign.Center)
         if (actionText != null && onAction != null) {
             Spacer(Modifier.height(8.dp))
-            SPrimaryButton(actionText, Modifier.widthIn(max = 260.dp), onClick = onAction)
+            SPrimaryButton(actionText, Modifier.widthIn(max = 260.dp).then(actionModifier), icon = actionIcon,
+                onLongClick = onLongAction, onLongClickLabel = onLongActionLabel, onClick = onAction)
         }
     }
 }

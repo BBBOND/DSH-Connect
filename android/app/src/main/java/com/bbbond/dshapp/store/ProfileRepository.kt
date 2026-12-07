@@ -12,6 +12,10 @@ import com.bbbond.dshapp.token.CredentialDecision
 import com.bbbond.dshapp.token.NavigationPolicy
 import com.bbbond.dshapp.token.TokenUrl
 import com.bbbond.dshapp.token.TransientEntries
+import com.bbbond.dshapp.token.ScannedConnection
+import com.bbbond.dshapp.token.CleartextPolicy
+import com.bbbond.dshapp.token.UrlNormalizer
+import java.net.URI
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.time.Instant
@@ -209,6 +213,42 @@ class ProfileRepository private constructor(
     /** 是否保存过 token；不解密、不返回任何凭据。 */
     fun hasSavedToken(id: String): Boolean =
         document?.profiles?.firstOrNull { it.id == id }?.encryptedCredential != null
+
+    /** Scan saves a configuration only; it never opens a page, selects a default or grants HTTP consent. */
+    @Synchronized
+    fun importScannedConnection(raw: String): ScannedConnectionResult {
+        lastWriteError = null
+        if (lastLoadError != null) return ScannedConnectionResult.SaveFailed
+        val scanned = ScannedConnection.parse(raw) ?: return ScannedConnectionResult.InvalidCode
+        if (UrlNormalizer.cleartextPolicy(scanned.baseUrl, allowPrivateHttp = true) == CleartextPolicy.blockedPublic) {
+            return ScannedConnectionResult.PublicHttp
+        }
+        val destination = URI(scanned.baseUrl)
+        try {
+            val existing = document?.profiles?.firstOrNull { stored ->
+                if (!NavigationPolicy.sameOrigin(stored.baseUrl, scanned.baseUrl)) return@firstOrNull false
+                val previous = URI(stored.baseUrl)
+                previous.rawPath == destination.rawPath && previous.rawQuery == destination.rawQuery &&
+                    cipher.openCredentialToken(stored) == scanned.token
+            }
+            if (existing != null) {
+                profiles.firstOrNull { it.id == existing.id }?.let {
+                    return ScannedConnectionResult.Saved(it, created = false)
+                }
+            }
+        } catch (e: VaultException) {
+            lastWriteError = e
+            return ScannedConnectionResult.SaveFailed
+        }
+        val now = Instant.now().toString()
+        val profile = ConnectionProfile(
+            id = newProfileId(), name = scanned.name, baseUrl = scanned.baseUrl,
+            createdAt = now, updatedAt = now,
+        )
+        val saved = saveProfile(profile, makeDefault = false, credential = CredentialDecision.Replace(scanned.token))
+            ?: return ScannedConnectionResult.SaveFailed
+        return ScannedConnectionResult.Saved(saved, created = true)
+    }
 
     /** 删除已保存 token（保留 Profile）。没有可删密文时也视为成功。 */
     fun clearToken(id: String): Boolean {

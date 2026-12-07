@@ -110,7 +110,7 @@ class VaultRecoveryInstrumentedTest {
         TestSupport.seed(TestSupport.profile("new", "新数据", "https://new.example.com/ui/"))
         legacyFile.writeBytes(byteArrayOf(4, 5, 6))
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         compose.waitForText("新数据")
         // 旧库保留等待下次重试，但不得阻断现有数据。
         assertTrue("旧库保留等待重试", legacyFile.exists())

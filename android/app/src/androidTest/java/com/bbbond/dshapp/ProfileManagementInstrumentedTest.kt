@@ -73,7 +73,7 @@ class ProfileManagementInstrumentedTest {
     fun pasteFullLaunchUrl_savesEncryptedTokenOutsideProfile() {
         launch()
         compose.waitForText("还没有连接")
-        compose.onNodeWithText("添加连接", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("add_connection_toolbar").performClick()
         compose.waitForTag("bind_save")
         compose.fillField("bind_url", TokenUrl.assemble("${stub!!.origin}/ui/", "token", "tkn-1"))
         compose.fillField("bind_name", "办公网")
@@ -105,8 +105,8 @@ class ProfileManagementInstrumentedTest {
     fun separateTokenInput_savedEncryptedWithoutPlaintext() {
         TestSupport.seed(TestSupport.profile("seed", "已有", "${other!!.origin}/ui/"))
         launch()
-        compose.waitForText("DSH Connect")
-        compose.onNodeWithText("添加连接", useUnmergedTree = true).performClick()
+        compose.waitForText("连接")
+        compose.onNodeWithTag("add_connection_toolbar").performClick()
         compose.waitForTag("bind_save")
         compose.fillField("bind_url", "${stub!!.origin}/ui/")
         compose.fillField("bind_token", "typed-token")
@@ -150,7 +150,7 @@ class ProfileManagementInstrumentedTest {
         compose.openMenu("b")
         compose.onNodeWithTag("menu_default").performClick()
         TestSupport.waitForCondition { TestSupport.repo().state.value.defaultProfileId == "b" }
-        compose.waitForText("默认")
+        compose.waitForText("默认连接")
         assertEquals("b", TestSupport.repo().state.value.defaultProfileId)
     }
 
@@ -184,8 +184,8 @@ class ProfileManagementInstrumentedTest {
     fun httpWithoutConsent_isRejected_thenExplicitConsentPersistsFlag() {
         TestSupport.seed(TestSupport.profile("seed", "已有", "${other!!.origin}/ui/"))
         launch()
-        compose.waitForText("DSH Connect")
-        compose.onNodeWithText("添加连接", useUnmergedTree = true).performClick()
+        compose.waitForText("连接")
+        compose.onNodeWithTag("add_connection_toolbar").performClick()
         compose.waitForTag("bind_save")
         compose.fillField("bind_url", "http://127.0.0.1:${stub!!.port}/ui/")
         compose.fillField("bind_name", "内网 HTTP")
@@ -210,7 +210,7 @@ class ProfileManagementInstrumentedTest {
         launch()
         compose.waitForTag("web_content")
         backToList()
-        compose.onNodeWithText("添加连接", useUnmergedTree = true).performClick()
+        compose.onNodeWithTag("add_connection_toolbar").performClick()
         compose.waitForTag("bind_save")
         compose.fillField("bind_url", "${stub!!.origin}/another/")
         compose.waitForText("已有连接使用相同主机和端口", substring = true)

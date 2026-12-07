@@ -1,5 +1,7 @@
 # 在 Android（Compose）里落地
 
+> 本文保留最初的 Smartisan 迁移参考。0.6.16 的当前设计与实现范围见 [Android 与 iOS 设计对齐](android-ios-alignment.md)。
+
 这份文件把 [`references/`](references/) 里的通用规范翻译成本项目的做法。**规范本身以上游文档为准**，这里只回答「在 Jetpack Compose + Material 3 的项目里具体怎么写」。
 
 ## 先定范围

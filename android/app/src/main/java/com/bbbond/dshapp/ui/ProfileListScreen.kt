@@ -2,6 +2,8 @@ package com.bbbond.dshapp.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -26,8 +28,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.filled.MoreHoriz
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.ContentCopy
@@ -44,14 +47,22 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -66,6 +77,9 @@ import com.bbbond.dshapp.model.ConnectionProfile
 import com.bbbond.dshapp.model.ProfileStatus
 import com.bbbond.dshapp.store.MigrationIssue
 import com.bbbond.dshapp.store.ProfileRepository
+import com.bbbond.dshapp.store.ScannedConnectionResult
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
 import com.bbbond.dshapp.token.UrlNormalizer
 import com.bbbond.dshapp.ui.smartisan.SAppBar
 import com.bbbond.dshapp.ui.smartisan.SAppBarText
@@ -93,7 +107,7 @@ import java.time.format.DateTimeFormatter
 
 /**
  * 连接主页（Connections Home）：
- * - 窄窗 / 短窗：沿用卡片网格，单击打开、长按管理；
+ * - 窄窗 / 短窗：默认连接主卡片 + 紧凑列表，单击打开、长按管理；
  * - 宽窗：左侧连接列表 + 右侧详情，点击行只选中，详情里的「打开」才进入工作台；
  * - 分离式纵向折痕：按真实折痕带把左右物理区分成两栏，两侧各留 12dp，不跨折痕；
  * - 分离式横向折痕：宽度足够时左列表全高 + 右详情避开折痕较高一侧；空间不足时整体落在较高一侧，不跨折痕。
@@ -136,6 +150,36 @@ fun ProfileListScreen(
         }
     }
 
+    var scanInProgress by rememberSaveable { mutableStateOf(false) }
+    val scanner = rememberLauncherForActivityResult(ScanContract()) { result ->
+        scanInProgress = false
+        result.contents?.let { raw ->
+            val imported = repo.importScannedConnection(raw)
+            val message = when (imported) {
+                is ScannedConnectionResult.Saved -> {
+                    selectedProfileId = imported.profile.id
+                    val saved = context.getString(if (imported.created) R.string.scan_created else R.string.scan_existing)
+                    if (imported.requiresPrivateHttpConsent) saved + context.getString(R.string.scan_private_http_consent) else saved
+                }
+                ScannedConnectionResult.InvalidCode -> context.getString(R.string.scan_invalid)
+                ScannedConnectionResult.PublicHttp -> context.getString(R.string.scan_public_http)
+                ScannedConnectionResult.SaveFailed -> context.getString(R.string.scan_save_failed)
+            }
+            scope.launch { snackbar.showSnackbar(message) }
+        }
+    }
+    fun beginScan() {
+        if (scanInProgress) return
+        scanInProgress = true
+        try {
+            scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setPrompt(context.getString(R.string.scan_prompt)).setBeepEnabled(false).setOrientationLocked(false))
+        } catch (_: Exception) {
+            scanInProgress = false
+            scope.launch { snackbar.showSnackbar(context.getString(R.string.scan_unavailable)) }
+        }
+    }
+
     fun changeDefault(id: String) {
         if (!repo.setDefault(id)) {
             scope.launch { snackbar.showSnackbar("设置默认失败：${repo.lastWriteError?.message ?: "存储错误"}，未更改") }
@@ -172,19 +216,25 @@ fun ProfileListScreen(
             Column(Modifier.fillMaxSize().statusBarsPadding()) {
                 // 纵向折痕双栏时顶部栏会横跨铰链，改由侧栏顶部承载标题与设置入口。
                 if (layout.mode != HomeLayoutMode.FoldDualPane) {
-                    SAppBar(
-                        title = stringResource(R.string.app_name),
-                        actions = {
-                            SBarIcon(contentDescription = "设置", onClick = onSettings) {
-                                Icon(
-                                    Icons.Default.Settings,
-                                    contentDescription = null,
-                                    tint = SColor.TextTitle,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        },
-                    )
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.connections_title),
+                            style = SType.AppBarTitle.copy(fontSize = 32.sp),
+                            modifier = Modifier.weight(1f).semantics { heading() },
+                        )
+                        SBarIcon(contentDescription = stringResource(R.string.add_connection), onClick = onAdd,
+                            modifier = Modifier.testTag("add_connection_toolbar"),
+                            onLongClick = ::beginScan, onLongClickLabel = stringResource(R.string.scan_add_connection)) {
+                            Icon(Icons.Default.Add, null, tint = SColor.TextBody, modifier = Modifier.size(23.dp))
+                        }
+                        Spacer(Modifier.width(6.dp))
+                        SBarIcon(contentDescription = "设置", onClick = onSettings) {
+                            Icon(Icons.Default.Settings, null, tint = SColor.TextBody, modifier = Modifier.size(21.dp))
+                        }
+                    }
                 }
                 Box(Modifier.weight(1f)) {
                     if (layout.isDualPane) {
@@ -215,9 +265,11 @@ fun ProfileListScreen(
                             onRetryMigration = retryMigration,
                             onDismissMigration = { migrationIssue = null },
                             onSettings = onSettings,
+                            onAdd = onAdd,
+                            onScan = ::beginScan,
                         )
                     } else {
-                        // 通栏列表：行高 60dp，分隔线缩进 12dp，分组首尾行圆角。
+                        // 通栏列表：与 iOS 一致的品牌方牌、分组边框与独立更多入口。
                         LazyColumn(
                             state = gridState,
                             modifier = Modifier.fillMaxSize().testTag("profile_grid"),
@@ -230,6 +282,11 @@ fun ProfileListScreen(
                                         description = "添加一个 DSH Web 地址，或扫描终端打印的启动二维码。",
                                         actionText = "添加连接",
                                         onAction = onAdd,
+                                        onLongAction = ::beginScan,
+                                        onLongActionLabel = stringResource(R.string.scan_add_connection),
+                                        actionModifier = Modifier.testTag("add_connection_empty"),
+                                        icon = Icons.Outlined.Public,
+                                        actionIcon = Icons.Default.Add,
                                     )
                                 }
                             }
@@ -246,13 +303,16 @@ fun ProfileListScreen(
                                 item { SNotice(notice) }
                             }
                             if (orderedProfiles.isNotEmpty()) {
-                                item { SSectionTitle("已保存连接") }
+                                val hasDefault = orderedProfiles.any { it.id == state.defaultProfileId }
+                                item { ConnectionListSectionTitle(stringResource(if (hasDefault) R.string.default_connection_title else R.string.saved_connections_title), first = true) }
                                 itemsIndexed(orderedProfiles, key = { _, profile -> profile.id }) { index, profile ->
+                                    if (hasDefault && index == 1) ConnectionListSectionTitle(stringResource(R.string.saved_connections_title))
                                     ConnectionRow(
                                         profile = profile,
+                                        featured = state.defaultProfileId == profile.id,
                                         isDefault = state.defaultProfileId == profile.id,
-                                        isFirst = index == 0,
-                                        isLast = index == orderedProfiles.lastIndex,
+                                        isFirst = index == 0 || (hasDefault && index == 1),
+                                        isLast = index == orderedProfiles.lastIndex || state.defaultProfileId == profile.id,
                                         onOpen = { onOpen(profile.id) },
                                         onEdit = { onEdit(profile.id) },
                                         onCopyAddress = { copyAddress(profile) },
@@ -270,7 +330,6 @@ fun ProfileListScreen(
                                         onDelete = { pendingDeleteId = profile.id },
                                     )
                                 }
-                                item { AddConnectionRow(onAdd) }
                             }
                         }
                     }
@@ -388,6 +447,8 @@ fun ConnectionHomeDualPane(
     onRetryMigration: () -> Unit = {},
     onDismissMigration: () -> Unit = {},
     onSettings: () -> Unit = {},
+    onAdd: () -> Unit = {},
+    onScan: (() -> Unit)? = null,
     sidebarState: LazyListState = rememberLazyListState(),
 ) {
     Row(
@@ -408,7 +469,7 @@ fun ConnectionHomeDualPane(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        stringResource(R.string.app_name),
+                        stringResource(R.string.connections_title),
                         style = SType.RowTitle.copy(
                             fontSize = 17.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
@@ -418,6 +479,11 @@ fun ConnectionHomeDualPane(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    SBarIcon(contentDescription = "添加连接", onClick = onAdd,
+                        modifier = Modifier.testTag("add_connection_sidebar"),
+                        onLongClick = onScan, onLongClickLabel = stringResource(R.string.scan_add_connection)) {
+                        Icon(Icons.Default.Add, null, tint = SColor.TextBody, modifier = Modifier.size(22.dp))
+                    }
                     SBarIcon(contentDescription = "设置", onClick = onSettings, modifier = Modifier.testTag("sidebar_settings")) {
                         Icon(
                             Icons.Default.Settings,
@@ -435,7 +501,7 @@ fun ConnectionHomeDualPane(
             )
             if (profiles.isEmpty()) {
                 Text(
-                    "还没有连接，点击右下角「添加连接」开始。",
+                    "还没有连接，点击顶部「添加连接」开始。",
                     style = SType.Hint,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                 )
@@ -530,43 +596,39 @@ private fun ConnectionSidebarRow(
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val bg = when {
-        pressed || isSelected -> SColor.ListPressed
+        pressed -> SColor.BlueTop.copy(alpha = 0.18f)
+        isSelected -> SColor.BlueTop.copy(alpha = 0.12f)
         else -> Color.Transparent
     }
-    val fg = if (pressed || isSelected) Color.White else Color.Unspecified
+    val fg = SColor.TextBody
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
+            .clip(androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
             .background(bg)
             .selectable(
                 selected = isSelected,
-                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
                 onClick = onClick,
             )
             .testTag("sidebar_row_${profile.id}")
-            .padding(horizontal = 10.dp, vertical = 10.dp),
+            .heightIn(min = 64.dp).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         androidx.compose.runtime.CompositionLocalProvider(
             androidx.compose.material3.LocalContentColor provides fg
         ) {
-            Icon(
-                if (profile.connectionMode == ConnectionMode.direct) Icons.Outlined.Public else Icons.Outlined.VpnKey,
-                contentDescription = null,
-                tint = if (pressed || isSelected) Color.White else SColor.IconGray,
-                modifier = Modifier.size(18.dp),
-            )
+            ConnectionAppTile(size = 40.dp)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         profile.name,
                         style = SType.RowTitle.copy(
                             fontSize = 15.sp,
-                            color = if (pressed || isSelected) Color.White else SColor.TextBody,
+                            color = SColor.TextBody,
                         ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -577,7 +639,7 @@ private fun ConnectionSidebarRow(
                             "默认",
                             style = SType.Hint.copy(
                                 fontSize = 11.sp,
-                                color = if (pressed || isSelected) Color.White else SColor.TextSubtitle,
+                                color = SColor.TextSubtitle,
                             ),
                             modifier = Modifier.padding(start = 6.dp),
                         )
@@ -587,7 +649,7 @@ private fun ConnectionSidebarRow(
                     UrlNormalizer.displayAddress(profile.baseUrl) ?: "地址无效，请编辑连接",
                     style = SType.Hint.copy(
                         fontSize = 11.sp,
-                        color = if (pressed || isSelected) Color.White else SColor.TextSubtitle,
+                        color = SColor.TextSubtitle,
                     ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -595,7 +657,7 @@ private fun ConnectionSidebarRow(
                 if (profile.status == ProfileStatus.invalid) {
                     Text(
                         "需重新认证",
-                        style = SType.Hint.copy(fontSize = 11.sp, color = if (pressed || isSelected) Color.White else SColor.Danger),
+                        style = SType.Hint.copy(fontSize = 11.sp, color = SColor.Danger),
                     )
                 }
             }
@@ -737,6 +799,7 @@ internal fun EmptyConnectionsCard() {
     )
 }
 
+/** iOS connectionRow：品牌方牌、双行信息与独立的横向更多按钮。 */
 @Composable
 internal fun ConnectionRow(
     profile: ConnectionProfile,
@@ -750,118 +813,89 @@ internal fun ConnectionRow(
     onSetDefault: () -> Unit,
     onClearSession: () -> Unit,
     onDelete: () -> Unit,
+    featured: Boolean = false,
 ) {
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val largeText = LocalDensity.current.fontScale >= 1.3f
+    val dark = SColor.Card.luminance() < 0.5f
+    val surface = if (dark) Color(0xFF30343A) else SColor.Card
+    val separator = if (dark) Color(0xFF444A53) else Color(0xFFE0E1E2)
+    val secondary = if (dark) Color(0xFFB0B5BD) else SColor.TextSubtitle
     val shape = when {
-        isFirst && isLast -> androidx.compose.foundation.shape.RoundedCornerShape(10.dp)
-        isFirst -> androidx.compose.foundation.shape.RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp)
-        isLast -> androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 10.dp, bottomEnd = 10.dp)
+        isFirst && isLast -> androidx.compose.foundation.shape.RoundedCornerShape(18.dp)
+        isFirst -> androidx.compose.foundation.shape.RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)
+        isLast -> androidx.compose.foundation.shape.RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
         else -> androidx.compose.ui.graphics.RectangleShape
     }
-    val fg = if (pressed) Color.White else Color.Unspecified
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp)
-            .clip(shape)
-            .background(if (pressed) SColor.ListPressed else SColor.Card)
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 20.dp).clip(shape).background(surface)
             .drawBehind {
-                // 分组卡片只画外轮廓：行与行之间由下一行的上边线承担，
-                // 避免相邻两行各画一条边造成 1.6dp 的粗线。
+                // Extend nonterminal rounded edges outside the row; adjacent rows share
+                // one card outline and one separator, without doubling their strokes.
                 val stroke = 0.8.dp.toPx()
                 val half = stroke / 2f
-                val w = size.width
-                val h = size.height
-                drawLine(SColor.Border, Offset(half, 0f), Offset(half, h), stroke)
-                drawLine(SColor.Border, Offset(w - half, 0f), Offset(w - half, h), stroke)
-                if (!isFirst) drawLine(SColor.Border, Offset(0f, half), Offset(w, half), stroke)
-                if (isLast) drawLine(SColor.Border, Offset(0f, h - half), Offset(w, h - half), stroke)
+                val radius = 18.dp.toPx()
+                val top = if (isFirst) half else -radius
+                val bottom = if (isLast) size.height - half else size.height + radius
+                drawRoundRect(separator, Offset(half, top), Size(size.width - stroke, bottom - top),
+                    CornerRadius(radius), style = Stroke(stroke))
+                if (!isFirst) drawLine(separator, Offset(half, half), Offset(size.width - half, half), stroke)
             },
     ) {
         Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 60.dp)
-                .combinedClickable(
-                    interactionSource = interaction,
-                    indication = null,
-                    onClickLabel = "打开",
-                    onLongClickLabel = "管理",
-                    onClick = onOpen,
-                    onLongClick = { menuOpen = true },
-                )
-                .testTag("profile_item_${profile.id}")
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+            Modifier.fillMaxWidth().padding(start = 13.dp, end = 5.dp, top = 12.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // 36dp 首字母圆牌：锤子列表的左侧图标位。
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                    .background(if (pressed) SColor.AvatarPressed else SColor.AvatarBg),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    profile.name.take(1).uppercase(),
-                    style = androidx.compose.ui.text.TextStyle(
-                        fontSize = 16.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                        color = if (pressed) Color.White else SColor.TextSubtitle,
-                    ),
-                )
-            }
-            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        profile.name,
-                        style = if (pressed) SType.RowTitlePressed else SType.RowTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).testTag("profile_name_${profile.id}"),
+            Row(
+                Modifier.weight(1f).heightIn(min = 54.dp)
+                    .background(if (pressed) SColor.BlueTop.copy(alpha = 0.07f) else Color.Transparent)
+                    .combinedClickable(
+                        interactionSource = interaction, indication = null, role = Role.Button,
+                        onClickLabel = "打开", onLongClickLabel = "管理",
+                        onClick = onOpen, onLongClick = { menuOpen = true },
                     )
-                    if (isDefault) {
+                    .testTag("profile_item_${profile.id}"),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ConnectionAppTile()
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            "默认",
-                            style = SType.Hint.copy(
-                                fontSize = 11.sp,
-                                color = if (pressed) Color.White else SColor.TextSubtitle,
-                            ),
-                            modifier = Modifier.padding(start = 8.dp),
+                            profile.name, style = SType.RowTitle.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium),
+                            maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false).testTag("profile_name_${profile.id}"),
                         )
+                        if (profile.favorite) {
+                            Icon(Icons.Default.Favorite, stringResource(R.string.connection_favorite),
+                                tint = SColor.BlueText, modifier = Modifier.size(12.dp))
+                        }
                     }
-                    profile.status.takeIf { it == ProfileStatus.invalid }?.let {
-                        Text(
-                            "需重新认证",
-                            style = SType.Hint.copy(fontSize = 11.sp, color = if (pressed) Color.White else SColor.Danger),
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
+                    Text(
+                        UrlNormalizer.displayAddress(profile.baseUrl) ?: "地址无效，请编辑连接",
+                        style = SType.RowSubtitle.copy(fontSize = 13.sp, lineHeight = 18.sp, color = secondary),
+                        maxLines = if (largeText) 5 else 1,
+                        overflow = if (largeText) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis,
+                    )
+                    if (profile.status == ProfileStatus.invalid) {
+                        Text(stringResource(R.string.connection_login_required),
+                            style = SType.Hint.copy(color = if (dark) Color(0xFFFFC478) else Color(0xFFAD6000)))
                     }
                 }
-                Text(
-                    UrlNormalizer.displayAddress(profile.baseUrl) ?: "地址无效，请编辑连接",
-                    style = SType.RowSubtitle.copy(color = if (pressed) Color.White else SColor.TextSubtitle),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
-            // 菜单必须和触发它的按钮放进同一个 Box：DropdownMenu 用父节点左上角做锚点，
-            // 放到行外层会让菜单从卡片左边弹出来。
+            // Keep the popup and its trigger in the same anchor Box.
             Box {
-                SBarIcon(
-                    contentDescription = "管理",
+                SPressable(
                     onClick = { menuOpen = true },
-                    modifier = Modifier.testTag("profile_menu_${profile.id}"),
-                    size = 36.dp,
-                ) {
-                    Icon(
-                        Icons.Default.MoreVert,
-                        contentDescription = null,
-                        tint = if (pressed) Color.White else SColor.Arrow,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    modifier = Modifier.size(48.dp).testTag("profile_menu_${profile.id}")
+                        .semantics { contentDescription = "管理" },
+                ) { menuPressed ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.MoreHoriz, null,
+                            tint = if (menuPressed) SColor.BlueText else secondary, modifier = Modifier.size(23.dp))
+                    }
                 }
                 SMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                     SMenuItem("打开", tag = "menu_open") { menuOpen = false; onOpen() }
@@ -874,44 +908,41 @@ internal fun ConnectionRow(
                     SMenuItem("删除连接", danger = true, tag = "menu_delete") { menuOpen = false; onDelete() }
                 }
             }
-            Icon(
-                Icons.Rounded.KeyboardArrowRight,
-                contentDescription = null,
-                tint = if (pressed) Color.White else SColor.Arrow,
-                modifier = Modifier.size(18.dp),
+        }
+        if (featured) {
+            SPrimaryButton(
+                stringResource(R.string.open_workspace),
+                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
+                    .testTag("profile_open_${profile.id}"),
+                height = 48.dp, icon = Icons.Default.NorthEast, onClick = onOpen,
             )
         }
     }
 }
 
-/** 列表末尾的「添加连接」行：文字居中，不加图标，避免整组被图标顶偏。 */
 @Composable
-private fun AddConnectionRow(onAdd: () -> Unit) {
+private fun ConnectionListSectionTitle(text: String, first: Boolean = false) {
+    Text(text, style = SType.SectionTitle.copy(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+        modifier = Modifier.padding(start = 32.dp, top = if (first) 16.dp else 24.dp, bottom = 9.dp)
+            .semantics { heading() })
+}
+
+/** The same DSHLogo paths, tile proportions and surface gradient as iOS DSHAppTile. */
+@Composable
+private fun ConnectionAppTile(size: androidx.compose.ui.unit.Dp = 44.dp) {
+    val dark = SColor.Card.luminance() < 0.5f
+    val shape = androidx.compose.foundation.shape.RoundedCornerShape(size * 0.25f)
+    val border = if (dark) Color(0xFF444A53) else Color(0xFFE0E1E2)
     Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 14.dp)
-            .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
-            .background(SColor.Card)
-            .border(0.8.dp, SColor.Border, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)),
+        Modifier.size(size).shadow(1.dp, shape, ambientColor = Color.Black.copy(alpha = 0.06f), spotColor = Color.Black.copy(alpha = 0.06f))
+            .clip(shape)
+            .background(Brush.verticalGradient(if (dark) listOf(Color(0xFF444951), Color(0xFF393E46))
+                else listOf(Color(0xFFFCFCFC), Color(0xFFF0F1F2))))
+            .border(0.8.dp, border, shape).padding(size * 0.16f),
+        contentAlignment = Alignment.Center,
     ) {
-        SPressable(onClick = onAdd, modifier = Modifier.fillMaxWidth()) { pressed ->
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 54.dp)
-                    .background(if (pressed) SColor.ListPressed else Color.Transparent),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    "添加连接",
-                    style = SType.RowTitle.copy(
-                        fontSize = 15.sp,
-                        color = if (pressed) Color.White else SColor.TextTitle,
-                    ),
-                )
-            }
-        }
+        Image(painterResource(if (dark) R.drawable.dsh_logo_dark else R.drawable.dsh_logo_light),
+            contentDescription = null, modifier = Modifier.fillMaxSize())
     }
 }
 

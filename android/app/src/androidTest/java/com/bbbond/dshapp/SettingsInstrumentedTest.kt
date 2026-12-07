@@ -56,7 +56,7 @@ class SettingsInstrumentedTest {
             CookieManager.getInstance().flush()
         }
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         compose.onNodeWithContentDescription("设置").performClick()
         compose.waitForText("设置")
         compose.onNodeWithTag("settings_copy_diagnostics").performScrollTo().performClick()
@@ -80,7 +80,7 @@ class SettingsInstrumentedTest {
             CookieManager.getInstance().flush()
         }
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         compose.onNodeWithContentDescription("设置").performClick()
         compose.waitForText("设置")
         compose.onNodeWithTag("settings_clear_web_data").performScrollTo().performClick()

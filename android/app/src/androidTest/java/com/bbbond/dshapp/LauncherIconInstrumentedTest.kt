@@ -56,7 +56,7 @@ class LauncherIconInstrumentedTest {
 
     private fun launchSettings() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         compose.onNodeWithContentDescription("设置").performClick()
         compose.waitForTag("settings_icon_style", 20_000)
     }

@@ -54,7 +54,7 @@ class LaunchFlowInstrumentedTest {
     fun coldStart_withoutProfiles_showsEmptyConnectionList_notBindForm() {
         launch()
         compose.waitForText("还没有连接")
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         assertTrue(
             "空库首屏应提供添加入口（FAB 文本在未合并语义树中）",
             compose.onAllNodesWithText("添加连接", useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty(),
@@ -72,7 +72,7 @@ class LaunchFlowInstrumentedTest {
             TestSupport.profile("b", "配置乙", "https://b.example.test/ui/"),
         )
         launch()
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         compose.waitForText("配置甲")
         compose.waitForText("配置乙")
         assertTrue(
@@ -91,7 +91,7 @@ class LaunchFlowInstrumentedTest {
         compose.waitForTag("web_content")
         assertTrue(
             "默认连接应直接进入工作台，而不是连接列表",
-            compose.onAllNodesWithText("DSH Connect").fetchSemanticsNodes().isEmpty(),
+            compose.onAllNodesWithText("连接").fetchSemanticsNodes().isEmpty(),
         )
         TestSupport.waitForCondition(15_000) { TestSupport.webViewUrl()?.startsWith(stub!!.origin) == true }
     }
@@ -106,7 +106,7 @@ class LaunchFlowInstrumentedTest {
         compose.waitForTag("web_content")
         TestSupport.sendBackKey()
         compose.confirmExitToConnections()
-        compose.waitForText("DSH Connect")
+        compose.waitForText("连接")
         compose.waitForText("主环境")
         assertEquals("a", TestSupport.repo().state.value.defaultProfileId)
     }

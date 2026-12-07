@@ -13,6 +13,8 @@ import android.webkit.WebView
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -53,6 +55,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -64,6 +68,9 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.bbbond.dshapp.store.MigrationIssue
 import com.bbbond.dshapp.store.ProfileRepository
 import com.bbbond.dshapp.ui.smartisan.SAppBar
+import com.bbbond.dshapp.ui.smartisan.SSegmented
+import com.bbbond.dshapp.ui.smartisan.SPressable
+import com.bbbond.dshapp.ui.smartisan.SmartisanAccent
 import com.bbbond.dshapp.ui.smartisan.SCard
 import com.bbbond.dshapp.ui.smartisan.SCheckRow
 import com.bbbond.dshapp.ui.smartisan.SColor
@@ -92,7 +99,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
-/** 主题三选一：分段控件的替代方案是勾选行，整行可点、右侧勾选圈。 */
+/** 主题使用紧凑分段控件，设置值与存储键保持一致。 */
 private val themeOptions: List<Pair<ThemeMode, String>> = listOf(
     ThemeMode.system to "跟随系统",
     ThemeMode.light to "浅色",
@@ -189,8 +196,8 @@ fun SettingsScreen(onBack: () -> Unit) {
         }
     }
 
-    // 页面底是「F0F0F0 + 极淡竖条纹」，内容为通栏滚动 + 分段卡片；Toast 叠在内容之上。
-    SPage(textured = true, modifier = Modifier.avoidOccludingHinge(fold)) {
+    // 干净的实色底与分组卡片；Toast 叠在内容之上。
+    SPage(modifier = Modifier.avoidOccludingHinge(fold)) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 SAppBar(title = "设置", onBack = onBack)
@@ -209,38 +216,48 @@ fun SettingsScreen(onBack: () -> Unit) {
                         SSectionTitle("外观", Modifier.semantics { heading() })
                         SCard {
                             CardSubTitle("主题")
-                            Column(Modifier.testTag("settings_theme")) {
-                                themeOptions.forEach { (mode, label) ->
-                                    SCheckRow(
-                                        title = label,
-                                        checked = settings.themeMode == mode,
-                                        onCheckedChange = {
-                                            if (settings.themeMode != mode) {
-                                                scope.launch { UiPreferences.setThemeMode(context, mode) }
-                                            }
-                                        },
-                                        modifier = Modifier.testTag("theme_${mode.storageValue}"),
-                                    )
-                                }
-                            }
+                            SSegmented(
+                                options = themeOptions.map { it.second },
+                                selectedIndex = themeOptions.indexOfFirst { it.first == settings.themeMode },
+                                onSelect = { index ->
+                                    val mode = themeOptions[index].first
+                                    if (settings.themeMode != mode) scope.launch { UiPreferences.setThemeMode(context, mode) }
+                                },
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("settings_theme"),
+                                optionModifier = { index -> Modifier.testTag("theme_${themeOptions[index].first.storageValue}") },
+                            )
                             CardSubTitle("主题色")
-                            Column(Modifier.testTag("settings_accent")) {
-                                com.bbbond.dshapp.ui.smartisan.SmartisanAccent.entries.forEach { accent ->
-                                    com.bbbond.dshapp.ui.smartisan.SAccentRow(
-                                        label = accent.label,
-                                        color = if (accent == com.bbbond.dshapp.ui.smartisan.SmartisanAccent.System) {
-                                            systemAccentSwatch ?: accent.swatch
-                                        } else {
-                                            accent.swatch
-                                        },
-                                        selected = settings.accent == accent,
-                                        onClick = {
-                                            if (settings.accent != accent) {
-                                                scope.launch { UiPreferences.setAccent(context, accent) }
+                            Column(
+                                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("settings_accent"),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                SmartisanAccent.entries.chunked(3).forEach { accents ->
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        accents.forEach { accent ->
+                                            val selected = settings.accent == accent
+                                            val swatch = if (accent == SmartisanAccent.System) systemAccentSwatch ?: accent.swatch else accent.swatch
+                                            SPressable(
+                                                onClick = { if (!selected) scope.launch { UiPreferences.setAccent(context, accent) } },
+                                                modifier = Modifier.weight(1f).testTag("accent_${accent.storage}")
+                                                    .semantics { this.selected = selected; contentDescription = accent.label },
+                                            ) { pressed ->
+                                                Column(
+                                                    Modifier.fillMaxWidth().heightIn(min = 76.dp).padding(vertical = 8.dp),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                                ) {
+                                                    Box(
+                                                        Modifier.size(34.dp).border(
+                                                            if (selected) 2.dp else 0.dp,
+                                                            if (selected) SColor.BlueText else Color.Transparent,
+                                                            CircleShape,
+                                                        ).padding(4.dp).background(swatch.copy(alpha = if (pressed) 0.65f else 1f), CircleShape),
+                                                    )
+                                                    Text(accent.label, style = SType.Hint.copy(color = if (selected) SColor.TextBody else SColor.TextSubtitle), maxLines = 1)
+                                                }
                                             }
-                                        },
-                                        modifier = Modifier.testTag("accent_${accent.storage}"),
-                                    )
+                                        }
+                                    }
                                 }
                             }
                             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
