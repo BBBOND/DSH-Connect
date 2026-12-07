@@ -6,7 +6,7 @@
   "frames": 2700,
   "method": "Chromium HTML/CSS/SVG snapshots at t = frame / 60; Lossless PNG intermediate frames; H.264 CRF 16 output",
   "soundtrack": "Original synthesized ambient score and UI cues",
-  "secondsToRender": 82.064,
+  "secondsToRender": 80.09,
   "segments": [
     {
       "index": 0,
@@ -30,30 +30,44 @@
   "shortCuts": [
     [
       0,
-      150
+      120
     ],
     [
-      888,
-      1122
+      774,
+      840
     ],
     [
-      1230,
-      1404
+      870,
+      972
     ],
     [
-      1896,
-      2028
+      984,
+      1104
     ],
     [
-      2211,
-      2313
+      1404,
+      1482
     ],
     [
-      2526,
-      2634
+      1506,
+      1644
+    ],
+    [
+      1953,
+      2049
+    ],
+    [
+      2220,
+      2280
+    ],
+    [
+      2556,
+      2676
     ]
   ],
-  "sourceSha256": "faa446b884717010337f142ca07ed6cf7de10b499f30e81750e4de43d8f95ac4",
+  "sourceSha256": "413a1aeb307ad6b03e5b281ab6dbd1b812d7a1e672b4af3e57b98c5369003b48",
+  "sourceRevision": "8552b2e",
+  "uiReference": "Current Compose/SwiftUI layouts, long-press quick scanning, iOS Liquid Glass save and edge controls",
   "validation": {
     "master": {
       "duration": 45,

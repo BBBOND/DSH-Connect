@@ -1,6 +1,8 @@
 DSH Connect promotional film
 
-Interface geometry and colors are reconstructed from this repository.
+Interface geometry and colors are reconstructed from the current Compose/SwiftUI source in this repository.
+README mobile illustrations are exported from the same HTML UI factories.
+iOS Liquid Glass is approximated for this HTML film; the native app uses system materials.
 Android Latin glyphs: Roboto, Apache License 2.0 (see Roboto-APACHE-2.0.txt).
 Android CJK glyphs: Noto Sans CJK SC, SIL OFL 1.1 (see Noto-OFL-1.1.txt).
 The supplied fonts are reduced, renamed subsets for this film only.

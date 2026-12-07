@@ -8,19 +8,20 @@ Run DSH on your computer. Connect your devices.
 
 3
 00:00:12,300 --> 00:00:19,300
-Scan, confirm, and open your workspace.
+Long-press Add. Scan to save a connection.
 
 4
 00:00:19,300 --> 00:00:29,000
-Open your DSH workspace and start a task.
+iOS glass controls tuck away when idle. Tap to bring them back.
 
 5
 00:00:29,000 --> 00:00:35,500
-Keep your DSH connections in one place.
+Pin a default workspace. Manage other connections from the menu.
 
 6
 00:00:35,500 --> 00:00:40,300
-Desktop to pocket. Build and sign the iOS and iPadOS apps yourself.
+Manage on iPad. Save with glass buttons on iPhone.
+Build and sign the iOS and iPadOS apps yourself.
 
 7
 00:00:40,300 --> 00:00:45,000

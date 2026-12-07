@@ -21,10 +21,11 @@ const execFileAsync = promisify(execFile);
 const FPS = 60;
 const DURATION = 45;
 const FRAMES = FPS * DURATION;
-const sampleTimes = [3.4, 8.8, 15.1, 18, 24.9, 27.4, 32.5, 38.5, 43.7];
-// Frame intervals are half-open. The short cut shows pairing, the web workspace,
-// the favourite moving up, and both iPad/iPhone layouts before the project link.
-const shortCuts = [[0,150], [888,1122], [1230,1404], [1896,2028], [2211,2313], [2526,2634]];
+const sampleTimes = [3.4, 8.8, 13.4, 15.1, 18, 24.9, 26.5, 27.4, 32.5, 34.1, 38.5, 43.7];
+// Frame intervals are half-open; 900 output frames form the 15-second social cut.
+// The cut shows the current connection list, long-press scanning,
+// quick-scan save, iOS edge controls, favourite ordering, and the current iPad/iPhone layouts.
+const shortCuts = [[0,120], [774,840], [870,972], [984,1104], [1404,1482], [1506,1644], [1953,2049], [2220,2280], [2556,2676]];
 
 async function exportShort() {
   const cuts = shortCuts.map(([start,end],i) =>
@@ -162,7 +163,8 @@ try {
       method: 'Chromium HTML/CSS/SVG snapshots at t = frame / 60; Lossless PNG intermediate frames; H.264 CRF 16 output',
       soundtrack: 'Original synthesized ambient score and UI cues', secondsToRender: (Date.now() - started) / 1000,
       segments: segments.map(({path, ...rest}) => rest), shortCuts,
-      sourceSha256: createHash('sha256').update(await readFile(HTML)).digest('hex'), validation:{master,short}};
+      sourceSha256: createHash('sha256').update(await readFile(HTML)).digest('hex'), sourceRevision: (await execFileAsync('git', ['rev-parse','--short','HEAD'], {cwd:ROOT})).stdout.trim(),
+      uiReference: 'Current Compose/SwiftUI layouts, long-press quick scanning, iOS Liquid Glass save and edge controls', validation:{master,short}};
     await writeFile(join(MEDIA, 'dsh-connect-render.json'), JSON.stringify(metadata, null, 2) + '\n');
     console.log(`Exported ${OUTPUT}\n${FRAMES} frames · 1440×1080 · 60fps · 45 seconds`);
     // Keep small scene samples, not multiple redundant copies of the video.

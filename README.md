@@ -4,7 +4,9 @@
 
 <h1 align="center">DSH Connect</h1>
 
-使用原生界面管理连接，在应用内打开 DeepSeek Harness Web。iOS 使用 SwiftUI + WKWebView，Android 使用 Kotlin + Jetpack Compose + WebView。
+把电脑上的 DeepSeek Harness 工作区带到手机上。用原生界面管理连接，通过链接或扫码接入，在应用内打开 DSH Web。
+
+iOS 使用 SwiftUI + WKWebView，操作层采用 Liquid Glass（iOS 26+）；Android 使用 Kotlin + Jetpack Compose + WebView，连接列表、默认卡片和胶囊按钮与 iOS 保持一致的内容层级。
 
 Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发设备令牌和二维码，也可通过 [GPUI 桌面端](desktop/README.md) 启停服务、打开工作区和管理 DSH 版本。
 
@@ -14,11 +16,21 @@ Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发�
 | macOS、Linux 桌面端 | 管理本机服务和远程连接，从状态栏打开工作区 |
 | `dshctl` | 在 macOS、Linux 启动网关，管理设备令牌、监听地址和网络接入 |
 
+## 现在可以做什么
+
+- **长按添加，直接扫码**：iOS、Android 首页的空态「添加连接」和右上角加号都支持长按；识别有效启动码后保存配置，留在首页，不自动打开工作台或设为默认。Android 扫码跟随系统方向与旋转锁定。
+- **管理多个工作区**：默认连接独立置顶，一键「打开工作区」；其他连接用横向 `⋯` 菜单编辑、收藏、复制地址或清理登录状态。超长名称单行省略，收藏标记独立保留；有连接时不再重复显示底部添加按钮。
+- **让网页多一点空间**：iOS 工作台不显示标题，右侧竖排「更多 / 返回」闲置后收成贴边短条，轻点或向左拖动唤出，长按短条可上下调整位置。Android 保持全屏网页与系统返回操作。
+- **按习惯调整外观**：支持浅色、深色与主题色；iOS 保存操作使用系统玻璃按钮，Android 使用轻高光胶囊按钮和分组内容卡片。
+- **保留连接，保护凭据**：启动令牌加密保存在本机；上传、下载在应用内与系统文件界面之间完成，下载地址和网页登录态不交给外部浏览器。
+
 ## 视频演示
 
-<video src="docs/media/dsh-connect-1080p60.mp4" poster="docs/media/dsh-connect-cover.png" controls preload="metadata" width="720"></video>
+[![DSH Connect：新版连接列表、长按扫码与 iOS 贴边玻璃控件](docs/media/dsh-connect-cover.png)](docs/media/dsh-connect-1080p60.mp4)
 
-[如果视频未能直接播放，打开完整版](docs/media/dsh-connect-1080p60.mp4)
+[45 秒完整版](docs/media/dsh-connect-1080p60.mp4) · [15 秒社交媒体短版](docs/media/dsh-connect-short-1080p60.mp4) · [HTML 时间线](docs/promo/index.html)
+
+4:3 · 1440×1080 · 60fps，附原创配乐与中英字幕。视频使用 HTML/CSS/SVG 重建当前界面并逐帧导出；地址、输入内容和配对图案均为演示数据。制作方法与发布文案见 [宣传素材说明](docs/promo/README.md)。
 
 ## 下载安装
 
@@ -41,33 +53,32 @@ Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发�
 
 ## 运行效果
 
-以下截图均来自测试环境的模拟器与本地运行，连接使用 `example.com` 等示例域名，不含真实服务器地址、令牌或配对二维码。
+以下移动端配图与宣传片共用 HTML 界面组件，按当前原生布局与配色重建；桌面端为测试环境运行截图。连接均使用 `example.com` 示例域名，不含真实地址、令牌或有效配对二维码。
 
 ### iOS
 
-iPhone 上的连接列表与添加/编辑连接：
+iPhone 连接主页、玻璃保存按钮与无标题工作台（控件展开状态）：
 
 <p>
-  <img src="docs/screenshots/ios-connections.png" width="280" alt="iOS 连接列表">
-  <img src="docs/screenshots/ios-edit-landscape.png" width="480" alt="iOS 横屏编辑连接">
+  <img src="docs/media/current-ui/ios-home.png" width="250" alt="iOS 连接主页：默认卡片与分组列表">
+  <img src="docs/media/current-ui/ios-form.png" width="250" alt="iOS 编辑连接：底部 Liquid Glass 保存按钮">
+  <img src="docs/media/current-ui/ios-workspace.png" width="250" alt="iOS 工作台：右侧更多与返回玻璃控件">
 </p>
 
-iPad 双栏布局与 Duo 折叠屏（内屏连接列表）：
+iPad 双栏展示连接列表、默认连接详情和管理操作：
 
 <p>
-  <img src="docs/screenshots/ios-ipad-portrait.png" width="320" alt="iPad 双栏">
-  <img src="docs/screenshots/ios-ipad-landscape.png" width="420" alt="iPad 横屏双栏">
-  <img src="docs/screenshots/ios-duo-list.png" width="300" alt="Duo 内屏连接列表">
+  <img src="docs/media/current-ui/ipad.png" width="720" alt="iPad 双栏连接管理界面示意">
 </p>
 
 ### Android
 
-Smartisan 风格的连接列表、添加连接与设置页面（截图使用示例域名）：
+与 iOS 对齐的连接列表、固定底部保存按钮，以及新的主题分段和色板：
 
 <p>
-  <img src="docs/screenshots/android-connections.png" width="280" alt="Android 连接列表">
-  <img src="docs/screenshots/android-add-connection.png" width="280" alt="Android 添加连接">
-  <img src="docs/screenshots/android-settings.png" width="280" alt="Android 设置">
+  <img src="docs/media/current-ui/android-home.png" width="250" alt="Android 连接主页：默认连接置顶、横向更多菜单">
+  <img src="docs/media/current-ui/android-form.png" width="250" alt="Android 添加连接：底部固定保存并打开">
+  <img src="docs/media/current-ui/android-settings.png" width="250" alt="Android 设置：主题分段与两行主题色色板">
 </p>
 
 ### 桌面端
@@ -88,16 +99,16 @@ DSH Connect 使用 DeepSeek Harness 提供的工作区和运行时。已有 DSH 
 
 ## 使用
 
-1. 首次打开是连接列表空态，点击「添加连接」。
-2. 输入名称与 DSH Web 地址，也可以粘贴终端打印的完整启动 URL，或扫描 dshctl 生成的二维码。应用会拆出启动令牌并加密保存，保存的 `baseUrl` 不含 token、fragment 或敏感查询参数。
+1. 首次打开是连接列表空态。短按中央「添加连接」或右上角加号进入表单；长按这两个入口直接扫码，识别成功后保存配置并留在首页。已有连接时，只保留顶部添加入口；Android 折叠屏双栏将该入口放在侧栏顶部。
+2. 手动添加时输入名称与 DSH Web 地址，也可以粘贴终端打印的完整启动 URL，或在表单里扫码后点击底部「保存并打开」。应用会拆出启动令牌并加密保存，保存的 `baseUrl` 不含 token、fragment 或敏感查询参数；编辑已有连接时按钮显示「保存修改」。
 3. 选择直连、Tailscale 或 WireGuard。Tailscale 复用官方客户端，WireGuard 可导入配置启动隧道，也可检查并使用已连接的系统 VPN。HTTP 明文连接仍须符合平台的网络安全策略。
-4. 点击连接卡片或「打开」进入全屏 DSH Web。工作台不叠加常驻原生工具栏，系统返回先退回网页历史，历史起点返回连接列表。
-5. 长按卡片或点右上角菜单可编辑、收藏、设为默认、清除该连接的登录状态或删除。设置页可切换深/浅色、选择主题色、减少动画、截屏保护并查看脱敏诊断。
-6. 启动令牌使用 Android Keystore 保护的 AES-GCM 加密保存。后续打开先走稳定根 URL/Cookie；主框架 401 时自动用已保存令牌恢复一次，仍失败才提示更新或重新认证。服务端撤销/更换令牌后仍需填一次新值。
+4. 点击连接行或默认卡片的「打开工作区」进入 DSH Web。Android 系统返回先退回网页历史，历史起点返回连接列表；iOS 使用右侧浮动「更多」操作网页，用下方返回按钮回连接主页。
+5. 通过连接行尾的 `⋯` 可编辑、收藏、设为默认、清除该连接的登录状态或删除；Android 也可长按连接行打开管理菜单。设置页可切换深/浅色、选择主题色、减少动画、截屏保护并查看脱敏诊断。
+6. 启动令牌在 Android 使用 Keystore 保护的加密信封，在 iOS 使用 Keychain 保护的加密存储。后续打开先走稳定入口 URL/Cookie；主框架 401 时自动用已保存令牌恢复一次，仍失败才提示更新或重新认证。服务端撤销/更换令牌后仍需填一次新值。
 
 地址应与终端打印的公开启动地址一致，保留端口和路径前缀。服务挂在域名根路径时不要自行添加 `/ui/`。
 
-iOS 首页的中央「添加连接」和右上角加号均可长按扫码，识别后直接保存配置。工作台右侧玻璃控件会自动贴边，轻点或向左拖动唤出；长按贴边短条后可上下调整并记住位置。
+Android 重复扫描同一地址与相同令牌时保留原有配置；不同令牌会创建独立配置。扫码不会替你确认明文 HTTP：私有 HTTP 地址保存后，仍需在编辑页明确允许，公网 HTTP 一律拒绝。iOS 工作台贴边短条的位置会在调整后记住。
 
 ## 构建
 
@@ -131,12 +142,12 @@ iOS 分享流程：在系统分享面板选择「保存到 DSH Connect」，扩�
 
 浮动控件遵循屏幕安全区，展开与收起不改变网页尺寸、不重载页面。iOS 26 及以上使用系统 Liquid Glass；旧系统和减少透明度模式使用适配的回退表面。
 
-### iOS 连接主页（v2）
+### iOS 连接主页
 
-连接主页按 `DSH_iOS_Connections_Design_Spec_v2.0.md` 实现：
+连接和自适应行为沿用 `DSH_iOS_Connections_Design_Spec_v2.0.md`，当前视觉与交互见 [Liquid Glass 界面说明](docs/ui-design/ios-liquid-glass-smartisan/README.md)：
 
 - 0 连接显示空状态与「添加连接」；1 个连接只显示一张卡；多连接默认连接置顶，其余保持稳定顺序。
-- 普通窗口为卡片列表，点击卡片或默认卡「打开」进入工作区；每张卡的 `ellipsis` 菜单提供打开、编辑、设默认/取消默认、复制去敏地址与删除确认。
+- 普通窗口展示默认卡片与分组列表，点击连接行或默认卡「打开工作区」进入工作区；行尾横向 `⋯` 提供打开、编辑、默认切换、收藏、复制去敏地址、清除登录状态与删除确认。名称单行省略，完整名称保留在辅助功能朗读中。
 - 普通窗口按可用几何判定：可用宽 < 520pt 或可用高 < 480pt 进入紧凑单列；普通 split 最小可用宽 520pt；820pt 是 regular 内容最大宽度，不是双栏门槛。系统报告垂直 `division region` 时按真实折痕位置分栏，不按窗口宽度均分。
 - 地址展示与复制都会移除 userinfo、query 与 fragment；未探测的连接不显示在线/已登录状态。
 - 打开、编辑、删除、默认设置仍走既有 `ProfileRepository` 与 `WebSession`，不改变 Token、Cookie、WebView 或认证行为。
@@ -160,7 +171,7 @@ cd android
 ./gradlew :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest
 ```
 
-Android 客户端按 `DSH_Android_Design.md` 的 V1 边界实现：连接列表、编辑与设置使用 `ui/smartisan` 的 Smartisan 组件层，支持浅/深色与 5 种主题色；DSH WebView 不叠加原生工具栏或底部导航，只保留系统状态栏和返回能力。
+Android 客户端保留 `DSH_Android_Design.md` 的 V1 功能边界，连接列表、编辑与设置使用 `ui/smartisan` 组件层，并按 [当前 Android / iOS 对齐说明](design/smartisan/android-ios-alignment.md) 调整布局：默认连接独立卡片、44dp 品牌方牌、单行标题、横向更多菜单与胶囊保存按钮。支持浅/深色、5 种固定主题色和 Android 12+ 系统取色；DSH WebView 不叠加原生工具栏或底部导航，只保留系统状态栏和返回能力。
 
 多连接隔离优先使用 AndroidX WebKit `MULTI_PROFILE`（需在首次加载前绑定）；不支持该能力的 WebView 退回共享存储，并对同主机多连接明确提示限制，不用全局清 Cookie 模拟隔离。连接元数据与 UI 偏好存放在 Preferences DataStore；启动令牌只在 DataStore 中保存 Keystore 加密后的密文信封（绑定 profileId、规范化 baseUrl、参数名），明文不进入 Profile/StateFlow/日志。旧 AES 库会一次性迁移；0.3.0 之前被剥离的 token 无法恢复，升级后需要重新填写一次。
 

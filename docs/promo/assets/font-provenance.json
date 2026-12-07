@@ -45,6 +45,9 @@
       "2": "Regular",
       "13": "This Font Software is licensed under the SIL Open Font License, Version 1.1. This license is available with a FAQ at: https://openfontlicense.org",
       "14": "https://openfontlicense.org"
-    }
+    },
+    "sourceSha256": "3e7e5afaac2c6d872592d76abedac03a51c6f0fc42d11e311ff2816a6c368afe",
+    "sourceFace": 2,
+    "subset": "Characters used in docs/promo/index.html; renamed DSH Promo CJK"
   }
 ]
