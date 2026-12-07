@@ -160,7 +160,7 @@ class ConnectionHomeDualPaneInstrumentedTest {
             }
         }
         compose.onNodeWithTag("sidebar_settings").assertExists()
-        compose.onNodeWithText("DSH Connect").assertExists()
+        compose.onNodeWithText("连接").assertExists()
         compose.onNodeWithTag("sidebar_settings").performClick()
         assertTrue(settingsClicked)
     }
