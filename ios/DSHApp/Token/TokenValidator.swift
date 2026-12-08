@@ -14,7 +14,7 @@ struct TokenValidator {
     var timeout: TimeInterval = 10
     func validate(_ url: String, profile: ConnectionProfile? = nil) async throws -> ValidationResult {
         guard TokenURL.parse(url) != nil, let requestURL = URL(string: url) else { return .init(kind: .invalidUrl) }
-        guard ConnectionPolicy.allows(url, privateHTTP: profile?.allowsPrivateHTTP ?? false) else { return .init(kind: .invalidUrl) }
+        guard ConnectionPolicy.allows(url, allowHTTP: profile?.allowsHTTP ?? false) else { return .init(kind: .invalidUrl) }
         let delegate = ValidationDelegate()
         let config = URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil; config.urlCredentialStorage = nil

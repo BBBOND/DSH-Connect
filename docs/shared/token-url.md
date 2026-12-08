@@ -50,3 +50,12 @@ launchUrl = baseUrl + "?" + credentialParamName + "=" + urlEncode(token)   // ba
 `status: "invalid"` 仅由运行期失效判定（见 validation-and-invalidation.md）写入；列表页据此显示失效标识。
 
 新增可选字段为 `favorite`、`lastOpenedAt`、`desktopSite`、`openExternalLinksInBrowser`、`allowPrivateHttp`。旧记录缺失这些字段时采用安全默认值，不更改 ID、默认连接或加密库标识。历史指纹信任只用于兼容解码，加载迁移时移除，不再参与网络验证。Android 使用其独立的 DataStore schema 与凭据密文信封。
+
+
+## HTTP 授权（2026-12-08）
+
+`allowPrivateHttp` 保留原有存储键与布尔值，当前语义是“允许此连接使用明文 HTTP”。开启后不再检查 IP 段、私有网络分类或域名后缀；公网 IPv4、IPv6 与任意合法域名均适用。缺失或关闭时仍拒绝非回环 HTTP，设备回环地址继续使用原有例外。
+
+扫码可以保存任意合法 HTTP 地址，但不会自动开启授权；已存在连接的授权与其他偏好保持原值。下载、HTTP 子资源与凭据发送继续要求已选连接的精确 Origin，不随地址范围放开而跨源转发 Cookie / Token。HTTPS 证书校验保留系统默认行为。
+
+Android 在系统层提供明文能力，在 `CleartextGate` 与表单校验中执行逐连接授权。iOS 在主 App 配置 `NSAllowsArbitraryLoads=true`，使 URLSession 校验和 WebKit 都能访问用户授权的 HTTP 地址；`ConnectionPolicy` 在请求前执行授权检查，WebKit 内容规则继续限制 HTTP 子资源来源。不能同时保留覆盖该开关的 `NSAllowsLocalNetworking` 或 `NSAllowsArbitraryLoadsInWebContent` 键，具体见 [Apple 配置说明](https://developer.apple.com/documentation/bundleresources/information-property-list/nsapptransportsecurity/nsallowsarbitraryloads)。

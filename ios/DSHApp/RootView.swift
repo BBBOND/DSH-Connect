@@ -254,7 +254,7 @@ struct RootView: View {
               old.profile.credentialParamName != profile.credentialParamName ||
               old.profile.usesDesktopSite != profile.usesDesktopSite ||
               old.profile.opensExternalLinks != profile.opensExternalLinks ||
-              old.profile.allowsPrivateHTTP != profile.allowsPrivateHTTP || old.unauthorized else { return }
+              old.profile.allowsHTTP != profile.allowsHTTP || old.unauthorized else { return }
         let credentialsChanged = old.profile.baseUrl != profile.baseUrl || old.profile.token != profile.token ||
             old.profile.credentialParamName != profile.credentialParamName || old.unauthorized
         changed(profile.id, clearCookies: credentialsChanged)

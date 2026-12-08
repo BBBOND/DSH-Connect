@@ -29,6 +29,7 @@ internal data class StoredProfile(
     val customUserAgent: Boolean = false,
     val openExternalLinksInBrowser: Boolean = true,
     val desktopSite: Boolean = false,
+    // 兼容旧配置键；现在表示允许此连接访问任意 HTTP 主机。
     val allowPrivateHttp: Boolean = false,
     val status: ProfileStatus = ProfileStatus.ok,
     val createdAt: String,

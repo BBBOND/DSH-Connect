@@ -105,7 +105,7 @@ object FailureMessages {
         FailureKind.NOT_FOUND -> "确认入口地址包含正确的前缀与结尾斜杠，例如 https://host/ui/。"
         FailureKind.REDIRECT_LOOP -> "检查反向代理是否把 /ui 反复重写到自身，以及 Cookie Path 是否匹配。"
         FailureKind.CLEARTEXT_BLOCKED ->
-            "设备或 WebView 拒绝了明文 HTTP。请确认连接已允许私有网络 HTTP；设备策略要求加密时请使用 HTTPS。"
+            "设备或 WebView 拒绝了明文 HTTP。请确认已为此连接启用明文 HTTP；设备策略要求加密时请使用 HTTPS。"
         FailureKind.SERVER -> "服务端暂时不可用；可稍后手动重试。"
         FailureKind.OFFLINE -> "页面与已输入内容会保留；恢复网络后手动重试，客户端不会自动重载。"
         FailureKind.RENDERER -> "当前页面输入不保证恢复；可重新创建 WebView。"

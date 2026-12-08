@@ -35,7 +35,7 @@ enum AppDiagnostics {
         网络：\(network)
         连接隔离：独立内存会话，加密 Cookie 快照
         已保存连接数：\(count)
-        HTTP：回环地址，或逐连接确认的私有地址；公网拒绝
+        HTTP：回环地址，或已逐连接明确允许的任意主机
         TLS：系统信任，不忽略证书错误
         说明：不含连接名称、地址、Token、Cookie 或页面内容。
         """

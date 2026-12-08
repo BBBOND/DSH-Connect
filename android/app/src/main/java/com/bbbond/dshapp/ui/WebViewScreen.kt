@@ -931,7 +931,7 @@ private fun BlockedCleartext(
         Box(Modifier.fillMaxSize().testTag("web_cleartext_blocked"), contentAlignment = Alignment.Center) {
             SWebPanel(Modifier.padding(horizontal = 24.dp)) {
                 SWebPanelTitle("已阻止明文 HTTP 连接")
-                SWebPanelBody("此连接的地址是 HTTP，但没有启用“允许私有网络明文”。HTTP 会暴露 Cookie 与页面内容。")
+                SWebPanelBody("此连接使用 HTTP，请在编辑页启用“允许此连接使用明文 HTTP”。HTTP 不加密 Cookie 与页面内容。")
                 Text(
                     baseUrl,
                     modifier = Modifier.fillMaxWidth(),

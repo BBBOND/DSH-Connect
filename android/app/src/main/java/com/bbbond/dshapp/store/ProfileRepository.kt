@@ -13,7 +13,6 @@ import com.bbbond.dshapp.token.NavigationPolicy
 import com.bbbond.dshapp.token.TokenUrl
 import com.bbbond.dshapp.token.TransientEntries
 import com.bbbond.dshapp.token.ScannedConnection
-import com.bbbond.dshapp.token.CleartextPolicy
 import com.bbbond.dshapp.token.UrlNormalizer
 import java.net.URI
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -220,9 +219,6 @@ class ProfileRepository private constructor(
         lastWriteError = null
         if (lastLoadError != null) return ScannedConnectionResult.SaveFailed
         val scanned = ScannedConnection.parse(raw) ?: return ScannedConnectionResult.InvalidCode
-        if (UrlNormalizer.cleartextPolicy(scanned.baseUrl, allowPrivateHttp = true) == CleartextPolicy.blockedPublic) {
-            return ScannedConnectionResult.PublicHttp
-        }
         val destination = URI(scanned.baseUrl)
         try {
             val existing = document?.profiles?.firstOrNull { stored ->

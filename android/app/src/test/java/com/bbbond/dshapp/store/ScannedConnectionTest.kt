@@ -37,7 +37,7 @@ class ScannedConnectionTest {
         val repo = ProfileRepository.forTesting(storage, cipher)
         val result = repo.importScannedConnection("http://192.168.2.10/ui/?token=scan-fixture-secret%2B%2F%3D") as ScannedConnectionResult.Saved
         assertTrue(result.created)
-        assertTrue(result.requiresPrivateHttpConsent)
+        assertTrue(result.requiresHttpConsent)
         assertFalse(result.profile.allowPrivateHttp)
         assertNull(repo.state.value.defaultProfileId)
         assertNull(result.profile.token)
@@ -78,13 +78,32 @@ class ScannedConnectionTest {
         assertEquals(launch, repo.savedEntryUrl(original.profile.id))
     }
 
-    @Test fun invalidAndPublicHttpCodesNeverWriteConfigurations() {
+    @Test fun invalidCodesNeverWriteConfigurations() {
         val storage = InMemoryVaultStorage()
         val repo = ProfileRepository.forTesting(storage, ScanCipher())
         assertEquals(ScannedConnectionResult.InvalidCode, repo.importScannedConnection(base))
-        assertEquals(ScannedConnectionResult.PublicHttp, repo.importScannedConnection("http://example.com/?token=fixture"))
         assertTrue(repo.profiles.isEmpty())
         assertEquals(0, storage.saveCount)
+    }
+
+    @Test fun publicHttpScansSaveWithoutImplicitConsentAndKeepLegacyStoredPermission() {
+        listOf("public.example.test", "8.8.8.8", "[2001:db8::1]").forEach { host ->
+            val storage = InMemoryVaultStorage()
+            val cipher = ScanCipher()
+            val repo = ProfileRepository.forTesting(storage, cipher)
+            val result = repo.importScannedConnection("http://$host/ui/?token=fixture") as ScannedConnectionResult.Saved
+            assertTrue(result.created && result.requiresHttpConsent)
+            assertFalse(result.profile.allowPrivateHttp)
+            assertNull(repo.state.value.defaultProfileId)
+            val allowed = result.profile.copy(allowPrivateHttp = true)
+            assertNotNull(repo.saveProfile(allowed, makeDefault = false))
+            val encoded = StoredVaultCodec.encode(requireNotNull(storage.document))
+            assertTrue(encoded.contains("\"allowPrivateHttp\":true"))
+            val restored = ProfileRepository.forTesting(storage, cipher)
+            assertTrue(restored.profiles.single().allowPrivateHttp)
+            val repeat = restored.importScannedConnection("http://$host/ui/?token=fixture") as ScannedConnectionResult.Saved
+            assertFalse(repeat.created || repeat.requiresHttpConsent)
+        }
     }
 
     @Test fun storageFailureDoesNotPublishTheScannedProfile() {

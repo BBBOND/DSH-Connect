@@ -69,9 +69,8 @@ targets:
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
         NSAppTransportSecurity:
-          NSAllowsArbitraryLoads: false
-          NSAllowsLocalNetworking: true
-          NSAllowsArbitraryLoadsInWebContent: true
+          # HTTP permission is enforced per profile before native and WebKit requests.
+          NSAllowsArbitraryLoads: true
   PacketTunnel:
     type: app-extension
     platform: iOS

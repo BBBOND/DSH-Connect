@@ -99,6 +99,20 @@ class HomeQuickScanInstrumentedTest {
         compose.onAllNodesWithText("添加连接").assertCountEquals(0)
     }
 
+    @Test fun publicHttpScanSavesButStillRequiresExplicitHttpConsent() {
+        scannerResult("http://public-scan.example.test/ui/?token=$token")
+        openHome()
+        hold("add_connection_empty")
+        TestSupport.waitForCondition { TestSupport.repo().profiles.size == 1 }
+        val profile = TestSupport.repo().profiles.single()
+        assertEquals("http://public-scan.example.test/ui/", profile.baseUrl)
+        assertFalse(profile.allowPrivateHttp)
+        assertNull(TestSupport.repo().state.value.defaultProfileId)
+        compose.waitForText("此地址使用 HTTP", substring = true)
+        compose.onNodeWithTag("bind_save").assertDoesNotExist()
+        compose.onNodeWithTag("web_content").assertDoesNotExist()
+    }
+
     @Test fun cancellingScannerKeepsEmptyHomeWithoutTriggeringNormalClick() {
         scannerResult(null)
         openHome()

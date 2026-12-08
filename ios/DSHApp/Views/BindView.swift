@@ -451,7 +451,7 @@ struct BindView: View {
                     makeDefault = repository.vault.defaultProfileID == p.id
                     networkMode = p.networkMode
                     favorite = p.isFavorite; desktopSite = p.usesDesktopSite
-                    openExternal = p.opensExternalLinks; allowPrivateHTTP = p.allowsPrivateHTTP
+                    openExternal = p.opensExternalLinks; allowPrivateHTTP = p.allowsHTTP
                 }
                 if let initialDraft {
                     urlText = initialDraft.url
@@ -794,9 +794,9 @@ struct BindView: View {
                 Toggle("桌面版网页", isOn: $desktopSite).accessibilityIdentifier("desktopSiteToggle").padding(13)
                 if URLComponents(string: urlText)?.scheme?.lowercased() == "http" {
                     Divider()
-                    Toggle("允许此私有地址使用明文 HTTP", isOn: $allowPrivateHTTP)
+                    Toggle("允许此连接使用明文 HTTP", isOn: $allowPrivateHTTP)
                         .accessibilityIdentifier("privateHTTPToggle").padding(13)
-                    Text("HTTP 不加密 Cookie 和网页内容。公网 HTTP 始终拒绝；设备回环地址无需确认。")
+                    Text("HTTP 不加密 Cookie 和网页内容。开启后不限制 IP 段或域名；设备回环地址无需确认。")
                         .font(.footnote).foregroundStyle(.secondary).padding([.horizontal, .bottom], 13)
                 }
             }
@@ -920,8 +920,8 @@ struct BindView: View {
         p.favorite = favorite; p.desktopSite = desktopSite
         p.openExternalLinksInBrowser = openExternal; p.allowPrivateHttp = allowPrivateHTTP
         p.trustedCertFingerprint = nil; p.trustedOrigin = nil
-        guard ConnectionPolicy.allows(p.baseUrl, privateHTTP: p.allowsPrivateHTTP) else {
-            failureText = "仅允许 HTTPS，或明确同意的私有网络 HTTP；公网 HTTP 不可用。"
+        guard ConnectionPolicy.allows(p.baseUrl, allowHTTP: p.allowsHTTP) else {
+            failureText = "请开启“允许此连接使用明文 HTTP”后再保存。"
             failureCanForce = false
             return
         }
@@ -963,7 +963,7 @@ struct BindView: View {
                       latest.isFavorite == originalProfile.isFavorite,
                       latest.usesDesktopSite == originalProfile.usesDesktopSite,
                       latest.opensExternalLinks == originalProfile.opensExternalLinks,
-                      latest.allowsPrivateHTTP == originalProfile.allowsPrivateHTTP,
+                      latest.allowsHTTP == originalProfile.allowsHTTP,
                       latest.credentialParamName == originalProfile.credentialParamName,
                       latest.trustedCertFingerprint == originalProfile.trustedCertFingerprint,
                       latest.trustedOrigin == originalProfile.trustedOrigin else {

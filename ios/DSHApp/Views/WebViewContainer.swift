@@ -59,8 +59,8 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
         Self.sessions.add(self)
         startupTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            guard ConnectionPolicy.allows(profile.baseUrl, privateHTTP: profile.allowsPrivateHTTP) else {
-                loading = false; banner = "此 HTTP 地址未获允许，请编辑连接确认私有网络 HTTP，或改用 HTTPS。"; return
+            guard ConnectionPolicy.allows(profile.baseUrl, allowHTTP: profile.allowsHTTP) else {
+                loading = false; banner = "此 HTTP 地址未获允许，请在编辑页开启“允许此连接使用明文 HTTP”。"; return
             }
             do {
                 let rules = try ConnectionPolicy.contentRules(for: profile)
@@ -181,7 +181,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
             decisionHandler(.cancel); banner = "已阻止可信来源之外的下载"; return
         }
         if ConnectionPolicy.sameOrigin(url.absoluteString, base: profile.baseUrl),
-           ConnectionPolicy.allows(url.absoluteString, privateHTTP: profile.allowsPrivateHTTP) {
+           ConnectionPolicy.allows(url.absoluteString, allowHTTP: profile.allowsHTTP) {
             if action.shouldPerformDownload { decisionHandler(.download) }
             else if action.targetFrame == nil { decisionHandler(.cancel); webView.load(action.request) }
             else { decisionHandler(.allow) }
@@ -200,7 +200,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
         }
         guard
               ConnectionPolicy.sameOrigin(url.absoluteString, base: profile.baseUrl),
-              ConnectionPolicy.allows(url.absoluteString, privateHTTP: profile.allowsPrivateHTTP) else {
+              ConnectionPolicy.allows(url.absoluteString, allowHTTP: profile.allowsHTTP) else {
             decisionHandler(.cancel); return
         }
         if response.isForMainFrame, let http = response.response as? HTTPURLResponse {

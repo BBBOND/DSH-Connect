@@ -159,10 +159,9 @@ fun ProfileListScreen(
                 is ScannedConnectionResult.Saved -> {
                     selectedProfileId = imported.profile.id
                     val saved = context.getString(if (imported.created) R.string.scan_created else R.string.scan_existing)
-                    if (imported.requiresPrivateHttpConsent) saved + context.getString(R.string.scan_private_http_consent) else saved
+                    if (imported.requiresHttpConsent) saved + context.getString(R.string.scan_http_consent) else saved
                 }
                 ScannedConnectionResult.InvalidCode -> context.getString(R.string.scan_invalid)
-                ScannedConnectionResult.PublicHttp -> context.getString(R.string.scan_public_http)
                 ScannedConnectionResult.SaveFailed -> context.getString(R.string.scan_save_failed)
             }
             scope.launch { snackbar.showSnackbar(message) }

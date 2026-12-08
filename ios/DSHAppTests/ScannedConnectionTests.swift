@@ -9,19 +9,20 @@ struct ScannedConnectionTests {
         #expect(profile.baseUrl == "https://example.com/ui/?view=chat")
         #expect(profile.token == "fixture+key")
         #expect(profile.name == "example.com")
-        #expect(!profile.allowsPrivateHTTP)
+        #expect(!profile.allowsHTTP)
     }
 
-    @Test(arguments: ["not a link", "https://example.com/", "https://example.com/?token=", "https://example.com/?token=a&TOKEN=b", "file:///tmp/a?token=a", "https://user:pass@example.com/?token=a", "http://example.com/?token=a"])
+    @Test(arguments: ["not a link", "https://example.com/", "https://example.com/?token=", "https://example.com/?token=a&TOKEN=b", "file:///tmp/a?token=a", "https://user:pass@example.com/?token=a"])
     func refusesInvalidOrUnsupportedCodes(_ raw: String) {
         #expect(throws: (any Error).self) { try ScannedConnection.makeProfile(raw) }
     }
 
-    @Test func savesPrivateHTTPWithoutGrantingCleartextConsent() throws {
+    @Test(arguments: ["192.168.2.10", "example.com", "8.8.8.8", "[2001:db8::1]"])
+    func savesAnyHTTPWithoutGrantingCleartextConsent(_ host: String) throws {
         let repository = ProfileRepository(load: { .empty }, save: { _ in })
-        let result = try repository.importScannedConnection("http://192.168.2.10/ui/?token=fixture")
-        #expect(result.created && result.requiresPrivateHTTPConsent)
-        #expect(!result.profile.allowsPrivateHTTP)
+        let result = try repository.importScannedConnection("http://\(host)/ui/?token=fixture")
+        #expect(result.created && result.requiresHTTPConsent)
+        #expect(!result.profile.allowsHTTP)
         #expect(repository.defaultProfile == nil)
     }
 

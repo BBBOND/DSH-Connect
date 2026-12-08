@@ -75,7 +75,7 @@ import java.time.Instant
  * - 启动令牌加密保存在本机（DataStore 只存密文信封），Profile/日志不出现明文；
  *   后续打开连接会解密并复用，服务端撤销后仍需要更新新令牌；
  * - 不自动读取剪贴板，只有用户点“从剪贴板粘贴”才读取；
- * - 明文 HTTP 必须由用户显式勾选同意，且只接受私有网络地址/本机名称，不自动放行；
+ * - 明文 HTTP 必须由用户显式勾选同意，授权后允许任意合法主机，不自动放行；
  * - 保存前检查 token 是否混入 path/query，`#` 片段不写入 baseUrl；
  * - 编辑导致 Origin/路径变化时提示可能需要重新认证；
  * - 与其他连接同主机时提示 Cookie 不按端口隔离。
@@ -262,15 +262,15 @@ fun BindScreen(
             return
         }
         when (UrlNormalizer.cleartextPolicy(baseUrl, allowPrivateHttp)) {
-            CleartextPolicy.blockedPublic -> {
-                error = "明文 HTTP 只允许私有网络地址或本机名称（如 192.168.x.x、10.x.x.x、nas.local）。公网地址请使用 HTTPS。"
+            CleartextPolicy.blockedInvalid -> {
+                error = "地址无效：仅支持完整的 HTTP 或 HTTPS 地址。"
                 return
             }
             CleartextPolicy.blockedNotConfirmed -> {
-                error = "HTTP 不加密，只应在受信任的私有网络使用。请先勾选“允许使用明文 HTTP 连接此私有地址”。"
+                error = "请先勾选“我了解风险，允许此连接使用明文 HTTP”。"
                 return
             }
-            CleartextPolicy.secure, CleartextPolicy.allowedPrivate -> Unit
+            CleartextPolicy.secure, CleartextPolicy.allowedHttp -> Unit
         }
         // 重新绑定本身就是“重新认证”流程，不再叠加二次确认；普通编辑改地址才提示。
         if (!confirmedChange && addressChanged && !rebind) {
@@ -523,12 +523,12 @@ fun BindScreen(
                         )
                         if (isHttp) {
                             BindCheckRow(
-                                title = "我了解风险，允许使用明文 HTTP 连接此私有地址",
+                                title = "我了解风险，允许此连接使用明文 HTTP",
                                 checked = allowPrivateHttp,
                                 onCheckedChange = { allowPrivateHttp = it },
                                 tag = "bind_http_consent",
                             )
-                            SCardParagraph("HTTP 会暴露 Cookie 和页面内容，只应在受信任的局域网使用。", danger = true)
+                            SCardParagraph("HTTP 不加密 Cookie 和页面内容。开启后允许此连接访问任意 HTTP 地址，不限制 IP 段或域名。", danger = true)
                         }
                     }
 

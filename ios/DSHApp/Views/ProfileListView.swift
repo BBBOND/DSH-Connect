@@ -290,12 +290,10 @@ struct ProfileListView: View {
         do {
             let result = try repository.importScannedConnection(raw)
             let saved = result.created ? "连接配置已保存。可在首页编辑名称或打开工作区。" : "此连接已存在，已保留原有配置。"
-            scanNotice = result.requiresPrivateHTTPConsent
-                ? "\(saved) 此地址使用局域网 HTTP，打开前请在编辑页确认允许。" : saved
+            scanNotice = result.requiresHTTPConsent
+                ? "\(saved) 此地址使用 HTTP，打开前请在编辑页确认允许。" : saved
         } catch ScannedConnection.ImportError.invalidCode {
             scanNotice = "这不是有效的 DSH 启动二维码，需要包含唯一且非空的 Token。未创建连接。"
-        } catch ScannedConnection.ImportError.publicHTTP {
-            scanNotice = "不支持公网 HTTP 地址，请使用 HTTPS 启动二维码。未创建连接。"
         } catch {
             scanNotice = "保存失败，请检查设备解锁状态后重试。未修改已有连接。"
         }
@@ -671,7 +669,7 @@ struct ProfileListView: View {
                                            makeDefault: repository.vault.defaultProfileID == profile.id,
                                            networkMode: profile.networkMode, favorite: profile.isFavorite,
                                            desktopSite: profile.usesDesktopSite, openExternal: profile.opensExternalLinks,
-                                           allowPrivateHTTP: profile.allowsPrivateHTTP)
+                                           allowPrivateHTTP: profile.allowsHTTP)
                 draftDirty = false
                 editingID = profile.id
             }

@@ -68,7 +68,7 @@ Android V1 已按设计文档的主边界重做，并按用户后续明确要求
 - 文件上传成功/多选、SAF 保存 UI/通知：尚未完整验收。Blob 下载不再提供外部浏览器兜底；安全消息通道不支持时提示升级 WebView。
 - 真正杀 Renderer 进程、手势导航/预测性返回、TalkBack/字体放大/对比度/性能基线：未执行。
 - Android 17 `ACCESS_LOCAL_NETWORK` 运行时权限：目标 SDK 36 未涉及，设备也不具备。
-- 明文 HTTP：`network_security_config` 的 `base-config` 当前为 `cleartextTrafficPermitted=true`，并非仅允许 localhost/127.0.0.1/10.0.2.2。应用层 `CleartextGate`/`UrlNormalizer` 负责边界：HTTPS 放行；回环 HTTP 视为设备内部地址；其他 HTTP 必须是私有目标且逐连接勾选 `allowPrivateHttp`，公网 HTTP 一律拒绝；WebView 中的明文请求还须与已选连接精确同源。系统级放行会产生 lint `InsecureBaseConfiguration` warning；这是已知安全边界，不能写成“局域网 HTTP 不能加载”或据桩测试宣称真实局域网链路已验证。
+- 明文 HTTP：`network_security_config` 的 `base-config` 当前为 `cleartextTrafficPermitted=true`，并非仅允许 localhost/127.0.0.1/10.0.2.2。应用层 `CleartextGate`/`UrlNormalizer` 负责边界：HTTPS 放行；回环 HTTP 视为设备内部地址；其他 HTTP 必须逐连接勾选 `allowPrivateHttp`，授权后允许任意合法主机，不限制 IP 段或域名后缀（2026-12-08 调整）；WebView 中的明文请求还须与已选连接精确同源。系统级放行会产生 lint `InsecureBaseConfiguration` warning；这是已知安全边界，不能写成“局域网 HTTP 不能加载”或据桩测试宣称真实局域网链路已验证。
 - `MULTI_PROFILE` 的实际可用性依赖设备 WebView 内核；设置页显示实际策略。共享回退下同主机多连接无法保证账号隔离。
 - 不支持 HTTP Basic/Digest 等原生用户名、密码认证。WebView 的认证回调缺少挑战 URL、scheme、port 与主框架标记，无法证明挑战的精确 Origin，因此一律取消；不弹出密码框、不保存密码、不调用 `HttpAuthHandler.proceed`。原生下载也不提交 HTTP 密码凭据或重试密码认证。DSH Token/Cookie 与网页表单登录保留；密码挑战不触发保存令牌的恢复。
 - 手动拖拽排序未实现；列表按“收藏 → 最近访问 → 名称”稳定排序。

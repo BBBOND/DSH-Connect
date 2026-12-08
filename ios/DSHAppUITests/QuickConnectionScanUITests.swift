@@ -68,6 +68,22 @@ final class QuickConnectionScanUITests: XCTestCase {
         XCTAssertFalse(app.webViews.firstMatch.exists, "扫码不设置默认连接或自动打开")
     }
 
+    func testPublicHTTPScanSavesAndLeavesConsentOff() {
+        let app = launch(result: "http://public-scan.example.test/ui/?token=fixture")
+        app.buttons["emptyAddProfile"].press(forDuration: 0.7)
+        XCTAssertTrue(app.alerts["扫码添加连接"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "此地址使用 HTTP")).firstMatch.exists)
+        app.alerts.buttons["确定"].tap()
+        XCTAssertTrue(app.buttons["open_public-scan.example.test"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        app.buttons["menuRow_public-scan.example.test"].tap()
+        app.buttons["edit_public-scan.example.test"].tap()
+        let toggle = app.switches["privateHTTPToggle"]
+        for _ in 0..<6 where !toggle.isHittable { app.scrollViews.firstMatch.swipeUp() }
+        XCTAssertTrue(toggle.isHittable)
+        XCTAssertEqual(toggle.value as? String, "0")
+    }
+
     func testInvalidCodeDoesNotCreateConnection() {
         let app = launch(result: "https://qr-check.example.com/?token=a&TOKEN=b")
         app.buttons["addProfile"].press(forDuration: 0.7)

@@ -23,18 +23,18 @@ data class NormalizedUrl(
     val hadFragment: Boolean = false,
 )
 
-/** HTTP 明文策略：默认拒绝；仅允许用户显式确认的私有网络 HTTP。 */
+/** HTTP 明文策略：按连接显式授权，不限制 IP 范围或域名后缀。 */
 enum class CleartextPolicy {
     /** https，正常放行。 */
     secure,
 
-    /** http + 显式 allowPrivateHttp + 私有地址，按用户确认放行。 */
-    allowedPrivate,
+    /** http + 显式用户授权，任意合法主机均可访问。 */
+    allowedHttp,
 
-    /** http 公网地址：即使勾选 allowPrivateHttp 也拒绝。 */
-    blockedPublic,
+    /** 地址无效或不是 http(s)。 */
+    blockedInvalid,
 
-    /** http 私有地址但用户未显式确认。 */
+    /** http，但用户未显式确认。 */
     blockedNotConfirmed,
 }
 
@@ -159,22 +159,20 @@ object UrlNormalizer {
         null
     }
 
-    /**
-     * HTTP 明文是否可用：https 恒可用；http 必须显式确认且目标是私有网络地址。
-     * 公网 HTTP 无论是否勾选都不放行（设计文档 §11.2）。
-     */
+    /** allowPrivateHttp 沿用旧配置字段的命名；授权后不再检查 IP 段或域名后缀。 */
     fun cleartextPolicy(url: String, allowPrivateHttp: Boolean): CleartextPolicy {
-        val scheme = scheme(url) ?: return CleartextPolicy.blockedPublic
+        val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return CleartextPolicy.blockedInvalid
+        val scheme = uri.scheme?.lowercase(Locale.ROOT)
+        if (scheme !in setOf("http", "https") || uri.host.isNullOrEmpty() || uri.rawUserInfo != null ||
+            uri.port !in -1..65535 || (uri.port == -1 && explicitPortWritten(uri.rawAuthority.orEmpty()))
+        ) return CleartextPolicy.blockedInvalid
         if (scheme == "https") return CleartextPolicy.secure
-        if (scheme != "http") return CleartextPolicy.blockedPublic
-        val host = host(url) ?: return CleartextPolicy.blockedPublic
-        if (!isPrivateHost(host)) return CleartextPolicy.blockedPublic
-        return if (allowPrivateHttp) CleartextPolicy.allowedPrivate else CleartextPolicy.blockedNotConfirmed
+        return if (allowPrivateHttp) CleartextPolicy.allowedHttp else CleartextPolicy.blockedNotConfirmed
     }
 
     fun allowsCleartext(url: String, allowPrivateHttp: Boolean): Boolean = when (cleartextPolicy(url, allowPrivateHttp)) {
-        CleartextPolicy.secure, CleartextPolicy.allowedPrivate -> true
-        CleartextPolicy.blockedPublic, CleartextPolicy.blockedNotConfirmed -> false
+        CleartextPolicy.secure, CleartextPolicy.allowedHttp -> true
+        CleartextPolicy.blockedInvalid, CleartextPolicy.blockedNotConfirmed -> false
     }
 
     /** 是否为禁止持久化/转发的敏感 query 参数名。 */
@@ -199,76 +197,10 @@ object UrlNormalizer {
         return if (kept.isEmpty()) head else "$head?${kept.joinToString("&")}"
     }
 
-    /**
-     * 私有/本地网络判定（不做 DNS 解析，只按字面量）。覆盖 RFC1918、回环、链路本地、
-     * CGNAT/ Tailscale 100.64/10、IPv6 ULA/链路本地，以及单标签 mDNS 名称与常见内网后缀。
-     */
-    fun isPrivateHost(rawHost: String): Boolean {
-        val host = rawHost.trim().removePrefix("[").removeSuffix("]").trimEnd('.').lowercase(Locale.ROOT)
-        if (host.isEmpty()) return false
-        if (host == "localhost" || host.endsWith(".localhost")) return true
-        if (host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".internal") ||
-            host.endsWith(".localdomain") || host.endsWith(".intranet") || host.endsWith(".home.arpa") ||
-            host.endsWith(".ts.net") || host.endsWith(".tailnet")
-        ) {
-            return true
-        }
-        // 接受单标签内网名，排除可能被浏览器按其他进制解释的数字地址。
-        if (!host.contains('.') && !host.contains(':')) {
-            return !host.all(Char::isDigit) &&
-                !(host.startsWith("0x") && host.drop(2).all { it in '0'..'9' || it in 'a'..'f' })
-        }
-        parseIpv4(host)?.let { return it.isPrivate }
-        return isPrivateIpv6(host)
-    }
-
     private data class QueryPair(val raw: String, val name: String, val nameLower: String, val value: String?)
 
     private fun decode(encoded: String): String? =
         runCatching { URLDecoder.decode(encoded, "UTF-8") }.getOrNull()
-
-    private data class Ipv4(val octets: IntArray) {
-        val isPrivate: Boolean
-            get() {
-                val a = octets[0]
-                val b = octets[1]
-                return a == 10 ||
-                    (a == 172 && b in 16..31) ||
-                    (a == 192 && b == 168) ||
-                    a == 127 ||
-                    (a == 169 && b == 254) ||
-                    (a == 100 && b in 64..127)
-            }
-    }
-
-    private fun parseIpv4(host: String): Ipv4? {
-        val parts = host.split('.')
-        if (parts.size != 4) return null
-        val octets = IntArray(4)
-        for ((index, part) in parts.withIndex()) {
-            if (part.isEmpty() || part.length > 3 || part.any { !it.isDigit() } ||
-                part.length > 1 && part.startsWith('0')
-            ) return null
-            val value = part.toIntOrNull() ?: return null
-            if (value !in 0..255) return null
-            octets[index] = value
-        }
-        return Ipv4(octets)
-    }
-
-    private fun isPrivateIpv6(host: String): Boolean {
-        if (!host.contains(':')) return false
-        val normalized = host.lowercase(Locale.ROOT)
-        if (normalized == "::1" || normalized == "0:0:0:0:0:0:0:1") return true
-        // 仅按字面量前缀判断，避免任何 DNS 解析。
-        val firstGroup = normalized.substringBefore(':').ifEmpty { "0" }
-        val first = firstGroup.toIntOrNull(16) ?: return false
-        return when {
-            first and 0xFE00 == 0xFC00 -> true // fc00::/7 ULA
-            first and 0xFFC0 == 0xFE80 -> true // fe80::/10 链路本地
-            else -> false
-        }
-    }
 
     /** authority 在 host 之后是否显式写了端口但解析不出数字（IPv6 需跳过 ]）。 */
     private fun explicitPortWritten(authority: String): Boolean {

@@ -627,7 +627,7 @@ private fun buildDiagnosticsReport(
         appendLine("设备: ${Build.MANUFACTURER} ${Build.MODEL}")
         appendLine("网络: $network")
         appendLine("连接隔离: $isolation")
-        appendLine("明文 HTTP: 仅本机回环地址（构建配置）")
+        appendLine("明文 HTTP: 回环地址，或已逐连接明确允许的任意主机")
         appendLine("已保存连接数: $profileCount")
         append("说明: 本报告不含连接名称、URL、Token、Cookie 或页面内容。")
     }

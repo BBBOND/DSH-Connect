@@ -108,7 +108,7 @@ DSH Connect 使用 DeepSeek Harness 提供的工作区和运行时。已有 DSH 
 
 地址应与终端打印的公开启动地址一致，保留端口和路径前缀。服务挂在域名根路径时不要自行添加 `/ui/`。
 
-Android 重复扫描同一地址与相同令牌时保留原有配置；不同令牌会创建独立配置。扫码不会替你确认明文 HTTP：私有 HTTP 地址保存后，仍需在编辑页明确允许，公网 HTTP 一律拒绝。iOS 工作台贴边短条的位置会在调整后记住。
+Android 重复扫描同一地址与相同令牌时保留原有配置；不同令牌会创建独立配置。扫码不会替你确认明文 HTTP：任意 HTTP 地址都可以保存，打开前仍需在编辑页开启“允许此连接使用明文 HTTP”。开启后不再限制 IP 段或域名后缀，包括公网 IPv4、IPv6 和任意合法域名。iOS 工作台贴边短条的位置会在调整后记住。
 
 ## 构建
 
@@ -199,7 +199,7 @@ ANDROID_SERIAL=emulator-5554 ./gradlew :app:connectedDebugAndroidTest
 
 - Android：非敏感 Profile 字段（不含 Token/Cookie/密码）在 Preferences DataStore；WebView Cookie、LocalStorage、IndexedDB 由 Chromium 按 WebView Profile 管理。
 - Android：启动令牌使用 Keystore 加密并以密文保存在 DataStore。重启后先打开稳定的 `baseUrl`，主框架返回 401 时尝试用已保存的令牌恢复一次。旧 AES 库迁移成功后才删除，失败则保留并提示。
-- TLS 默认按系统信任验证；任何证书错误都拒绝连接，不提供忽略/继续入口，也不持久化“信任指纹”。Android NSC 的 `base-config` 当前为 `cleartextTrafficPermitted=true`，应用层由 `CleartextGate`/`UrlNormalizer` 划界：HTTPS 放行；回环 HTTP 视为设备内部地址；其他 HTTP 必须是私有目标且逐连接勾选同意，公网 HTTP 一律拒绝，WebView 明文请求还须与连接精确同源。系统级放行会产生 lint `InsecureBaseConfiguration` warning，需作为已知安全边界保留。添加局域网 HTTP 连接时，使用私有 IP 或内网名称并勾选该连接的明文 HTTP 同意开关；公网连接地址使用 HTTPS。
+- TLS 默认按系统信任验证；任何证书错误都拒绝连接，不提供忽略/继续入口，也不持久化“信任指纹”。Android NSC 的 `base-config` 当前为 `cleartextTrafficPermitted=true`，应用层由 `CleartextGate`/`UrlNormalizer` 划界：HTTPS 放行；回环 HTTP 视为设备内部地址；其他 HTTP 须逐连接勾选同意，开启后允许任意合法主机，不限制 IP 段或域名后缀；WebView 明文请求还须与连接精确同源。系统级放行会产生 lint `InsecureBaseConfiguration` warning，需作为已知安全边界保留。添加 HTTP 连接时，在编辑页明确开启该连接的明文 HTTP 开关。旧配置键 `allowPrivateHttp` 保持兼容，现在表示允许任意 HTTP 主机。iOS 系统层允许原生和 WebKit 明文传输，应用层在导航、校验与下载前检查此授权；HTTPS 证书仍按系统信任校验。
 - 文件上传/下载走 SAF；下载只允许与连接精确同源，逐跳校验重定向，跨源立即中止且不转发 Cookie。日志和诊断不记录 URL 查询参数、Token、Cookie 或网页内容。
 - “打开文件”的缓存副本以 24 小时为过期阈值，在下次准备缓存时清理，并非到期自动销毁。文件的临时只读 URI 授权由 Android 管理，通常随接收方 Activity 栈结束而失效，与缓存阈值不同；不会在退出工作台时删除仍可能被查看器读取的副本。
 - iOS 使用 Keychain/AES 整库加密与独立内存 WebKit 会话，加密 Cookie 快照提供冷启动恢复；LocalStorage/IndexedDB 不跨会话持久化。打开连接先使用稳定地址和 Cookie，主框架 401 时最多恢复一次保存令牌。证书错误直接拒绝，历史应用内指纹信任不再生效。

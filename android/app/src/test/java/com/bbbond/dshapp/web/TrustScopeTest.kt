@@ -51,6 +51,21 @@ class TrustScopeTest {
     }
 
     @Test
+    fun arbitraryHttpOriginsStillCannotShareCookiesOrDownloads() {
+        val origin = TrustScope.from("http://public.example.test:8048/ui/")!!
+        assertFalse(CleartextGate.allowed("http://public.example.test/", false))
+        assertTrue(CleartextGate.allowed("http://public.example.test/", true))
+        assertTrue(CleartextGate.allowed("http://8.8.8.8/", true))
+        assertTrue(CleartextGate.allowed("http://[2001:db8::1]/", true))
+        assertTrue(CleartextGate.allowed("http://127.0.0.1/", false))
+        assertTrue(CleartextGate.allowsWebRequest("http://public.example.test:8048/file", origin, true))
+        assertFalse(CleartextGate.allowsWebRequest("http://public.example.test:8049/file", origin, true))
+        assertFalse(CleartextGate.allowsWebRequest("http://other.example.test:8048/file", origin, true))
+        assertFalse(CleartextGate.allowsWebRequest("http://public.example.test:8048/file", origin, false))
+        assertFalse(CleartextGate.allowed("http://user:pass@public.example.test/", true))
+    }
+
+    @Test
     fun navigationDecisionMatrix() {
         fun decide(url: String, gesture: Boolean = false, mainFrame: Boolean = true, external: Boolean = true) =
             NavigationRules.decide(url, scope, mainFrame, gesture, external)

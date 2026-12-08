@@ -38,13 +38,14 @@ struct ConnectionProfile: Codable, Equatable, Identifiable, Sendable {
     var lastOpenedAt: String?
     var desktopSite: Bool?
     var openExternalLinksInBrowser: Bool?
+    // 兼容旧存储键；授权后允许任意合法 HTTP 主机。
     var allowPrivateHttp: Bool?
 
     var networkMode: ConnectionMode { connectionMode ?? .direct }
     var isFavorite: Bool { favorite ?? false }
     var usesDesktopSite: Bool { desktopSite ?? false }
     var opensExternalLinks: Bool { openExternalLinksInBrowser ?? true }
-    var allowsPrivateHTTP: Bool { allowPrivateHttp ?? false }
+    var allowsHTTP: Bool { allowPrivateHttp ?? false }
 
     init(
         id: String = UUID().uuidString,

@@ -1,5 +1,6 @@
 package com.bbbond.dshapp.web
 
+import com.bbbond.dshapp.token.CleartextPolicy
 import com.bbbond.dshapp.token.UrlNormalizer
 import java.net.URI
 
@@ -7,18 +8,19 @@ import java.net.URI
  * 承载前的明文 HTTP 闸门（设计 §4.3 / §11.2）。
  *
  * - https：放行；
- * - 回环地址（127.0.0.0/8、::1、localhost）：视为设备内部地址，不要求“私有网络明文”开关；
- * - 其他 http：必须显式勾选 `allowPrivateHttp` 且为私有地址；公网 http 一律拒绝。
+ * - 回环地址（127.0.0.0/8、::1、localhost）：视为设备内部地址，不要求明文 HTTP 开关；
+ * - 其他 http：必须显式勾选 `allowPrivateHttp`；授权后不限制 IP 范围或域名。
  *
  * Android 的系统配置提供明文传输能力，连接入口和 WebView 请求使用此策略判断。
  */
 object CleartextGate {
     fun allowed(baseUrl: String, allowPrivateHttp: Boolean): Boolean {
-        val scheme = schemeOf(baseUrl) ?: return false
-        if (scheme == "https") return true
-        if (scheme != "http") return false
-        if (isLoopbackHost(hostOf(baseUrl))) return true
-        return UrlNormalizer.allowsCleartext(baseUrl, allowPrivateHttp)
+        return when (UrlNormalizer.cleartextPolicy(baseUrl, allowPrivateHttp)) {
+            CleartextPolicy.secure,
+            CleartextPolicy.allowedHttp -> true
+            CleartextPolicy.blockedNotConfirmed -> isLoopbackHost(hostOf(baseUrl))
+            CleartextPolicy.blockedInvalid -> false
+        }
     }
 
     /** WebView 中的明文请求必须与已选连接精确同源。 */

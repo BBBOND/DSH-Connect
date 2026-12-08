@@ -6,44 +6,39 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/// 入口 URL 与明文策略（设计 §4.3 / §11.2）：不信任公网 HTTP、私有网判定按字面量、
-/// fragment 与认证类参数不进入可持久化 baseUrl。
+/// HTTP 由逐连接授权决定；地址规范化与凭据剥离保持独立。
 class UrlNormalizerTest {
     @Test
-    fun cleartextPolicyRequiresExplicitConsentForPrivateHosts() {
-        assertEquals(CleartextPolicy.secure, UrlNormalizer.cleartextPolicy("https://dsh.example.com/ui/", false))
-        assertEquals(
-            CleartextPolicy.blockedNotConfirmed,
-            UrlNormalizer.cleartextPolicy("http://192.168.50.9:8017/ui/", false),
-        )
-        assertEquals(
-            CleartextPolicy.allowedPrivate,
-            UrlNormalizer.cleartextPolicy("http://192.168.50.9:8017/ui/", true),
-        )
-    }
-
-    @Test
-    fun cleartextPolicyBlocksPublicHttpEvenWithConsent() {
-        assertEquals(
-            CleartextPolicy.blockedPublic,
-            UrlNormalizer.cleartextPolicy("http://dsh.example.com/ui/", true),
-        )
-        assertEquals(
-            CleartextPolicy.blockedPublic,
-            UrlNormalizer.cleartextPolicy("http://8.8.8.8/ui/", true),
-        )
-        assertFalse(UrlNormalizer.allowsCleartext("http://example.com/", true))
-    }
-
-    @Test
-    fun privateHostClassification() {
+    fun httpConsentAllowsAnyHostWithoutAddressClassification() {
         listOf(
-            "127.0.0.1", "10.1.2.3", "172.16.0.1", "172.31.255.254", "192.168.1.1",
-            "169.254.1.1", "100.64.0.1", "100.127.255.254", "localhost", "dsh",
-            "nas.local", "host.lan", "dsh.tailnet.ts.net", "::1", "fd00::1", "fe80::1",
-        ).forEach { assertTrue("应为私有地址: $it", UrlNormalizer.isPrivateHost(it)) }
-        listOf("8.8.8.8", "100.128.0.1", "172.15.0.1", "172.32.0.1", "example.com", "dsh.example.com", "2001:db8::1")
-            .forEach { assertFalse("不应判定为私有: $it", UrlNormalizer.isPrivateHost(it)) }
+            "192.168.50.9", "10.1.2.3", "100.64.0.1", "nas.local", "dsh",
+            "dsh.example.com", "8.8.8.8", "172.32.0.1", "100.128.0.1",
+            "192.168.1.1.example.com", "[fd00::1]", "[2001:db8::1]",
+        ).forEach { host ->
+            val url = "http://$host:8048/ui/"
+            assertEquals(host, CleartextPolicy.blockedNotConfirmed, UrlNormalizer.cleartextPolicy(url, false))
+            assertEquals(host, CleartextPolicy.allowedHttp, UrlNormalizer.cleartextPolicy(url, true))
+            assertTrue(UrlNormalizer.allowsCleartext(url, true))
+        }
+        assertEquals(CleartextPolicy.secure, UrlNormalizer.cleartextPolicy("https://dsh.example.com/", false))
+    }
+
+    @Test
+    fun consentDoesNotAllowInvalidURLsOrUnsupportedSchemes() {
+        listOf("not a url", "http:///ui/", "file:///tmp/a", "ftp://example.com/",
+            "http://user:pass@example.com/", "http://example.com:99999/",
+            "http://example.com:/")
+            .forEach { url ->
+                assertEquals(url, CleartextPolicy.blockedInvalid, UrlNormalizer.cleartextPolicy(url, true))
+                assertFalse(UrlNormalizer.allowsCleartext(url, true))
+            }
+    }
+
+    @Test
+    fun httpPolicyDoesNotApplyLaunchTokenParsingToResourceQueries() {
+        val resource = "http://public.example.test/api/?token=a&token=b"
+        assertEquals(CleartextPolicy.allowedHttp, UrlNormalizer.cleartextPolicy(resource, true))
+        assertNull("启动链接仍拒绝重复 Token", UrlNormalizer.normalize(resource))
     }
 
     @Test

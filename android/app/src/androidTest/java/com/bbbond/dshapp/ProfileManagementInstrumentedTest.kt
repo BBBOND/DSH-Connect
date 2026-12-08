@@ -102,6 +102,25 @@ class ProfileManagementInstrumentedTest {
     }
 
     @Test
+    fun publicHttpCanBeSavedAfterExplicitConsent() {
+        launch()
+        compose.waitForTag("add_connection_toolbar")
+        compose.onNodeWithTag("add_connection_toolbar").performClick()
+        compose.waitForTag("bind_save")
+        compose.fillField("bind_url", "http://public-http.example.test/ui/")
+        compose.fillField("bind_name", "HTTP 授权测试")
+        compose.onNodeWithTag("bind_save").performClick()
+        compose.waitForTag("bind_error")
+        assertTrue(TestSupport.repo().profiles.isEmpty())
+        compose.onNodeWithTag("bind_http_consent").performScrollTo().performClick()
+        compose.onNodeWithTag("bind_save").performClick()
+        TestSupport.waitForCondition { TestSupport.repo().profiles.size == 1 }
+        val saved = TestSupport.repo().profiles.single()
+        assertEquals("http://public-http.example.test/ui/", saved.baseUrl)
+        assertTrue(saved.allowPrivateHttp)
+    }
+
+    @Test
     fun separateTokenInput_savedEncryptedWithoutPlaintext() {
         TestSupport.seed(TestSupport.profile("seed", "已有", "${other!!.origin}/ui/"))
         launch()

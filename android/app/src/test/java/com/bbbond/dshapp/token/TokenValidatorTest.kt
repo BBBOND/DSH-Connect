@@ -57,15 +57,14 @@ class TokenValidatorTest {
     }
 
     @Test
-    fun performsPrivateHttpValidationOnlyWithConsent() = runBlocking {
+    fun performsHttpValidationForAnyHostOnlyWithConsent() = runBlocking {
         var connectionAttempts = 0
         val probe = validator { connectionAttempts++; 200 }
-        val lan = "http://192.168.1.42:8048/"
-        assertEquals(ValidationResultKind.blocked, probe.validate(lan).kind)
-        assertEquals(ValidationResultKind.blocked, probe.validate("http://example.test/", allowPrivateHttp = true).kind)
+        val urls = listOf("http://192.168.1.42:8048/", "http://example.test/", "http://8.8.8.8/", "http://[2001:db8::1]/")
+        urls.forEach { assertEquals(ValidationResultKind.blocked, probe.validate(it).kind) }
         assertEquals(0, connectionAttempts)
-        assertTrue(probe.validate(lan, allowPrivateHttp = true).isReachable)
-        assertEquals(1, connectionAttempts)
+        urls.forEach { assertTrue(probe.validate(it, allowPrivateHttp = true).isReachable) }
+        assertEquals(urls.size, connectionAttempts)
     }
 
     @Test
