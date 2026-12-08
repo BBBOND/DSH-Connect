@@ -27,8 +27,8 @@ android {
         applicationId = "com.bbbond.dshapp"
         minSdk = 26
         targetSdk = 36
-        versionCode = 23
-        versionName = "0.6.16"
+        versionCode = 24
+        versionName = "0.6.17"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
