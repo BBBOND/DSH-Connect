@@ -4,6 +4,8 @@
 
 <h1 align="center">DSH Connect</h1>
 
+<p align="center">简体中文 | <a href="README.en.md">English</a></p>
+
 把电脑上的 DeepSeek Harness 工作区带到手机上。用原生界面管理连接，通过链接或扫码接入，在应用内打开 DSH Web。
 
 iOS 使用 SwiftUI + WKWebView，操作层采用 Liquid Glass（iOS 26+）；Android 使用 Kotlin + Jetpack Compose + WebView，连接列表、默认卡片和胶囊按钮与 iOS 保持一致的内容层级。
