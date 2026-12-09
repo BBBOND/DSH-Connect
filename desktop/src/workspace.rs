@@ -1,3 +1,5 @@
+use std::sync::LazyLock;
+
 use anyhow::{Context, Result, ensure};
 use url::{Origin, Url};
 use wry::{NewWindowResponse, WebViewBuilder};
@@ -96,50 +98,34 @@ fn builder<'a>(url: &Url) -> WebViewBuilder<'a> {
         .with_back_forward_navigation_gestures(true)
         .with_navigation_handler(move |target| same_origin(&target, &origin))
         .with_new_window_req_handler(|_, _| NewWindowResponse::Deny)
-        .with_initialization_script(INPUT_GUARD_SCRIPT)
+        .with_initialization_script(INPUT_GUARD_SCRIPT.as_str())
         .with_url(url.as_str())
 }
 
-/// 部分 macOS 输入路径会把方向键的函数键码当成可打印字符插进编辑器，
-/// 在 composer 里表现为 U+001C–U+001F 或 U+F700–U+F703 的方块。
-/// 正常方向键的 key 名是 ArrowLeft 等，不受这里影响。
-const INPUT_GUARD_SCRIPT: &str = r#"
-(function () {
-  const bad = /[\u001c-\u001f\uf700-\uf703]/;
-  const badAll = /[\u001c-\u001f\uf700-\uf703]/g;
-  const block = (event) => {
-    const value = event.data ?? event.key;
-    if (typeof value === 'string' && bad.test(value)) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
-  };
-  const sanitize = (target) => {
-    if (!target) return;
-    if (typeof target.value === 'string') {
-      if (bad.test(target.value)) target.value = target.value.replace(badAll, '');
-      return;
-    }
-    if (!target.isContentEditable && !target.querySelector) return;
-    const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
-    let node;
-    while ((node = walker.nextNode())) {
-      if (bad.test(node.data)) node.data = node.data.replace(badAll, '');
-    }
-  };
-  addEventListener('beforeinput', block, true);
-  addEventListener('keydown', block, true);
-  addEventListener('keypress', block, true);
-  addEventListener('paste', (event) => {
-    const text = event.clipboardData?.getData('text/plain') ?? '';
-    if (bad.test(text)) {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-    }
-  }, true);
-  addEventListener('input', (event) => sanitize(event.target), true);
-})();
-"#;
+/// 部分 macOS 输入路径会把函数键码当成可打印字符插进编辑器，在 composer 里表现为方块：
+/// 方向键 U+F700–U+F703、Delete U+F728、Home/End/PageUp/PageDown 以及 F1–F35 等，
+/// 全部落在 `NSFunctionKey` 的 U+F700–U+F747。同一路径也可能插入 C0/C1 控制字符。
+/// 正常按键的 `key` 是 ArrowLeft、Delete 等名称，只在该键码被当作文本时才拦截。
+const BLOCKED_CHAR_RANGES: &[(u32, u32)] = &[
+    (0x0000, 0x0008), // C0，保留 Tab、LF、CR
+    (0x000B, 0x000C),
+    (0x000E, 0x001F),
+    (0x007F, 0x009F), // DEL 与 C1
+    (0xF700, 0xF747), // macOS NSFunctionKey
+];
+
+fn blocked_char_regex_class() -> String {
+    BLOCKED_CHAR_RANGES
+        .iter()
+        .map(|&(low, high)| format!("\\u{low:04x}-\\u{high:04x}"))
+        .collect()
+}
+
+fn input_guard_script() -> String {
+    include_str!("input_guard.js").replace("__BLOCKED_CLASS__", &blocked_char_regex_class())
+}
+
+static INPUT_GUARD_SCRIPT: LazyLock<String> = LazyLock::new(input_guard_script);
 
 #[cfg(target_os = "macos")]
 mod mac {
@@ -532,5 +518,123 @@ mod tests {
         );
         assert!(checked_workspace_id("connection-before").is_ok());
         assert!(checked_workspace_id("bad.id/token").is_err());
+    }
+
+    fn is_blocked(code: u32) -> bool {
+        BLOCKED_CHAR_RANGES
+            .iter()
+            .any(|&(low, high)| (low..=high).contains(&code))
+    }
+
+    #[test]
+    fn blocks_every_macos_function_key_and_control_character() {
+        // NSFunctionKey：方向键 F700–F703、F1–F35 F704–F726、Insert F727、
+        // Delete F728、Home F729、End F72B、PageUp F72C、PageDown F72D 等。
+        for code in 0xF700..=0xF747 {
+            assert!(is_blocked(code), "U+{code:04X} should be blocked");
+        }
+        for code in 0x00..=0x1F {
+            match code {
+                // Tab、LF、CR 是正常编辑与换行输入。
+                0x09 | 0x0A | 0x0D => assert!(!is_blocked(code)),
+                _ => assert!(is_blocked(code), "U+{code:04X} should be blocked"),
+            }
+        }
+        for code in 0x7F..=0x9F {
+            assert!(is_blocked(code), "U+{code:04X} should be blocked");
+        }
+        // 真实输入、换行与相邻码位不能被误伤。
+        for code in [
+            0x09,
+            0x0A,
+            0x0D,
+            b'a' as u32,
+            '中' as u32,
+            0x1F600,
+            0xF6FF,
+            0xF748,
+            0xE000,
+        ] {
+            assert!(!is_blocked(code), "U+{code:04X} should be allowed");
+        }
+    }
+
+    #[test]
+    fn guard_script_covers_the_same_ranges() {
+        let script = input_guard_script();
+        assert_eq!(script.matches("const bad = /[").count(), 1);
+        assert_eq!(script.matches("__BLOCKED_CLASS__").count(), 0);
+        let class = script
+            .split_once("const bad = /[")
+            .and_then(|(_, rest)| rest.split_once("]/"))
+            .map(|(class, _)| class.to_owned())
+            .expect("guard script should declare one regex");
+        assert_eq!(class, blocked_char_regex_class());
+        assert_eq!(regex_lite_ranges(&class), BLOCKED_CHAR_RANGES);
+        for marker in ["beforeinput", "keydown", "keypress", "paste"] {
+            assert!(script.contains(marker), "guard should listen to {marker}");
+        }
+    }
+
+    /// 守卫只做事件层过滤：写 DOM、改 value 或补发事件都会改动 DSH 的页面状态。
+    /// 黑名单只能拦住常见写法，实际行为由 `desktop/tests/input_guard.test.mjs` 执行验证。
+    #[test]
+    fn guard_script_never_touches_page_state() {
+        let script = input_guard_script();
+        for forbidden in [
+            "document.",
+            "execCommand",
+            "dispatchEvent",
+            "createTreeWalker",
+            "NodeFilter",
+            "createRange",
+            "getSelection",
+            ".value",
+            "textContent",
+            "innerHTML",
+            "setSelectionRange",
+        ] {
+            assert!(
+                !script.contains(forbidden),
+                "guard must not touch page state: {forbidden}"
+            );
+        }
+    }
+
+    /// 把正则字符类解析回范围表，确保脚本与常量不会各自漂移。
+    fn regex_lite_ranges(script: &str) -> Vec<(u32, u32)> {
+        fn hex4(bytes: &[u8], at: usize) -> Option<u32> {
+            let text = std::str::from_utf8(bytes.get(at..at + 4)?).ok()?;
+            u32::from_str_radix(text, 16).ok()
+        }
+
+        let bytes = script.as_bytes();
+        let mut ranges = Vec::new();
+        let mut index = 0;
+        while index + 2 <= bytes.len() {
+            if &bytes[index..index + 2] != b"\\u" {
+                index += 1;
+                continue;
+            }
+            let Some(low) = hex4(bytes, index + 2) else {
+                index += 2;
+                continue;
+            };
+            let separator = index + 6;
+            if bytes.get(separator) == Some(&b'-') && bytes.get(separator + 1) == Some(&b'\\') {
+                if bytes.get(separator + 2) == Some(&b'u') {
+                    if let Some(high) = hex4(bytes, separator + 3) {
+                        let pair = (low, high);
+                        if !ranges.contains(&pair) {
+                            ranges.push(pair);
+                        }
+                        index = separator + 7;
+                        continue;
+                    }
+                }
+            }
+            index += 2;
+        }
+        ranges
     }
 }

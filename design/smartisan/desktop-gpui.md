@@ -53,5 +53,10 @@
 
 ## 输入框守卫
 
-- macOS 的 WKWebView 输入路径在个别情况下会把方向键的函数键码（U+001C–U+001F、U+F700–U+F703）当成可打印文本插进 contenteditable。
-- 工作区初始化脚本会拦截 `keydown` / `beforeinput` / `paste` 中的这些字符，并在 `input` 后清理 contenteditable 文本；正常方向键 `ArrowLeft` 等不受影响。
+- macOS 的 WKWebView 输入路径在个别情况下会把函数键码当成可打印文本插进编辑器，表现为方块。范围覆盖 AppKit 定义的 `NSFunctionKey` 码位 U+F700–U+F747（方向键、Delete U+F728、Home/End、PageUp/PageDown、F1–F35、Insert、Help 等），以及 C0/C1 控制字符和 DEL U+007F。
+- 守卫只做事件层过滤：`desktop/src/input_guard.js` 在 `keydown` / `keypress` / `beforeinput` / `paste` 中取消这些字符，**脚本自身不读写页面内容、编辑器状态或选区，也不补发合成事件**。命中时会取消本次操作并阻止后续页面处理器；编辑器是否仍与 DSH 状态一致需要在真实环境验证。
+- `beforeinput` 同时检查 `dataTransfer` 中的纯文本（拖放等没有 `data` 的插入）。自动填充、页面自身 `execCommand`、剪贴板 API 读取后自行写入，以及 iframe 内的输入不在覆盖范围。
+- 正常按键名（`ArrowLeft`、`Delete`、`Backspace`）与 Tab、LF、CR 不受影响；已在无头浏览器用真实按键事件验证删除与光标移动仍然正常。
+- 验证：`desktop/tests/input_guard.test.mjs` 在 `vm` 中执行生成后的真实脚本，断言四个捕获监听器、连续坏字符、混合内容、`dataTransfer`、composition、不可取消事件、正常按键名与范围边界；`desktop/src/workspace.rs` 的单测绑定范围常量并禁止常见页面写入写法（黑名单只能覆盖常见写法）；`rust.yml` 的 CI 会运行这个行为测试。
+- 取舍：不做“事后清理”。已经出现在草稿里的方块不会被自动删除——那需要改写 DSH 的 DOM 与编辑器状态；单次插入里混有正常文本时整段取消；composition 期间不拦截，避免破坏输入法，该路径可能残留方块；脚本只注入主框架，插件 iframe 不覆盖。
+- 尚未在真实 WKWebView + DSH 中实测：原故障按键、中文输入法、页面自定义粘贴与撤销/重做。
