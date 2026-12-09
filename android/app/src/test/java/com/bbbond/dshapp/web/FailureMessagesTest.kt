@@ -1,5 +1,10 @@
 package com.bbbond.dshapp.web
 
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Config
+
 import com.bbbond.dshapp.model.ConnectionMode
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,6 +14,9 @@ import org.junit.Test
 
 /// 故障映射（设计 §9.2）：DNS/TLS/连接/超时/HTTP 状态各自可由标题区分；
 /// TLS 不提供继续入口；Tailscale/VPN 给对应诊断。
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN")
 class FailureMessagesTest {
     @Test fun unsupportedHttpAuthenticationDoesNotSuggestRebindingTheToken() {
         val failure = Failure(FailureKind.HTTP_AUTH_UNSUPPORTED)

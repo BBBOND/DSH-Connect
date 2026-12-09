@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.store
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -79,7 +82,7 @@ class ProfileRepository private constructor(
     private fun mutate(action: (ConnectionVault) -> ConnectionVault): ConnectionVault? {
         lastWriteError = null
         if (lastLoadError != null) {
-            lastWriteError = VaultException.WriteFailed(IllegalStateException("无法读取原有数据"))
+            lastWriteError = VaultException.WriteFailed(IllegalStateException(AppStrings.get(R.string.profile_repository_could_not_read_existing_data)))
             return null
         }
         val nextVault = action(_state.value).normalizedForStorage()
@@ -142,7 +145,7 @@ class ProfileRepository private constructor(
     ): ConnectionProfile? {
         lastWriteError = null
         if (lastLoadError != null) {
-            lastWriteError = VaultException.WriteFailed(IllegalStateException("无法读取原有数据"))
+            lastWriteError = VaultException.WriteFailed(IllegalStateException(AppStrings.get(R.string.profile_repository_could_not_read_existing_data)))
             return null
         }
         val now = Instant.now().toString()
@@ -194,7 +197,7 @@ class ProfileRepository private constructor(
         if (previous?.encryptedCredential == null) throw VaultException.DecryptFailed(null)
         if (previous.baseUrl == destination) return null
         if (!NavigationPolicy.sameOrigin(previous.baseUrl, destination)) {
-            throw VaultException.WriteFailed(IllegalStateException("旧令牌只能在同一服务器续用"))
+            throw VaultException.WriteFailed(IllegalStateException(AppStrings.get(R.string.profile_repository_the_saved_token_can_only_be_reused)))
         }
         return cipher.openCredentialToken(previous) ?: throw VaultException.DecryptFailed(null)
     }

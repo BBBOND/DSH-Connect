@@ -1,5 +1,10 @@
 package com.bbbond.dshapp.update
 
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Config
+
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -10,6 +15,9 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /// 失败到文案的映射：403 限流、404 无 release、超时、断网、解析失败都有可读中文原因。
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN")
 class UpdateFailuresTest {
     @Test
     fun httpStatusClassification() {
@@ -91,7 +99,7 @@ class UpdateFailuresTest {
         )
         assertTrue(updateStatusText(page).contains("GitHub 发布页"))
 
-        val failed = UpdateUiState.Failed("GitHub 暂时限制了请求（HTTP 403），请稍后再试。")
+        val failed = UpdateUiState.Failed(UpdateFailureKind.RATE_LIMITED, 403)
         assertTrue(updateStatusText(failed).startsWith("检查失败："))
         assertTrue(updateStatusText(failed).contains("403"))
     }

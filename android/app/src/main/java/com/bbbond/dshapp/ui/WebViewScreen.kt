@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.ui
 
+import androidx.compose.ui.platform.LocalResources
+import com.bbbond.dshapp.R
+
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -95,6 +98,7 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun WebViewScreen(profileId: String, onRebind: (String) -> Unit, onExit: () -> Unit) {
+    val resources = LocalResources.current
     val repo = ProfileRepository.get(LocalContext.current)
     val state by repo.state.collectAsState()
     val profile = state.profiles.firstOrNull { it.id == profileId }
@@ -106,11 +110,11 @@ fun WebViewScreen(profileId: String, onRebind: (String) -> Unit, onExit: () -> U
                 verticalArrangement = Arrangement.Center,
             ) {
                 Text(
-                    "连接配置已删除",
+                    resources.getString(R.string.web_view_screen_the_connection_settings_were_deleted),
                     style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = SColor.TextTitle),
                 )
                 Spacer(Modifier.height(12.dp))
-                STextButton("返回连接列表", onClick = onExit)
+                STextButton(resources.getString(R.string.vpn_workspace_gate_back_to_connections), onClick = onExit)
             }
         }
         return
@@ -184,6 +188,7 @@ private fun HostedWebView(
     onExit: () -> Unit,
     downloadNetwork: Network? = null,
 ) {
+    val resources = LocalResources.current
     val context = LocalContext.current
     val scope = remember(p.baseUrl) { TrustScope.from(p.baseUrl) }
     val capability = remember { WebViewSessions.capability(context) }
@@ -193,7 +198,7 @@ private fun HostedWebView(
         WebViewSessions.limitationNotice(allProfiles, p, capability.multiProfileSupported)
     }
     val limitation = if (isolationFallback) {
-        "此设备未能为该连接启用独立 WebView 配置，登录状态可能与其他连接共用。"
+        resources.getString(R.string.web_view_screen_this_device_could_not_enable_an_independent)
     } else {
         configuredNotice
     }
@@ -248,7 +253,7 @@ private fun HostedWebView(
         // 避免 SAF 选择期间 WebView 被重建后回落到默认存储、丢失登录态。
         val cookies = WebViewSessions.cookieManagerOrNull(host.webView)
         if (cookies == null) {
-            downloadMessage = "无法读取此连接的会话，已取消下载"
+            downloadMessage = resources.getString(R.string.web_view_screen_could_not_read_this_connection_s_session)
             runCatching { context.contentResolver.delete(target, null, null) }
             return
         }
@@ -266,7 +271,7 @@ private fun HostedWebView(
             },
         )
         downloadScope.launch {
-            downloadMessage = "正在下载…"
+            downloadMessage = resources.getString(R.string.web_view_screen_downloading)
             lastSaved = null
             val result = coordinator.save(spec, target, userAgent)
             if (result.outcome == DownloadOutcome.SAVED) {
@@ -295,18 +300,18 @@ private fun HostedWebView(
     fun external(raw: String?) {
         val clean = raw?.let { NavigationPolicy.externalUrl(it, "token", host.entryToken ?: host.savedEntryToken) }
         if (clean.isNullOrBlank()) {
-            downloadMessage = "已阻止无法安全打开的外部链接"
+            downloadMessage = resources.getString(R.string.web_view_screen_blocked_an_external_link_that_could_not)
             return
         }
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(clean))
         val opened = runCatching { context.startActivity(intent) }.isSuccess
-        if (!opened) downloadMessage = "没有可以打开此链接的应用"
+        if (!opened) downloadMessage = resources.getString(R.string.web_view_screen_no_app_is_available_to_open_this)
     }
 
     fun openSaved(file: SavedFile) {
         lastSaved = null
         downloadScope.launch {
-            downloadMessage = "正在准备打开…"
+            downloadMessage = resources.getString(R.string.web_view_screen_preparing_to_open)
             val opened = SavedFileOpener.open(context, file)
             when (opened) {
                 OpenSavedResult.OPENED -> {
@@ -314,9 +319,9 @@ private fun HostedWebView(
                     downloadSnackbar.currentSnackbarData?.dismiss()
                     downloadMessage = null
                 }
-                OpenSavedResult.NO_HANDLER -> downloadMessage = "没有可以打开此文件的应用"
-                OpenSavedResult.COPY_FAILED -> downloadMessage = "无法读取已保存的文件，请重新下载"
-                OpenSavedResult.SOURCE_UNREADABLE -> downloadMessage = "保存位置已失效，请重新下载"
+                OpenSavedResult.NO_HANDLER -> downloadMessage = resources.getString(R.string.web_view_screen_no_app_is_available_to_open_this_249)
+                OpenSavedResult.COPY_FAILED -> downloadMessage = resources.getString(R.string.web_view_screen_could_not_read_the_saved_file_download)
+                OpenSavedResult.SOURCE_UNREADABLE -> downloadMessage = resources.getString(R.string.web_view_screen_the_save_location_is_no_longer_available)
             }
         }
     }
@@ -325,14 +330,14 @@ private fun HostedWebView(
     LaunchedEffect(downloadMessage, lastSaved) {
         val message = downloadMessage ?: return@LaunchedEffect
         val savedFile = lastSaved
-        val canOpen = message == "已保存到所选位置" && savedFile != null
+        val canOpen = message == resources.getString(R.string.web_view_screen_saved_to_the_selected_location) && savedFile != null
         val result = downloadSnackbar.showSnackbar(
             message = message,
-            actionLabel = if (canOpen) "打开" else null,
+            actionLabel = if (canOpen) resources.getString(R.string.profile_list_screen_open) else null,
             withDismissAction = true,
             duration = when {
-                message == "正在下载…" || message == "正在准备打开…" -> SnackbarDuration.Indefinite
-                message == "已取消下载" -> SnackbarDuration.Short
+                message == resources.getString(R.string.web_view_screen_downloading) || message == resources.getString(R.string.web_view_screen_preparing_to_open) -> SnackbarDuration.Indefinite
+                message == resources.getString(R.string.web_view_screen_download_canceled) -> SnackbarDuration.Short
                 canOpen -> SnackbarDuration.Long
                 else -> SnackbarDuration.Long
             },
@@ -377,7 +382,7 @@ private fun HostedWebView(
         val target = result.data?.data
         if (spec == null) return@rememberLauncherForActivityResult
         if (result.resultCode != Activity.RESULT_OK || target == null) {
-            downloadMessage = "已取消下载"
+            downloadMessage = resources.getString(R.string.web_view_screen_download_canceled)
             return@rememberLauncherForActivityResult
         }
         startSave(spec, target, agent)
@@ -389,17 +394,17 @@ private fun HostedWebView(
         if (pending == null) return@rememberLauncherForActivityResult
         val target = result.data?.data
         if (result.resultCode != Activity.RESULT_OK || target == null) {
-            downloadMessage = "已取消下载"
+            downloadMessage = resources.getString(R.string.web_view_screen_download_canceled)
             return@rememberLauncherForActivityResult
         }
         val saved = runCatching {
             context.contentResolver.openOutputStream(target, "w")?.use { it.write(pending.bytes) }
-                ?: error("无法打开目标文件")
+                ?: error(resources.getString(R.string.web_view_screen_could_not_open_the_destination_file))
         }.isSuccess
         if (saved) {
             lastSaved = SavedFile(target, pending.mimeType, pending.fileName)
         }
-        downloadMessage = if (saved) "已保存到所选位置" else "保存失败，请重试"
+        downloadMessage = if (saved) resources.getString(R.string.web_view_screen_saved_to_the_selected_location) else resources.getString(R.string.web_view_screen_could_not_save_please_retry)
     }
 
     // 桥收到内容后离开 JS 线程，在主线程弹 SAF 保存对话框。
@@ -412,7 +417,7 @@ private fun HostedWebView(
         }
         if (runCatching { blobSaveLauncher.launch(intent) }.isFailure) {
             blobInbox.pending.value = null
-            downloadMessage = "没有可用的文件保存界面"
+            downloadMessage = resources.getString(R.string.web_view_screen_no_file_saving_interface_is_available)
         }
     }
     LaunchedEffect(blobInbox.message.value) {
@@ -466,10 +471,10 @@ private fun HostedWebView(
     if (host.confirmExit) {
         // 锤子对话框：标题 18sp 居中，主操作在最右（确认返回），次操作在左（留在页面）。
         SDialog(
-            title = "返回连接列表？",
-            body = "再次打开连接时会重新加载网页，并尝试复用该连接的登录状态。网页中未提交的内容可能丢失。",
-            confirmText = "确认返回",
-            dismissText = "留在页面",
+            title = resources.getString(R.string.web_view_screen_return_to_connections),
+            body = resources.getString(R.string.web_view_screen_opening_this_connection_again_reloads_the_page),
+            confirmText = resources.getString(R.string.web_view_screen_return),
+            dismissText = resources.getString(R.string.web_view_screen_stay_on_page),
             onConfirm = {
                 host.confirmExit = false
                 onExit()
@@ -567,16 +572,16 @@ private fun HostedWebView(
                                         if (runCatching { downloadLauncher.launch(intent) }.isFailure) {
                                             pendingDownload = null
                                             pendingDownloadAgent = null
-                                            downloadMessage = "没有可用的文件保存界面"
+                                            downloadMessage = resources.getString(R.string.web_view_screen_no_file_saving_interface_is_available)
                                         }
                                     }
                                     DownloadAction.REFUSE -> {
                                         pendingDownload = null
                                         downloadMessage = when (spec.reason) {
-                                            DownloadReason.OUTSIDE_SCOPE -> "已阻止向可信范围外的站点下载文件"
-                                            DownloadReason.BLOB -> if (host.blobBridge == null) BlobDownload.UNSUPPORTED_MESSAGE else "请通过网页的下载按钮在应用内保存文件"
-                                            DownloadReason.DATA_URL -> "已阻止 data: 下载"
-                                            else -> "不支持此下载地址"
+                                            DownloadReason.OUTSIDE_SCOPE -> resources.getString(R.string.web_view_screen_blocked_a_download_outside_the_trusted_scope)
+                                            DownloadReason.BLOB -> if (host.blobBridge == null) BlobDownload.UNSUPPORTED_MESSAGE else resources.getString(R.string.web_view_screen_use_the_webpage_s_download_button_to)
+                                            DownloadReason.DATA_URL -> resources.getString(R.string.web_view_screen_blocked_a_data_download)
+                                            else -> resources.getString(R.string.web_view_screen_this_download_address_is_unsupported)
                                         }
                                     }
                                 }
@@ -614,7 +619,7 @@ private fun HostedWebView(
                                     CleartextGate.allowsWebRequest(url, scope, p.allowPrivateHttp)
 
                                 private fun reportBlockedCleartext() {
-                                    host.failure = Failure(FailureKind.BLOCKED_SCOPE, detail = "已阻止当前连接范围外的明文 HTTP 请求。")
+                                    host.failure = Failure(FailureKind.BLOCKED_SCOPE, detail = resources.getString(R.string.web_view_screen_blocked_an_http_request_outside_this_connection))
                                     host.failureUrl = null
                                     host.loading = false
                                 }
@@ -653,10 +658,10 @@ private fun HostedWebView(
                                         }
                                         NavAction.BLOCK -> {
                                             val blocked = when (decision.reason) {
-                                                NavReason.EXTERNAL_ORIGIN -> "已阻止跨源自动跳转"
-                                                NavReason.OUTSIDE_MOUNT -> "已阻止跳出挂载路径的自动跳转"
-                                                NavReason.UNSAFE_SCHEME -> "已阻止不安全的链接"
-                                                else -> "已阻止此链接"
+                                                NavReason.EXTERNAL_ORIGIN -> resources.getString(R.string.web_view_screen_blocked_a_cross_origin_automatic_redirect)
+                                                NavReason.OUTSIDE_MOUNT -> resources.getString(R.string.web_view_screen_blocked_an_automatic_redirect_outside_the_mount)
+                                                NavReason.UNSAFE_SCHEME -> resources.getString(R.string.web_view_screen_blocked_an_unsafe_link)
+                                                else -> resources.getString(R.string.web_view_screen_this_link_was_blocked)
                                             }
                                             host.failure = Failure(FailureKind.BLOCKED_SCOPE, detail = blocked)
                                             host.failureUrl = null
@@ -830,39 +835,39 @@ private fun HostedWebView(
             }
             if (host.blobUnsupported && !host.rendererGone) {
                 SWebNotice(
-                    title = "当前 WebView 不支持应用内安全下载",
-                    body = "请更新系统 WebView 后重新打开连接。网页仍可浏览，下载不会转交外部浏览器。",
+                    title = resources.getString(R.string.web_view_screen_this_webview_cannot_download_securely_inside_the),
+                    body = resources.getString(R.string.web_view_screen_update_system_webview_and_reopen_the_connection),
                     testTag = "web_download_unsupported",
                 ) {}
             }
             if (!network.online) {
                 SWebNotice(
-                    title = "网络已断开",
-                    body = "页面与已输入内容会保留；恢复网络后手动重试，客户端不会自动重载。",
+                    title = resources.getString(R.string.web_view_screen_network_disconnected),
+                    body = resources.getString(R.string.web_view_screen_the_page_and_your_input_are_kept),
                     testTag = "web_offline",
                     tone = SWebNoticeTone.Warning,
                 ) {
-                    SWebTextAction("重试") { retry() }
-                    SWebTextAction("网络设置") { openSettings(Settings.ACTION_WIRELESS_SETTINGS) }
+                    SWebTextAction(resources.getString(R.string.settings_screen_retry)) { retry() }
+                    SWebTextAction(resources.getString(R.string.web_view_screen_network_settings)) { openSettings(Settings.ACTION_WIRELESS_SETTINGS) }
                 }
             }
             if (!limitationDismissed && limitation != null) {
                 SWebNotice(
-                    title = "此设备无法完全隔离同主机连接",
+                    title = resources.getString(R.string.web_view_screen_this_device_cannot_fully_isolate_connections_on),
                     body = limitation,
                     testTag = "web_session_notice",
                 ) {
-                    SWebTextAction("知道了") { limitationDismissed = true }
+                    SWebTextAction(resources.getString(R.string.web_view_screen_got_it)) { limitationDismissed = true }
                 }
             }
         }
 
         if (host.rendererGone) {
             SWebPanel(Modifier.align(Alignment.Center).padding(horizontal = 24.dp).testTag("web_renderer_gone")) {
-                SWebPanelTitle("网页渲染进程已退出")
-                SWebPanelBody("可以重新打开该连接；当前页面输入不保证恢复。")
+                SWebPanelTitle(resources.getString(R.string.web_view_screen_the_web_rendering_process_exited))
+                SWebPanelBody(resources.getString(R.string.web_view_screen_you_can_reopen_the_connection_current_page))
                 SWebPanelPrimary(
-                    text = "重新打开当前连接",
+                    text = resources.getString(R.string.web_view_screen_reopen_this_connection),
                     modifier = Modifier.testTag("web_renderer_recover"),
                 ) {
                     host.rendererGone = false
@@ -870,7 +875,7 @@ private fun HostedWebView(
                     host.loading = true
                     host.generation++
                 }
-                STextButton("返回连接列表", onClick = { host.confirmExit = true })
+                STextButton(resources.getString(R.string.vpn_workspace_gate_back_to_connections), onClick = { host.confirmExit = true })
             }
         }
 
@@ -886,7 +891,7 @@ private fun HostedWebView(
                 FailureMessages.hint(current, p.connectionMode)?.let { SWebPanelBody(it) }
                 // 登录失效时主操作是重新绑定；其他失败的主操作是重试（tag 跟着可点的那个按钮走）。
                 SWebPanelPrimary(
-                    text = if (authFailure) "重新绑定" else "重试",
+                    text = if (authFailure) resources.getString(R.string.web_view_screen_update_connection) else resources.getString(R.string.settings_screen_retry),
                     modifier = if (authFailure) Modifier else Modifier.testTag("web_retry"),
                 ) {
                     if (authFailure) onRebind(p.id) else retry()
@@ -897,15 +902,15 @@ private fun HostedWebView(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     if (authFailure) {
-                        STextButton("重试", Modifier.testTag("web_retry"), onClick = { retry() })
+                        STextButton(resources.getString(R.string.settings_screen_retry), Modifier.testTag("web_retry"), onClick = { retry() })
                     }
                     if (FailureMessages.offersNetworkSettings(current)) {
-                        STextButton("网络设置", onClick = { openSettings(Settings.ACTION_WIRELESS_SETTINGS) })
+                        STextButton(resources.getString(R.string.web_view_screen_network_settings), onClick = { openSettings(Settings.ACTION_WIRELESS_SETTINGS) })
                     }
                     if (FailureMessages.offersVpnSettings(current, p.connectionMode)) {
-                        STextButton("VPN 设置", onClick = { openSettings(Settings.ACTION_VPN_SETTINGS) })
+                        STextButton(resources.getString(R.string.web_view_screen_vpn_settings), onClick = { openSettings(Settings.ACTION_VPN_SETTINGS) })
                     }
-                    STextButton("关闭", onClick = { host.failure = null })
+                    STextButton(resources.getString(R.string.web_view_screen_close), onClick = { host.failure = null })
                 }
             }
         }
@@ -927,11 +932,12 @@ private fun BlockedCleartext(
     onRebind: (String) -> Unit,
     onExit: () -> Unit,
 ) {
+    val resources = LocalResources.current
     SPage {
         Box(Modifier.fillMaxSize().testTag("web_cleartext_blocked"), contentAlignment = Alignment.Center) {
             SWebPanel(Modifier.padding(horizontal = 24.dp)) {
-                SWebPanelTitle("已阻止明文 HTTP 连接")
-                SWebPanelBody("此连接使用 HTTP，请在编辑页启用“允许此连接使用明文 HTTP”。HTTP 不加密 Cookie 与页面内容。")
+                SWebPanelTitle(resources.getString(R.string.web_view_screen_plain_http_connection_blocked))
+                SWebPanelBody(resources.getString(R.string.web_view_screen_this_connection_uses_http_enable_allow_plain))
                 Text(
                     baseUrl,
                     modifier = Modifier.fillMaxWidth(),
@@ -939,8 +945,8 @@ private fun BlockedCleartext(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                SWebPanelPrimary(text = "编辑连接") { onRebind(profileId) }
-                STextButton("返回连接列表", onClick = onExit)
+                SWebPanelPrimary(text = resources.getString(R.string.bind_screen_edit_connection)) { onRebind(profileId) }
+                STextButton(resources.getString(R.string.vpn_workspace_gate_back_to_connections), onClick = onExit)
             }
         }
     }
@@ -1130,6 +1136,7 @@ private fun SWebDownloadToast(
     hostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
+    val resources = LocalResources.current
     val data = hostState.currentSnackbarData
     LaunchedEffect(data) {
         if (data == null) return@LaunchedEffect
@@ -1180,7 +1187,7 @@ private fun SWebDownloadToast(
                         Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
                             Icon(
                                 Icons.Rounded.Close,
-                                contentDescription = "关闭",
+                                contentDescription = resources.getString(R.string.web_view_screen_close),
                                 tint = if (pressed) SColor.TextBody else SColor.TextSecondary,
                                 modifier = Modifier.size(16.dp),
                             )

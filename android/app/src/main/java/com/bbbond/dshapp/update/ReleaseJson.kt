@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.update
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -34,14 +37,14 @@ object ReleaseJson {
     }
 
     fun parse(payload: String): ReleaseParseResult {
-        if (payload.isBlank()) return ReleaseParseResult.Malformed("响应为空")
-        if (payload.length > MAX_PAYLOAD_CHARS) return ReleaseParseResult.Malformed("响应过大")
+        if (payload.isBlank()) return ReleaseParseResult.Malformed(AppStrings.get(R.string.release_json_empty_response))
+        if (payload.length > MAX_PAYLOAD_CHARS) return ReleaseParseResult.Malformed(AppStrings.get(R.string.release_json_response_too_large))
         val root = try {
             json.parseToJsonElement(payload)
         } catch (error: Exception) {
-            return ReleaseParseResult.Malformed("JSON 格式错误")
+            return ReleaseParseResult.Malformed(AppStrings.get(R.string.release_json_invalid_json))
         }
-        val objectRoot = root as? JsonObject ?: return ReleaseParseResult.Malformed("响应不是 JSON 对象")
+        val objectRoot = root as? JsonObject ?: return ReleaseParseResult.Malformed(AppStrings.get(R.string.release_json_the_response_is_not_a_json_object))
         val tagName = objectRoot.string("tag_name").orEmpty().trim()
         val htmlUrl = objectRoot.string("html_url").orEmpty().trim()
         // GitHub 在 404/403 等情况下返回 {"message": ...}，正常情况下 message 不会和 tag 同时出现。
@@ -49,9 +52,9 @@ object ReleaseJson {
             objectRoot.string("message")?.takeIf { it.isNotBlank() }?.let {
                 return ReleaseParseResult.Malformed(it.trim().take(80))
             }
-            return ReleaseParseResult.Malformed("缺少版本号 tag_name")
+            return ReleaseParseResult.Malformed(AppStrings.get(R.string.release_json_missing_version_tag_name))
         }
-        if (!isHttpUrl(htmlUrl)) return ReleaseParseResult.Malformed("缺少发布页地址 html_url")
+        if (!isHttpUrl(htmlUrl)) return ReleaseParseResult.Malformed(AppStrings.get(R.string.release_json_missing_release_page_html_url))
         val assets = (objectRoot["assets"] as? JsonArray).orEmpty().mapNotNull { element ->
             val asset = element as? JsonObject ?: return@mapNotNull null
             val name = asset.string("name").orEmpty().trim()

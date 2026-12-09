@@ -49,7 +49,7 @@ class HomeQuickScanInstrumentedTest {
             }
         }
         monitor = TestSupport.instrumentation.addMonitor(
-            "com.journeyapps.barcodescanner.CaptureActivity",
+            "com.bbbond.dshapp.localization.LocalizedCaptureActivity",
             Instrumentation.ActivityResult(if (raw == null) Activity.RESULT_CANCELED else Activity.RESULT_OK, data), true,
         )
     }

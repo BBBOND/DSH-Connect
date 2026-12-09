@@ -65,30 +65,30 @@ struct RootView: View {
             NavigationStack {
                 BindView(profileId: nil, importedURL: item.url, onSaved: { _ in
                     do { try ShareInbox.acknowledge(item.id); pendingImport = nil }
-                    catch { errorText = "连接已保存，但分享收件箱清理失败。" }
+                    catch { errorText = String(localized: "连接已保存，但分享收件箱清理失败。") }
                 }, canCommit: { pendingImport?.id == item.id })
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { pendingImport = nil } label: { Image(systemName: "xmark") }
                             .accessibilityIdentifier("dismissImport")
-                            .accessibilityLabel("稍后处理")
+                            .accessibilityLabel(String(localized: "稍后处理"))
                     }
                 }
             }
         }
-        .alert("操作未完成", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
-            Button("确定", role: .cancel) { errorText = nil }
+        .alert(String(localized: "操作未完成"), isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+            Button(String(localized: "确定"), role: .cancel) { errorText = nil }
         } message: { Text(errorText ?? "") }
     }
 
     @ViewBuilder private var home: some View {
         if let loadError = repository.loadError {
             ContentUnavailableView {
-                Label("无法读取连接数据", systemImage: "lock.slash")
+                Label(String(localized: "无法读取连接数据"), systemImage: "lock.slash")
             } description: {
                 Text(loadError)
             } actions: {
-                Button("重试读取") { repository.retryLoad(); initialize() }.buttonStyle(.borderedProminent)
+                Button(String(localized: "重试读取")) { repository.retryLoad(); initialize() }.buttonStyle(.borderedProminent)
             }
         } else if ProcessInfo.processInfo.environment["DSH_DEBUG_HOME"] == "1" {
             DebugHomeView()
@@ -143,7 +143,7 @@ struct RootView: View {
         } else {
             // 会话只由显式打开创建；清理或删除后占位页不得偷偷携 token 重登。
             if switching { ProgressView() }
-            else { ContentUnavailableView("连接已关闭", systemImage: "network.slash") }
+            else { ContentUnavailableView(String(localized: "连接已关闭"), systemImage: "network.slash") }
         }
     }
 
@@ -212,7 +212,7 @@ struct RootView: View {
     private func pushWorkspace(_ id: String) {
         if path.last != .workspace(id) {
             do { try repository.recordOpened(id) }
-            catch { errorText = "连接可继续打开，但最近访问记录保存失败。" }
+            catch { errorText = String(localized: "连接可继续打开，但最近访问记录保存失败。") }
             path.append(.workspace(id))
         }
     }
@@ -262,7 +262,7 @@ struct RootView: View {
 
     private func clearProfileSession(_ profile: ConnectionProfile) {
         do { try repository.clearCookies([profile.id]) }
-        catch { errorText = "清理失败，原有登录态已保留。"; return }
+        catch { errorText = String(localized: "清理失败，原有登录态已保留。"); return }
         if pendingProfileID == profile.id { cancelPendingOpen() }
         guard let current = session, current.profile.id == profile.id else { return }
         current.stop(); session = nil
@@ -278,7 +278,7 @@ struct RootView: View {
         path.removeAll { $0 == .workspace(id) }
         if clearCookies {
             do { try repository.clearCookies([id]) }
-            catch { errorText = "连接已更新，但旧会话快照清理失败；请在设置中重试清理。" }
+            catch { errorText = String(localized: "连接已更新，但旧会话快照清理失败；请在设置中重试清理。") }
         }
         Task { await old.clear() }
     }
@@ -307,7 +307,7 @@ struct RootView: View {
     private func receiveImport() {
         guard pendingImport == nil, repository.loadError == nil, repository.sharingWarning == nil else { return }
         do { pendingImport = try ShareInbox.peek() }
-        catch { errorText = "分享收件箱无法读取，请重新分享链接。" }
+        catch { errorText = String(localized: "分享收件箱无法读取，请重新分享链接。") }
     }
 }
 
@@ -315,13 +315,13 @@ struct RootView: View {
 struct DebugHomeView: View {
     var body: some View {
         List {
-            Section("构建信息") {
+            Section(String(localized: "构建信息")) {
                 LabeledContent("Bundle", value: Bundle.main.bundleIdentifier ?? "-")
-                LabeledContent("基座", value: "SwiftUI + WKWebView")
+                LabeledContent(String(localized: "基座"), value: "SwiftUI + WKWebView")
             }
-            Section("占位页导航") {
-                NavigationLink("绑定页（绑定 DSH Web 链接与 token）") { BindView(profileId: nil) }
-                NavigationLink("连接列表页（多链接管理）") { ProfileListView(onSelect: { _ in }, onChanged: { _ in }) }
+            Section(String(localized: "占位页导航")) {
+                NavigationLink(String(localized: "绑定页（绑定 DSH Web 链接与 token）")) { BindView(profileId: nil) }
+                NavigationLink(String(localized: "连接列表页（多链接管理）")) { ProfileListView(onSelect: { _ in }, onChanged: { _ in }) }
             }
         }
     }

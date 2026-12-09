@@ -1,5 +1,10 @@
 package com.bbbond.dshapp.update
 
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Config
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -7,6 +12,9 @@ import org.junit.Test
 
 /// 主更新路径：解析 github.com/.../releases/latest 的 302 Location，
 /// 由 tag 推导发布页 / APK / .sha256，不占 REST API 配额；畸形 Location 与非 302 都要可读失败。
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN")
 class ReleaseRedirectTest {
     private val location = "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14"
     private val apkUrl =

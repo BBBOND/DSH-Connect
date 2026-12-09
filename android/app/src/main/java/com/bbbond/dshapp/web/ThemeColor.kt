@@ -42,7 +42,7 @@ internal class ThemeColorBridge(private val onColor: (Int?) -> Unit) {
                   var value = meta && meta.getAttribute('content') ? meta.getAttribute('content').trim() : '';
                   if (value === last) { return; }
                   last = value;
-                  try { window.$BRIDGE_NAME.setColor(value); } catch (e) { /* 桥未就绪时忽略 */ }
+                  try { window.$BRIDGE_NAME.setColor(value); } catch (e) { /* Ignore until the bridge is ready */ }
                 }
                 read();
                 var head = document.head || document.documentElement;
@@ -54,7 +54,7 @@ internal class ThemeColorBridge(private val onColor: (Int?) -> Unit) {
                     attributeFilter: ['content', 'name']
                   });
                 }
-              } catch (e) { /* 页面禁止脚本时保持默认底色 */ }
+              } catch (e) { /* Keep the default surface when scripts are blocked */ }
             })();
         """.trimIndent()
     }

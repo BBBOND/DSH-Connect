@@ -1,5 +1,10 @@
 package com.bbbond.dshapp.ui
 
+import androidx.compose.ui.platform.LocalResources
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.LocalizedCaptureActivity
+import com.bbbond.dshapp.localization.AppStrings
+
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
@@ -28,7 +33,6 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import com.bbbond.dshapp.R
 import androidx.compose.ui.res.stringResource
 import com.bbbond.dshapp.model.ConnectionMode
 import com.bbbond.dshapp.model.ConnectionProfile
@@ -94,6 +98,7 @@ fun BindScreen(
     onSaved: (id: String, openWorkspace: Boolean) -> Unit,
     onCancel: () -> Unit,
 ) {
+    val resources = LocalResources.current
     val context = LocalContext.current
     val repo = remember { ProfileRepository.get(context) }
     val vault by repo.state.collectAsState()
@@ -176,7 +181,7 @@ fun BindScreen(
         if (raw != null) {
             val parsed = TokenUrl.parse(raw)
             if (parsed?.token.isNullOrEmpty()) {
-                error = "二维码不包含有效的 DSH Web 启动链接"
+                error = resources.getString(R.string.bind_screen_the_qr_code_does_not_contain_a)
             } else {
                 inputUrl(raw)
             }
@@ -222,7 +227,7 @@ fun BindScreen(
 
     fun save(confirmedChange: Boolean = false, leaveAfterSave: Boolean = false) {
         val parsed = TokenUrl.parse(url) ?: run {
-            error = "地址无效：仅支持完整 http(s) 地址，请检查用户信息、端口或重复 token 参数"
+            error = resources.getString(R.string.bind_screen_invalid_address_use_a_complete_http_s)
             return
         }
         val baseUrl = EntryUrl.sanitize(parsed.baseUrl)
@@ -230,7 +235,7 @@ fun BindScreen(
         val destinationOrigin = NavigationPolicy.origin(baseUrl)
         if (typedToken != null && parsed.token == null) {
             if (tokenOrigin != null && tokenOrigin != destinationOrigin) {
-                error = "服务器地址已更改，请清空当前令牌，或输入新服务器的启动令牌。"
+                error = resources.getString(R.string.bind_screen_the_server_address_changed_clear_the_current)
                 return
             }
             // 未填写地址时输入的令牌，在第一次保存尝试时绑定当前地址。
@@ -252,22 +257,22 @@ fun BindScreen(
             }
         }
         val uri = runCatching { URI(baseUrl) }.getOrNull() ?: run {
-            error = "地址无效：无法解析入口地址"
+            error = resources.getString(R.string.bind_screen_invalid_address_could_not_parse_the_entry)
             return
         }
         val scheme = uri.scheme?.lowercase().orEmpty()
         val host = uri.host?.lowercase().orEmpty()
         if (scheme != "http" && scheme != "https") {
-            error = "地址无效：只支持 http(s)"
+            error = resources.getString(R.string.bind_screen_invalid_address_only_http_s_is_supported)
             return
         }
         when (UrlNormalizer.cleartextPolicy(baseUrl, allowPrivateHttp)) {
             CleartextPolicy.blockedInvalid -> {
-                error = "地址无效：仅支持完整的 HTTP 或 HTTPS 地址。"
+                error = resources.getString(R.string.bind_screen_invalid_address_enter_a_complete_http_or)
                 return
             }
             CleartextPolicy.blockedNotConfirmed -> {
-                error = "请先勾选“我了解风险，允许此连接使用明文 HTTP”。"
+                error = resources.getString(R.string.bind_screen_first_enable_i_understand_the_risks_and)
                 return
             }
             CleartextPolicy.secure, CleartextPolicy.allowedHttp -> Unit
@@ -309,9 +314,9 @@ fun BindScreen(
             val saved = repo.saveProfile(profile, setDefault, credential = decision)
             if (saved == null) {
                 error = when (repo.lastWriteError) {
-                    is VaultException.DecryptFailed -> "无法读取已保存的启动令牌。连接未更改，请重试、输入新令牌或选择清除。"
-                    is VaultException.CredentialInAddress -> "启动令牌出现在地址路径或其他参数中。请从地址中移除令牌，使用下方“启动令牌”输入框。"
-                    else -> "保存失败，原有数据未更改。请重试。"
+                    is VaultException.DecryptFailed -> resources.getString(R.string.bind_screen_could_not_read_the_saved_launch_token)
+                    is VaultException.CredentialInAddress -> resources.getString(R.string.bind_screen_the_launch_token_appears_in_the_address)
+                    else -> resources.getString(R.string.bind_screen_could_not_save_existing_data_is_unchanged)
                 }
                 return
             }
@@ -334,22 +339,22 @@ fun BindScreen(
                 onSaved(saved.id, editing == null || rebind || confirmedChange)
             }
         } catch (_: Exception) {
-            error = "保存失败，原有数据未更改。请重试。"
+            error = resources.getString(R.string.bind_screen_could_not_save_existing_data_is_unchanged)
         } finally {
             busy = false
         }
     }
 
     val title = when {
-        rebind -> "重新绑定「${editing?.name}」"
-        editing != null -> "编辑连接"
-        else -> "添加连接"
+        rebind -> resources.getString(R.string.bind_screen_update_s, editing?.name)
+        editing != null -> resources.getString(R.string.bind_screen_edit_connection)
+        else -> resources.getString(R.string.add_connection)
     }
     val canCommit = !busy && url.isNotBlank()
     val saveLabel = when {
-        busy -> "保存中…"
-        editing != null -> "保存修改"
-        else -> "保存并打开"
+        busy -> resources.getString(R.string.bind_screen_saving)
+        editing != null -> resources.getString(R.string.bind_screen_save_changes)
+        else -> resources.getString(R.string.bind_screen_save_and_open)
     }
 
     SPage(modifier = Modifier.avoidOccludingHinge(fold).imePadding()) {
@@ -375,14 +380,14 @@ fun BindScreen(
                     )
 
                     // ------------------------------------------------ 连接信息
-                    SSectionTitle("连接信息", modifier = Modifier.semantics { heading() })
+                    SSectionTitle(resources.getString(R.string.bind_screen_connection_details), modifier = Modifier.semantics { heading() })
                     SCard {
                         BindField {
                             STextField(
                                 value = url,
                                 onValueChange = { inputUrl(it) },
-                                label = "DSH Web 地址",
-                                placeholder = "https://你的服务器/ui/",
+                                label = resources.getString(R.string.bind_screen_dsh_web_address),
+                                placeholder = resources.getString(R.string.bind_screen_https_your_server_ui),
                                 singleLine = true,
                                 enabled = !busy,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
@@ -391,11 +396,11 @@ fun BindScreen(
                         }
                         if (fragmentCarriedCredential) {
                             SDivider()
-                            SCardParagraph("地址的 # 片段含启动凭据，已丢弃且不会保存；请把令牌粘贴到下方输入框。", danger = true)
+                            SCardParagraph(resources.getString(R.string.bind_screen_launch_credentials_in_the_url_fragment_were), danger = true)
                         }
                         if (strippedSensitiveParams.isNotEmpty()) {
                             SDivider()
-                            SCardParagraph("已从地址中移除敏感参数：${strippedSensitiveParams.joinToString()}（不会保存）。")
+                            SCardParagraph(resources.getString(R.string.bind_screen_removed_sensitive_parameters_s_they_will_not, strippedSensitiveParams.joinToString()))
                         }
                         SDivider()
                         Row(
@@ -409,17 +414,17 @@ fun BindScreen(
                                 enabled = !busy,
                                 onClick = {
                                     val clip = readClipboard(context)
-                                    if (clip.isNullOrBlank()) error = "剪贴板中没有可粘贴的文本" else inputUrl(clip)
+                                    if (clip.isNullOrBlank()) error = resources.getString(R.string.bind_screen_no_text_to_paste_from_the_clipboard) else inputUrl(clip)
                                 },
                             )
                             STextButton(
-                                "扫码",
+                                resources.getString(R.string.bind_screen_scan_qr_code),
                                 modifier = Modifier.weight(1f).testTag("bind_scan"),
                                 enabled = !busy,
                                 onClick = {
-                                    scanner.launch(ScanOptions()
+                                    scanner.launch(ScanOptions().setCaptureActivity(LocalizedCaptureActivity::class.java)
                                         .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                                        .setPrompt("对准 DSH Web 启动二维码")
+                                        .setPrompt(resources.getString(R.string.scan_prompt))
                                         .setBeepEnabled(false)
                                         .setOrientationLocked(false))
                                 },
@@ -430,11 +435,11 @@ fun BindScreen(
                             STextField(
                                 value = token,
                                 onValueChange = { inputToken(it) },
-                                label = "启动令牌（加密保存）",
-                                placeholder = "粘贴启动令牌，或留空保留已保存的",
+                                label = resources.getString(R.string.bind_screen_launch_token_encrypted),
+                                placeholder = resources.getString(R.string.bind_screen_paste_a_launch_token_or_leave_blank),
                                 supportingText = when {
-                                    tokenCleared -> "保存后将清除本机已保存的令牌。"
-                                    hasSavedToken -> "本机已加密保存；留空保留，输入新值会替换。密码框内容不会写入日志。"
+                                    tokenCleared -> resources.getString(R.string.bind_screen_the_saved_token_will_be_cleared_when)
+                                    hasSavedToken -> resources.getString(R.string.bind_screen_encrypted_on_this_device_leave_blank_to)
                                     else -> stringResource(R.string.bind_token_hint)
                                 },
                                 singleLine = true,
@@ -447,7 +452,7 @@ fun BindScreen(
                         if (hasSavedToken) {
                             SDivider()
                             BindCheckRow(
-                                title = "清除已保存令牌（保存后生效）",
+                                title = resources.getString(R.string.bind_screen_clear_saved_token_when_saving),
                                 checked = tokenCleared,
                                 onCheckedChange = { cleared ->
                                     tokenCleared = cleared
@@ -467,8 +472,8 @@ fun BindScreen(
                             STextField(
                                 value = name,
                                 onValueChange = { name = it },
-                                label = "名称（可选）",
-                                placeholder = "留空时使用主机名",
+                                label = resources.getString(R.string.bind_screen_name_optional),
+                                placeholder = resources.getString(R.string.bind_screen_leave_blank_to_use_the_hostname),
                                 singleLine = true,
                                 enabled = !busy,
                                 inputModifier = Modifier.testTag("bind_name"),
@@ -477,7 +482,7 @@ fun BindScreen(
                     }
 
                     // ------------------------------------------------ 网络连接方式
-                    SSectionTitle("网络连接方式", modifier = Modifier.semantics { heading() })
+                    SSectionTitle(resources.getString(R.string.bind_screen_connection_method), modifier = Modifier.semantics { heading() })
                     SCard {
                         Column(Modifier.fillMaxWidth().padding(horizontal = SDimen.CardMargin, vertical = SDimen.CardMargin)) {
                             SSegmented(
@@ -490,8 +495,8 @@ fun BindScreen(
                         }
                         SDivider()
                         BindCheckRow(
-                            title = "设为默认启动连接",
-                            subtitle = "下次冷启动直接打开",
+                            title = resources.getString(R.string.bind_screen_open_this_connection_by_default),
+                            subtitle = resources.getString(R.string.bind_screen_open_automatically_on_the_next_cold_start),
                             checked = setDefault,
                             onCheckedChange = { setDefault = it },
                             tag = "bind_default",
@@ -501,21 +506,21 @@ fun BindScreen(
                     }
 
                     // ------------------------------------------------ 安全与显示
-                    SSectionTitle("安全与显示", modifier = Modifier.semantics { heading() })
+                    SSectionTitle(resources.getString(R.string.bind_screen_security_and_display), modifier = Modifier.semantics { heading() })
                     SCard {
                         BindCheckRow(
-                            title = "收藏此连接",
+                            title = resources.getString(R.string.bind_screen_favorite_this_connection),
                             checked = favorite,
                             onCheckedChange = { favorite = it },
                         )
                         BindCheckRow(
-                            title = "外部链接用系统浏览器打开",
+                            title = resources.getString(R.string.bind_screen_open_external_links_in_the_system_browser),
                             checked = openExternal,
                             onCheckedChange = { openExternal = it },
                         )
                         BindCheckRow(
-                            title = "桌面版网页",
-                            subtitle = "桌面 User-Agent + 整页缩放，仅此连接",
+                            title = resources.getString(R.string.bind_screen_desktop_website),
+                            subtitle = resources.getString(R.string.bind_screen_desktop_user_agent_and_page_scaling_for),
                             checked = desktopSite,
                             onCheckedChange = { desktopSite = it },
                             // 没有明文 HTTP 时这一行就是卡片末行，末行不加线。
@@ -523,22 +528,22 @@ fun BindScreen(
                         )
                         if (isHttp) {
                             BindCheckRow(
-                                title = "我了解风险，允许此连接使用明文 HTTP",
+                                title = resources.getString(R.string.bind_screen_i_understand_the_risks_and_allow_plain),
                                 checked = allowPrivateHttp,
                                 onCheckedChange = { allowPrivateHttp = it },
                                 tag = "bind_http_consent",
                             )
-                            SCardParagraph("HTTP 不加密 Cookie 和页面内容。开启后允许此连接访问任意 HTTP 地址，不限制 IP 段或域名。", danger = true)
+                            SCardParagraph(resources.getString(R.string.bind_screen_http_does_not_encrypt_cookies_or_page), danger = true)
                         }
                     }
 
                     // ------------------------------------------------ 提示与错误
                     if (sameOriginProfile != null) {
                         SNotice(
-                            message = "已有连接使用相同主机和端口\n" + if (multiProfile) {
-                                "「${sameOriginProfile.name}」与当前地址同源。本设备支持独立 WebView 配置，登录状态相互隔离；仍建议为不同实例使用不同子域名，避免 Cookie 路径冲突。"
+                            message = resources.getString(R.string.bind_screen_another_connection_uses_the_same_host_and) + if (multiProfile) {
+                                resources.getString(R.string.bind_screen_s_uses_the_same_origin_this_device, sameOriginProfile.name)
                             } else {
-                                "「${sameOriginProfile.name}」与当前地址同源。本设备的 WebView 共享 Cookie 存储且不按端口隔离，两个连接可能共享或串扰登录状态。建议为不同实例使用不同子域名。"
+                                resources.getString(R.string.bind_screen_s_uses_the_same_origin_this_device_65, sameOriginProfile.name)
                             },
                             tone = NoticeTone.Warning,
                             modifier = Modifier.padding(top = SDimen.CardMargin),
@@ -546,7 +551,7 @@ fun BindScreen(
                     }
                     if (addressChanged) {
                         SNotice(
-                            message = "地址已变更\n现有登录状态可能不适用于新地址；保存后可能需要按网页提示重新认证。应用不会复制或迁移 Cookie。",
+                            message = resources.getString(R.string.bind_screen_address_changed_the_existing_session_may_not),
                             tone = NoticeTone.Warning,
                             modifier = Modifier.padding(top = SDimen.CardMargin),
                         )
@@ -585,10 +590,10 @@ fun BindScreen(
 
     if (confirmUrlChange) {
         SDialog(
-            title = "地址已变更",
-            body = "新地址的 Origin 或路径与已保存的不同。现有 Cookie 可能不适用于新地址，保存后需要按网页提示重新认证。",
-            confirmText = "保存并重新认证",
-            dismissText = "取消",
+            title = resources.getString(R.string.bind_screen_address_changed),
+            body = resources.getString(R.string.bind_screen_the_new_address_has_a_different_origin),
+            confirmText = resources.getString(R.string.bind_screen_save_and_sign_in_again),
+            dismissText = resources.getString(R.string.bind_screen_cancel),
             onConfirm = {
                 val leave = pendingLeaveAfterSave
                 pendingLeaveAfterSave = false
@@ -607,12 +612,12 @@ fun BindScreen(
         // 取消（留在页面）、返回（放弃修改回列表）、保存（保存后回列表）。
         // 右侧主操作固定为「保存」，沿用同一个保存流程。
         SDialog(
-            title = "有未保存的修改",
-            body = "可以直接保存后返回，也可以放弃这次修改。",
-            dismissText = "取消",
-            neutralText = "返回",
+            title = resources.getString(R.string.bind_screen_unsaved_changes),
+            body = resources.getString(R.string.bind_screen_save_before_returning_or_discard_these_changes),
+            dismissText = resources.getString(R.string.bind_screen_cancel),
+            neutralText = resources.getString(R.string.bind_screen_back),
             neutralDanger = true,
-            confirmText = "保存",
+            confirmText = resources.getString(R.string.bind_screen_save),
             onDismiss = { confirmDiscard = false },
             onNeutral = {
                 confirmDiscard = false
@@ -630,10 +635,10 @@ fun BindScreen(
 
     if (incomingShare != null && canHandleShare && draftDirty) {
         SDialog(
-            title = "打开新分享的连接？",
-            body = "当前表单有未保存的修改。打开新链接会放弃这次修改。",
-            confirmText = "放弃修改并打开链接",
-            dismissText = "继续编辑",
+            title = resources.getString(R.string.bind_screen_open_the_shared_connection),
+            body = resources.getString(R.string.bind_screen_this_form_has_unsaved_changes_opening_the),
+            confirmText = resources.getString(R.string.bind_screen_discard_changes_and_open_link),
+            dismissText = resources.getString(R.string.bind_screen_keep_editing),
             destructive = true,
             onConfirm = { onAcceptShare(incomingShare) },
             onDismiss = { onDismissShare(incomingShare) },
@@ -676,7 +681,7 @@ private fun BindCheckRow(
 
 /** 网络方式的分段文案：与连接列表、失败提示里的叫法保持一致。 */
 private fun modeLabel(mode: ConnectionMode): String = when (mode) {
-    ConnectionMode.direct -> "直连"
+    ConnectionMode.direct -> AppStrings.get(R.string.bind_screen_direct)
     ConnectionMode.tailscale -> "Tailscale"
     ConnectionMode.systemVpn -> "VPN"
 }

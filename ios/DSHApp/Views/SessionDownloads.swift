@@ -25,9 +25,9 @@ final class SessionDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
 
     func start(_ raw: String, in webView: WKWebView) {
         guard active else { return }
-        guard !busy else { report("上一个文件正在处理，请稍后再试"); return }
+        guard !busy else { report(String(localized: "上一个文件正在处理，请稍后再试")); return }
         guard ConnectionPolicy.allowsDownload(raw, profile: profile), let url = URL(string: raw) else {
-            report("已阻止可信来源之外的下载"); return
+            report(String(localized: "已阻止可信来源之外的下载")); return
         }
         preparing = true
         webView.startDownload(using: URLRequest(url: url)) { [weak self] download in
@@ -41,20 +41,20 @@ final class SessionDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
         guard active, !busy, let url = candidate.originalRequest?.url,
               ConnectionPolicy.allowsDownload(url.absoluteString, profile: profile) else {
             candidate.cancel { _ in }
-            if active { report(busy ? "上一个文件正在处理，请稍后再试" : "已阻止可信来源之外的下载") }
+            if active { report(busy ? String(localized: "上一个文件正在处理，请稍后再试") : String(localized: "已阻止可信来源之外的下载")) }
             return
         }
         download = candidate; redirects = 0
         candidate.delegate = self
-        report("正在下载…")
+        report(String(localized: "正在下载…"))
     }
 
     func saveBlob(_ body: [String: Any]) {
         guard active else { return }
-        guard !busy else { report("上一个文件正在处理，请稍后再试"); return }
+        guard !busy else { report(String(localized: "上一个文件正在处理，请稍后再试")); return }
         guard let encoded = body["base64"] as? String,
               encoded.utf8.count <= BlobDownload.maxBytes / 3 * 4 + 8 else {
-            report("无法读取网页生成的文件，或文件超过 64 MB"); return
+            report(String(localized: "无法读取网页生成的文件，或文件超过 64 MB")); return
         }
         let name = body["name"] as? String ?? "download"
         let mime = body["type"] as? String ?? "application/octet-stream"
@@ -66,7 +66,7 @@ final class SessionDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
             }.value
             decoding = false
             guard active else { DownloadStaging.remove(url); return }
-            guard let url else { report("无法读取网页生成的文件"); return }
+            guard let url else { report(String(localized: "无法读取网页生成的文件")); return }
             stagedURL = url
             presentExport(url)
         }
@@ -87,7 +87,7 @@ final class SessionDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
         guard active, self.download === download, let url = response.url,
               ConnectionPolicy.allowsDownload(url.absoluteString, profile: profile),
               (response as? HTTPURLResponse).map({ (200...299).contains($0.statusCode) }) ?? false else {
-            completionHandler(nil); report("下载失败，请返回工作台确认登录状态"); return
+            completionHandler(nil); report(String(localized: "下载失败，请返回工作台确认登录状态")); return
         }
         do {
             let mime = DownloadNaming.normalizeMime(response.mimeType)
@@ -95,7 +95,7 @@ final class SessionDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
             let target = try DownloadStaging.destination(fileName: name)
             stagedURL = target
             completionHandler(target)
-        } catch { completionHandler(nil); report("无法准备文件保存位置") }
+        } catch { completionHandler(nil); report(String(localized: "无法准备文件保存位置")) }
     }
 
     func download(_ download: WKDownload, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -103,7 +103,7 @@ final class SessionDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
         redirects += 1
         guard active, self.download === download, redirects <= 5, let url = request.url,
               ConnectionPolicy.allowsDownload(url.absoluteString, profile: profile) else {
-            decisionHandler(.cancel); report("已阻止跨站或过多的下载重定向"); return
+            decisionHandler(.cancel); report(String(localized: "已阻止跨站或过多的下载重定向")); return
         }
         decisionHandler(.allow)
     }
@@ -130,13 +130,13 @@ final class SessionDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
         guard self.download === download else { return }
         self.download = nil
         DownloadStaging.remove(stagedURL); stagedURL = nil
-        if active { report("下载未完成，请确认网络和登录状态后重试") }
+        if active { report(String(localized: "下载未完成，请确认网络和登录状态后重试")) }
     }
 
     private func presentExport(_ url: URL) {
         guard active, let top = Self.topViewController(), !(top is UIAlertController), exporter == nil else {
             DownloadStaging.remove(url); stagedURL = nil
-            report("暂时无法打开保存界面，请关闭当前弹窗后重试"); return
+            report(String(localized: "暂时无法打开保存界面，请关闭当前弹窗后重试")); return
         }
         let picker = UIDocumentPickerViewController(forExporting: [url], asCopy: true)
         picker.delegate = self
@@ -152,7 +152,7 @@ final class SessionDownloads: NSObject, WKDownloadDelegate, UIDocumentPickerDele
         guard exporter === controller else { return }
         exporter = nil
         DownloadStaging.remove(stagedURL); stagedURL = nil
-        if active { report(saved ? "文件已保存" : "已取消保存") }
+        if active { report(saved ? String(localized: "文件已保存") : String(localized: "已取消保存")) }
     }
     private static func topViewController() -> UIViewController? {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }

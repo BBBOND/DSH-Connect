@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.ui
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -7,13 +10,17 @@ import android.content.pm.PackageManager
 
 /** 桌面图标方案，对应 manifest 里的两个 activity-alias。 */
 enum class LauncherIconStyle(
-    val label: String,
+    private val labelRes: Int,
     /** alias 的简单类名后缀；完整组件名由 [LauncherIcon.resolve] 从系统解析。 */
     val aliasSuffix: String,
-    val description: String,
+    private val descriptionRes: Int,
 ) {
-    dark("深色", ".LauncherDark", "Terminal Dark：深蓝底、白字、亮蓝箭头"),
-    light("浅色", ".LauncherLight", "Official Light：浅底、深字、蓝色箭头");
+    dark(R.string.launcher_icon_dark, ".LauncherDark", R.string.launcher_icon_terminal_dark_dark_blue_background_white_lettering),
+    light(R.string.launcher_icon_light, ".LauncherLight", R.string.launcher_icon_official_light_light_background_dark_lettering_blue);
+
+    val label: String get() = AppStrings.get(labelRes)
+
+    val description: String get() = AppStrings.get(descriptionRes)
 
     companion object {
         val default: LauncherIconStyle = dark

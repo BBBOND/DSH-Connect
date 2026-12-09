@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.token
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import com.bbbond.dshapp.model.ConnectionMode
 
 /** 令牌决策：只描述意图，不包含任何明文持久化行为。 */
@@ -33,7 +36,7 @@ sealed interface CredentialEditResult {
  * 静默丢掉本机凭据。输入框留空重新输入同一地址则保留；显式清除优先于保留。
  */
 object CredentialEditPolicy {
-    const val ORIGIN_CHANGED_MESSAGE = "服务器地址已更改，请清除旧令牌或输入新令牌"
+    val ORIGIN_CHANGED_MESSAGE: String get() = AppStrings.get(R.string.credential_edit_policy_the_server_address_changed_clear_the_old)
 
     /**
      * [tokenEdited] 表示用户动过令牌输入框（含粘贴完整启动 URL）；

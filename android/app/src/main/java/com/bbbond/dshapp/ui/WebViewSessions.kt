@@ -1,5 +1,6 @@
 package com.bbbond.dshapp.ui
 
+
 import android.content.Context
 import android.webkit.CookieManager
 import android.webkit.WebStorage
@@ -154,7 +155,7 @@ object WebViewSessions {
      * 旧接口：曾用于“切换连接即全局清 Cookie”。该行为会误伤其他连接，已停用。
      * 删除连接请改用 [deleteProfileData]；显式清登录状态用 [clearProfile]。
      */
-    @Deprecated("使用 clearProfile(context, profileId, baseUrl) 按连接清理")
+    @Deprecated("Use clearProfile(context, profileId, baseUrl) to clear an individual connection")
     @Suppress("UNUSED_PARAMETER")
     fun invalidate(context: Context) {
         // 故意保留空实现：调用方迁移完成前不得再触发全局清理。

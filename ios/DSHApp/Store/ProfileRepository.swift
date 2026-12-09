@@ -19,7 +19,7 @@ final class ProfileRepository {
                 try VaultStore.prepareInstallation()
                 vault = try VaultStore.load()
                 do { try ShareInbox.prepareIfNeeded() }
-                catch { sharingWarning = "分享收件箱不可用：请检查 App Group / Keychain 签名授权，当前可通过粘贴添加连接。" }
+                catch { sharingWarning = String(localized: "分享收件箱不可用：请检查 App Group / Keychain 签名授权，当前可通过粘贴添加连接。") }
                 sharingWarning = sharingWarning ?? VaultStore.sharingWarning
             }
             try vault.validate()
@@ -27,7 +27,7 @@ final class ProfileRepository {
             try debugSeedIfRequested()
             #endif
         } catch {
-            loadError = "无法读取加密连接库。请解锁设备后重试；若从其他设备恢复，请重新绑定。原始数据已保留，不会覆盖。"
+            loadError = String(localized: "无法读取加密连接库。请解锁设备后重试；若从其他设备恢复，请重新绑定。原始数据已保留，不会覆盖。")
         }
     }
 
@@ -80,7 +80,7 @@ final class ProfileRepository {
 
     func retryLoad() {
         do { try VaultStore.prepareInstallation(); let loaded = try VaultStore.load(); vault = loaded; loadError = nil }
-        catch { loadError = "仍无法读取加密库，请检查设备解锁状态。数据未覆盖。" }
+        catch { loadError = String(localized: "仍无法读取加密库，请检查设备解锁状态。数据未覆盖。") }
     }
 
     // Copy -> validate/encrypt/commit -> publish. Failed writes never change the live state.

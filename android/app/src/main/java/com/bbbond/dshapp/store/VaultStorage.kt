@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.store
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -176,9 +179,9 @@ internal class DataStoreVaultStorage(
         }
         if (verified?.vault != merged) {
             if (document == null) {
-                throw VaultException.MigrationFailed(IllegalStateException("迁移回读校验失败"))
+                throw VaultException.MigrationFailed(IllegalStateException(AppStrings.get(R.string.vault_storage_could_not_verify_migrated_data)))
             }
-            issue = MigrationIssue.ImportFailed(IllegalStateException("迁移回读校验失败"))
+            issue = MigrationIssue.ImportFailed(IllegalStateException(AppStrings.get(R.string.vault_storage_could_not_verify_migrated_data)))
             return document.vault
         }
         if (!VaultStore.clear(appContext)) {

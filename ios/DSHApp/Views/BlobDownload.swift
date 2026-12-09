@@ -62,7 +62,7 @@ enum BlobDownload {
               try {
                 var response = await fetch(href);
                 var blob = await response.blob();
-                if (blob.size > MAX) { fail('文件超过 64 MB，暂不支持在应用内保存'); return; }
+                if (blob.size > MAX) { fail('FILE_TOO_LARGE'); return; }
                 var bytes = new Uint8Array(await blob.arrayBuffer());
                 window.webkit.messageHandlers.\(handlerName).postMessage({
                   base64: toBase64(bytes),
@@ -70,7 +70,7 @@ enum BlobDownload {
                   type: blob.type || declared || ''
                 });
               } catch (error) {
-                fail(error && error.message ? error.message : '下载失败');
+                fail(error && error.message ? error.message : 'DOWNLOAD_FAILED');
               }
             })();
             return true;

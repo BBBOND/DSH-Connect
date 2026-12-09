@@ -1,5 +1,9 @@
 package com.bbbond.dshapp.ui.smartisan
 
+import androidx.compose.ui.platform.LocalResources
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -94,14 +98,16 @@ import kotlinx.coroutines.launch
 // ---------------------------------------------------------------- tokens
 
 /** 可选强调色：只替换主色梯度与选中态，不改变灰阶与整体风格。 */
-enum class SmartisanAccent(val storage: String, val label: String, val swatch: Color) {
-    Blue("blue", "锤子蓝", Color(0xFF5B87EB)),
-    Red("red", "锤子红", Color(0xFFE25F55)),
-    Brown("brown", "暖棕", Color(0xFFAA8454)),
-    Purple("purple", "暮紫", Color(0xFF8574D2)),
-    Green("green", "松绿", Color(0xFF59A279)),
+enum class SmartisanAccent(val storage: String, private val labelRes: Int, val swatch: Color) {
+    Blue("blue", R.string.smartisan_ui_blue, Color(0xFF5B87EB)),
+    Red("red", R.string.smartisan_ui_red, Color(0xFFE25F55)),
+    Brown("brown", R.string.smartisan_ui_warm_brown, Color(0xFFAA8454)),
+    Purple("purple", R.string.smartisan_ui_dusk_purple, Color(0xFF8574D2)),
+    Green("green", R.string.smartisan_ui_pine_green, Color(0xFF59A279)),
     // 系统取色：Android 12+ 从壁纸动态色方案里取 primary；早期系统回退锤子蓝。
-    System("system", "系统取色", Color(0xFF5B87EB));
+    System("system", R.string.smartisan_ui_system_colors, Color(0xFF5B87EB));
+
+    val label: String get() = AppStrings.get(labelRes)
 
     companion object {
         fun fromStorage(value: String?): SmartisanAccent =
@@ -661,12 +667,13 @@ fun SAppBar(
     onBack: (() -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val resources = LocalResources.current
     Row(
         modifier.fillMaxWidth().background(background).heightIn(min = SDimen.AppBar).padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
-            SBarIcon(contentDescription = "返回", onClick = onBack) {
+            SBarIcon(contentDescription = resources.getString(R.string.bind_screen_back), onClick = onBack) {
                 Icon(Icons.Rounded.KeyboardArrowLeft, null, tint = SColor.TextBody, modifier = Modifier.size(26.dp))
             }
             Spacer(Modifier.width(10.dp))
@@ -1106,6 +1113,7 @@ fun SNotice(
     onRetry: (() -> Unit)? = null,
     onDismiss: (() -> Unit)? = null,
 ) {
+    val resources = LocalResources.current
     val bg = when (tone) {
         NoticeTone.Info -> SColor.NoticeBg
         NoticeTone.Warning -> SColor.ToastBg
@@ -1130,7 +1138,7 @@ fun SNotice(
         )
         if (onRetry != null) {
             Text(
-                "重试",
+                resources.getString(R.string.settings_screen_retry),
                 modifier = Modifier
                     .clip(SShape.Small)
                     .clickable(
@@ -1144,7 +1152,7 @@ fun SNotice(
         }
         if (onDismiss != null) {
             Text(
-                "关闭",
+                resources.getString(R.string.web_view_screen_close),
                 modifier = Modifier
                     .clip(SShape.Small)
                     .clickable(

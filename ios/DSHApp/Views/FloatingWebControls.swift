@@ -96,9 +96,9 @@ struct FloatingWebControls: View {
                     .modifier(WebControlSurface(shape: Circle()))
             }
             .accessibilityIdentifier("webMenu")
-            .accessibilityLabel("更多")
-            .accessibilityAction(named: "上移工作台控制") { moveAccessibly(by: -60) }
-            .accessibilityAction(named: "下移工作台控制") { moveAccessibly(by: 60) }
+            .accessibilityLabel(String(localized: "更多"))
+            .accessibilityAction(named: String(localized: "上移工作台控制")) { moveAccessibly(by: -60) }
+            .accessibilityAction(named: String(localized: "下移工作台控制")) { moveAccessibly(by: 60) }
             .popover(isPresented: menuPresented, attachmentAnchor: .rect(.bounds), arrowEdge: .trailing) {
                 actionList.presentationCompactAdaptation(.popover)
             }
@@ -109,7 +109,7 @@ struct FloatingWebControls: View {
                     .modifier(WebControlSurface(shape: Circle()))
             }
             .accessibilityIdentifier("workspaceBack")
-            .accessibilityLabel("返回连接主页")
+            .accessibilityLabel(String(localized: "返回连接主页"))
         }
         .buttonStyle(.plain)
         .foregroundStyle(.primary)
@@ -128,11 +128,11 @@ struct FloatingWebControls: View {
         .accessibilityElement(children: .ignore)
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("webControlsHandle")
-        .accessibilityLabel("显示工作台控制")
-        .accessibilityHint("轻点或向左拖动显示按钮；长按后上下拖动调整位置")
+        .accessibilityLabel(String(localized: "显示工作台控制"))
+        .accessibilityHint(String(localized: "轻点或向左拖动显示按钮；长按后上下拖动调整位置"))
         .accessibilityAction { controls.reveal(now: now) }
-        .accessibilityAction(named: "上移工作台控制") { moveAccessibly(by: -60) }
-        .accessibilityAction(named: "下移工作台控制") { moveAccessibly(by: 60) }
+        .accessibilityAction(named: String(localized: "上移工作台控制")) { moveAccessibly(by: -60) }
+        .accessibilityAction(named: String(localized: "下移工作台控制")) { moveAccessibly(by: 60) }
     }
 
     private var displayedFraction: Double {

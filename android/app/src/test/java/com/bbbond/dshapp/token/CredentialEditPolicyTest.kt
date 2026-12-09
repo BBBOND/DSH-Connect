@@ -1,11 +1,19 @@
 package com.bbbond.dshapp.token
 
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Config
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** 纯函数策略：换 Origin 不静默沿用/丢弃旧令牌；同源留空保留；显式清除删除；新值替换。 */
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN")
 class CredentialEditPolicyTest {
     private val old = "https://old.example.com/ui/"
     private val token = "saved-secret"

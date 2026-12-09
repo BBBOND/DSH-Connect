@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.web
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import com.bbbond.dshapp.model.ConnectionMode
 
 /** 主框架失败分类（设计 §5.3）。分类只描述“发生了什么”，文案在 FailureMessages。 */
@@ -70,46 +73,46 @@ object FailureClassifier {
 /** 面向用户的分类文案与可执行动作（设计 §9.2）。 */
 object FailureMessages {
     fun title(failure: Failure, mode: ConnectionMode): String = when (failure.kind) {
-        FailureKind.DNS -> "无法解析此域名"
-        FailureKind.TIMEOUT -> "连接超时"
-        FailureKind.CONNECT -> "网络不可达"
-        FailureKind.TLS -> "无法验证服务器身份。为保护会话凭据，已阻止连接"
-        FailureKind.AUTH -> "连接可用，但登录状态已失效"
+        FailureKind.DNS -> AppStrings.get(R.string.failure_messages_cannot_resolve_this_domain)
+        FailureKind.TIMEOUT -> AppStrings.get(R.string.failure_messages_connection_timed_out)
+        FailureKind.CONNECT -> AppStrings.get(R.string.failure_messages_network_unreachable)
+        FailureKind.TLS -> AppStrings.get(R.string.failure_messages_cannot_verify_the_server_s_identity_the)
+        FailureKind.AUTH -> AppStrings.get(R.string.failure_messages_the_server_is_reachable_but_your_session)
         FailureKind.HTTP_AUTH_UNSUPPORTED -> HttpAuthentication.UNSUPPORTED_MESSAGE
-        FailureKind.FORBIDDEN -> "服务器拒绝此访问地址；请检查 DSH 可信 Host 和认证配置"
-        FailureKind.NOT_FOUND -> "页面不存在；请检查反向代理的路径前缀和尾斜杠"
-        FailureKind.REDIRECT_LOOP -> "重定向循环；请检查反向代理前缀与 Cookie Path"
-        FailureKind.SERVER -> "服务器返回错误（${failure.httpStatus ?: "5xx"}）"
-        FailureKind.CLEARTEXT_BLOCKED -> "系统安全策略禁止明文 HTTP"
-        FailureKind.OFFLINE -> "网络已断开"
-        FailureKind.RENDERER -> "网页渲染进程已退出"
-        FailureKind.BLOCKED_SCOPE -> failure.detail ?: "已阻止跳出可信地址的自动跳转"
-        FailureKind.OTHER, FailureKind.NONE -> "页面加载失败"
+        FailureKind.FORBIDDEN -> AppStrings.get(R.string.failure_messages_the_server_rejected_this_address_check_dsh)
+        FailureKind.NOT_FOUND -> AppStrings.get(R.string.failure_messages_page_not_found_check_the_reverse_proxy)
+        FailureKind.REDIRECT_LOOP -> AppStrings.get(R.string.failure_messages_redirect_loop_check_the_reverse_proxy_prefix)
+        FailureKind.SERVER -> AppStrings.get(R.string.failure_messages_the_server_returned_an_error_s, failure.httpStatus ?: "5xx")
+        FailureKind.CLEARTEXT_BLOCKED -> AppStrings.get(R.string.failure_messages_system_security_policy_blocks_plain_http)
+        FailureKind.OFFLINE -> AppStrings.get(R.string.web_view_screen_network_disconnected)
+        FailureKind.RENDERER -> AppStrings.get(R.string.web_view_screen_the_web_rendering_process_exited)
+        FailureKind.BLOCKED_SCOPE -> failure.detail ?: AppStrings.get(R.string.failure_messages_blocked_an_automatic_redirect_outside_the_trusted)
+        FailureKind.OTHER, FailureKind.NONE -> AppStrings.get(R.string.failure_messages_could_not_load_page)
     }
 
     fun hint(failure: Failure, mode: ConnectionMode): String? = when (failure.kind) {
         FailureKind.DNS -> if (mode == ConnectionMode.tailscale) {
-            "如果使用 Tailscale，请确认已连接且 MagicDNS / ACL 允许本应用访问此主机。"
+            AppStrings.get(R.string.failure_messages_if_you_use_tailscale_check_that_it)
         } else {
-            "请确认域名拼写与当前网络的 DNS；不要为了绕过解析失败直接改成 IP。"
+            AppStrings.get(R.string.failure_messages_check_the_domain_spelling_and_your_network)
         }
         FailureKind.TIMEOUT, FailureKind.CONNECT -> when (mode) {
-            ConnectionMode.tailscale -> "当前无法访问此 Tailnet 地址，请检查 Tailscale 已连接并允许本应用访问。"
-            ConnectionMode.systemVpn -> "此地址需要特定网络，请先连接对应的 VPN。"
-            else -> "请检查网络连接、端口与反向代理是否可达。"
+            ConnectionMode.tailscale -> AppStrings.get(R.string.failure_messages_this_tailnet_address_is_unreachable_check_that)
+            ConnectionMode.systemVpn -> AppStrings.get(R.string.failure_messages_this_address_requires_a_specific_network_connect)
+            else -> AppStrings.get(R.string.failure_messages_check_the_network_connection_port_and_reverse)
         }
-        FailureKind.TLS -> "不提供“忽略证书错误继续”。请为服务端配置有效证书，或在设备上信任相应 CA。"
-        FailureKind.AUTH -> "客户端会尝试本机加密保存的启动令牌一次；仍失败请更新令牌或按网页提示重新认证。"
-        FailureKind.HTTP_AUTH_UNSUPPORTED -> "请使用 DSH 的 Token/Cookie 登录入口；应用不会弹出 HTTP 用户名、密码框或提交此类凭据。"
-        FailureKind.FORBIDDEN -> "若使用反向代理，请确认转发 Host 未被改写，并符合 DSH 的可信 Host 配置。"
-        FailureKind.NOT_FOUND -> "确认入口地址包含正确的前缀与结尾斜杠，例如 https://host/ui/。"
-        FailureKind.REDIRECT_LOOP -> "检查反向代理是否把 /ui 反复重写到自身，以及 Cookie Path 是否匹配。"
+        FailureKind.TLS -> AppStrings.get(R.string.failure_messages_certificate_errors_cannot_be_bypassed_configure_a)
+        FailureKind.AUTH -> AppStrings.get(R.string.failure_messages_the_app_tries_the_encrypted_launch_token)
+        FailureKind.HTTP_AUTH_UNSUPPORTED -> AppStrings.get(R.string.failure_messages_use_dsh_token_cookie_login_the_app)
+        FailureKind.FORBIDDEN -> AppStrings.get(R.string.failure_messages_if_you_use_a_reverse_proxy_ensure)
+        FailureKind.NOT_FOUND -> AppStrings.get(R.string.failure_messages_check_that_the_entry_address_includes_the)
+        FailureKind.REDIRECT_LOOP -> AppStrings.get(R.string.failure_messages_check_whether_the_reverse_proxy_repeatedly_rewrites)
         FailureKind.CLEARTEXT_BLOCKED ->
-            "设备或 WebView 拒绝了明文 HTTP。请确认已为此连接启用明文 HTTP；设备策略要求加密时请使用 HTTPS。"
-        FailureKind.SERVER -> "服务端暂时不可用；可稍后手动重试。"
-        FailureKind.OFFLINE -> "页面与已输入内容会保留；恢复网络后手动重试，客户端不会自动重载。"
-        FailureKind.RENDERER -> "当前页面输入不保证恢复；可重新创建 WebView。"
-        FailureKind.BLOCKED_SCOPE -> "外部站点或挂载路径外的地址不会在容器内加载。"
+            AppStrings.get(R.string.failure_messages_the_device_or_webview_rejected_plain_http)
+        FailureKind.SERVER -> AppStrings.get(R.string.failure_messages_the_server_is_temporarily_unavailable_retry_manually)
+        FailureKind.OFFLINE -> AppStrings.get(R.string.web_view_screen_the_page_and_your_input_are_kept)
+        FailureKind.RENDERER -> AppStrings.get(R.string.failure_messages_current_page_input_may_not_be_restored)
+        FailureKind.BLOCKED_SCOPE -> AppStrings.get(R.string.failure_messages_external_sites_and_addresses_outside_the_mount)
         FailureKind.OTHER, FailureKind.NONE -> null
     }
 

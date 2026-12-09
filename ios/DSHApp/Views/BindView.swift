@@ -141,18 +141,18 @@ private struct BindNavigationChrome: ViewModifier {
                                     .contentShape(Rectangle())
                             }
                             .accessibilityIdentifier("BackButton")
-                            .accessibilityLabel("返回")
+                            .accessibilityLabel(String(localized: "返回"))
                         }
                     }
                 }
                 // Preserve the system back button and swipe gesture until a draft is dirty.
                 // A dirty draft uses an explicit back button so it cannot be discarded silently.
                 .navigationBarBackButtonHidden(isDirty)
-                .confirmationDialog("放弃未保存的修改？", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                    Button("放弃修改", role: .destructive) { dismiss() }
-                    Button("继续编辑") {}
+                .confirmationDialog(String(localized: "放弃未保存的修改？"), isPresented: $confirmDiscard, titleVisibility: .visible) {
+                    Button(String(localized: "放弃修改"), role: .destructive) { dismiss() }
+                    Button(String(localized: "继续编辑")) {}
                 } message: {
-                    Text("返回后，这次输入的地址、令牌和名称不会保存。")
+                    Text(String(localized: "返回后，这次输入的地址、令牌和名称不会保存。"))
                 }
         } else {
             content
@@ -415,7 +415,7 @@ struct BindView: View {
                    height: restrictsToFoldSide ? formBounds.height : nil, alignment: .topLeading)
             .offset(x: formBounds.minX, y: formBounds.minY)
             .modifier(BindNavigationChrome(
-                title: embedded ? nil : (isEditing ? "编辑连接" : "添加连接"),
+                title: embedded ? nil : (isEditing ? String(localized: "编辑连接") : String(localized: "添加连接")),
                 isDirty: isDirty,
                 dismiss: { if let onDiscard { onDiscard() } else { dismiss() } }
             ))
@@ -428,16 +428,16 @@ struct BindView: View {
                             importURL(raw)
                         } else {
                             clipboardNotice = raw == nil
-                                ? "无法使用相机，仍可粘贴启动链接"
-                                : "二维码不包含有效的 DSH Web 启动链接"
+                                ? String(localized: "无法使用相机，仍可粘贴启动链接")
+                                : String(localized: "二维码不包含有效的 DSH Web 启动链接")
                         }
                     }
                     .ignoresSafeArea(edges: .bottom)
-                    .navigationTitle("扫描启动二维码")
+                    .navigationTitle(String(localized: "扫描启动二维码"))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("取消") { showScanner = false }
+                            Button(String(localized: "取消")) { showScanner = false }
                         }
                     }
                 }
@@ -497,13 +497,13 @@ struct BindView: View {
     private var embeddedHeader: some View {
         VStack(spacing: 10) {
             HStack(alignment: .center, spacing: 12) {
-                Text(isEditing ? "编辑连接" : "添加连接")
+                Text(isEditing ? String(localized: "编辑连接") : String(localized: "添加连接"))
                     .font(.title3.weight(.semibold))
                     .foregroundStyle(DSHTheme.text)
                 Spacer(minLength: 8)
                 if let onCancel {
                     Button(action: onCancel) {
-                        Text("取消")
+                        Text(String(localized: "取消"))
                             .font(.subheadline.weight(.medium))
                             .foregroundStyle(DSHTheme.secondaryText)
                             .padding(.horizontal, 12)
@@ -580,7 +580,7 @@ struct BindView: View {
                 .resizable().scaledToFit()
                 .frame(height: 56)
                 .accessibilityLabel("DSH")
-            Text("安全访问远程 DSH 工作空间")
+            Text(String(localized: "安全访问远程 DSH 工作空间"))
                 .font(.subheadline)
                 .foregroundStyle(DSHTheme.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
@@ -592,7 +592,7 @@ struct BindView: View {
 
     private var formFields: some View {
         VStack(alignment: .leading, spacing: 9) {
-            DSHSectionTitle("连接信息")
+            DSHSectionTitle(String(localized: "连接信息"))
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 8) {
                     urlField
@@ -603,14 +603,14 @@ struct BindView: View {
                 tokenField.padding(13)
                 Divider()
                 VStack(alignment: .leading, spacing: 8) {
-                    FieldLabel(title: "连接名称", optional: true)
+                    FieldLabel(title: String(localized: "连接名称"), optional: true)
                     FieldCard(minHeight: fieldMinHeight) {
-                        TextField("例如：工作电脑", text: $nameText)
+                        TextField(String(localized: "例如：工作电脑"), text: $nameText)
                             .font(.body).submitLabel(.done)
                             .focused($focus, equals: .name)
                             .onSubmit { focus = nil }
                             .accessibilityIdentifier("nameField")
-                            .accessibilityLabel("连接名称")
+                            .accessibilityLabel(String(localized: "连接名称"))
                     }
                 }
                 .padding(13)
@@ -625,7 +625,7 @@ struct BindView: View {
 
     private var urlField: some View {
         VStack(alignment: .leading, spacing: mode == .compactShort ? 5 : 8) {
-            FieldLabel(title: "服务器地址", required: true)
+            FieldLabel(title: String(localized: "服务器地址"), required: true)
 
             FieldCard(minHeight: fieldMinHeight) {
                 TextField("https://dsh.example.com", text: urlInput)
@@ -638,12 +638,12 @@ struct BindView: View {
                     .focused($focus, equals: .url)
                     .onSubmit { focus = .token }
                     .accessibilityIdentifier("urlField")
-                    .accessibilityLabel("服务器地址")
+                    .accessibilityLabel(String(localized: "服务器地址"))
 
                 Button {
                     if let raw = UIPasteboard.general.string { importURL(raw) }
                 } label: {
-                    Label("粘贴", systemImage: "doc.on.clipboard")
+                    Label(String(localized: "粘贴"), systemImage: "doc.on.clipboard")
                         .font(.subheadline)
                 }
                 .buttonStyle(DSHSecondaryButtonStyle())
@@ -654,20 +654,20 @@ struct BindView: View {
                 focus = nil
                 Task { @MainActor in
                     guard DataScannerViewController.isSupported else {
-                        clipboardNotice = "此设备可使用粘贴启动链接"
+                        clipboardNotice = String(localized: "此设备可使用粘贴启动链接")
                         return
                     }
                     if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
                         _ = await AVCaptureDevice.requestAccess(for: .video)
                     }
                     guard DataScannerViewController.isAvailable else {
-                        clipboardNotice = "无法使用相机，可在系统设置中检查权限"
+                        clipboardNotice = String(localized: "无法使用相机，可在系统设置中检查权限")
                         return
                     }
                     showScanner = true
                 }
             } label: {
-                Label("扫码", systemImage: "qrcode.viewfinder")
+                Label(String(localized: "扫码"), systemImage: "qrcode.viewfinder")
             }
             .foregroundStyle(DSHTheme.accent)
             .accessibilityIdentifier("scanURL")
@@ -686,18 +686,18 @@ struct BindView: View {
 
     private var tokenField: some View {
         VStack(alignment: .leading, spacing: mode == .compactShort ? 5 : 8) {
-            FieldLabel(title: "访问令牌", optional: true)
+            FieldLabel(title: String(localized: "访问令牌"), optional: true)
 
             FieldCard(minHeight: fieldMinHeight) {
                 Group {
                     if tokenVisible {
-                        TextField("输入访问令牌（可稍后补填）", text: tokenInput)
+                        TextField(String(localized: "输入访问令牌（可稍后补填）"), text: tokenInput)
                             .accessibilityIdentifier("tokenField")
-                            .accessibilityLabel("访问令牌")
+                            .accessibilityLabel(String(localized: "访问令牌"))
                     } else {
-                        SecureField("输入访问令牌（可稍后补填）", text: tokenInput)
+                        SecureField(String(localized: "输入访问令牌（可稍后补填）"), text: tokenInput)
                             .accessibilityIdentifier("tokenField")
-                            .accessibilityLabel("访问令牌")
+                            .accessibilityLabel(String(localized: "访问令牌"))
                     }
                 }
                 .font(.body)
@@ -715,7 +715,7 @@ struct BindView: View {
                         tokenCleared = true
                         resetValidation()
                     } label: {
-                        Text("清除")
+                        Text(String(localized: "清除"))
                             .font(.footnote.weight(.medium))
                             .frame(minWidth: DSHTheme.Metrics.hitTarget, minHeight: DSHTheme.Metrics.hitTarget)
                             .contentShape(Rectangle())
@@ -723,7 +723,7 @@ struct BindView: View {
                     .buttonStyle(.plain)
                     .foregroundStyle(.red)
                     .accessibilityIdentifier("clearToken")
-                    .accessibilityLabel("清除访问令牌")
+                    .accessibilityLabel(String(localized: "清除访问令牌"))
                 }
 
                 Button {
@@ -737,7 +737,7 @@ struct BindView: View {
                 .buttonStyle(.plain)
                 .foregroundStyle(DSHTheme.accent)
                 .accessibilityIdentifier("toggleTokenVisibility")
-                .accessibilityLabel(tokenVisible ? "隐藏令牌" : "显示令牌")
+                .accessibilityLabel(tokenVisible ? String(localized: "隐藏令牌") : String(localized: "显示令牌"))
             }
 
             FieldHint(text: tokenHint)
@@ -747,7 +747,7 @@ struct BindView: View {
 
     private var networkSettings: some View {
         VStack(alignment: .leading, spacing: 9) {
-            DSHSectionTitle("网络方式")
+            DSHSectionTitle(String(localized: "网络方式"))
                 .accessibilityIdentifier("networkSection")
             VStack(spacing: 0) {
                 Group {
@@ -761,8 +761,8 @@ struct BindView: View {
                 Divider()
                 Toggle(isOn: $makeDefault) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("启动时自动打开").font(.body)
-                        Text("设为默认启动连接").font(.footnote).foregroundStyle(DSHTheme.secondaryText)
+                        Text(String(localized: "启动时自动打开")).font(.body)
+                        Text(String(localized: "设为默认启动连接")).font(.footnote).foregroundStyle(DSHTheme.secondaryText)
                     }
                 }
                 .tint(DSHTheme.cta)
@@ -772,11 +772,11 @@ struct BindView: View {
             .modifier(DSHCardSurface())
             securitySettings
             if networkMode != .direct {
-                FieldHint(text: "打开工作台前会先连接并检查 VPN 路径。")
+                FieldHint(text: String(localized: "打开工作台前会先连接并检查 VPN 路径。"))
                     .padding(.horizontal, 12)
             }
             if !isEditing {
-                FieldHint(text: "首次连接可能需要在 DSH Web 中完成登录")
+                FieldHint(text: String(localized: "首次连接可能需要在 DSH Web 中完成登录"))
                     .padding(.horizontal, 12)
             }
         }
@@ -784,19 +784,19 @@ struct BindView: View {
 
     private var securitySettings: some View {
         VStack(alignment: .leading, spacing: 9) {
-            DSHSectionTitle("安全与显示")
+            DSHSectionTitle(String(localized: "安全与显示"))
             VStack(spacing: 0) {
-                Toggle("收藏此连接", isOn: $favorite).accessibilityIdentifier("favoriteToggle").padding(13)
+                Toggle(String(localized: "收藏此连接"), isOn: $favorite).accessibilityIdentifier("favoriteToggle").padding(13)
                 Divider()
-                Toggle("外部链接用系统浏览器打开", isOn: $openExternal)
+                Toggle(String(localized: "外部链接用系统浏览器打开"), isOn: $openExternal)
                     .accessibilityIdentifier("externalLinksToggle").padding(13)
                 Divider()
-                Toggle("桌面版网页", isOn: $desktopSite).accessibilityIdentifier("desktopSiteToggle").padding(13)
+                Toggle(String(localized: "桌面版网页"), isOn: $desktopSite).accessibilityIdentifier("desktopSiteToggle").padding(13)
                 if URLComponents(string: urlText)?.scheme?.lowercased() == "http" {
                     Divider()
-                    Toggle("允许此连接使用明文 HTTP", isOn: $allowPrivateHTTP)
+                    Toggle(String(localized: "允许此连接使用明文 HTTP"), isOn: $allowPrivateHTTP)
                         .accessibilityIdentifier("privateHTTPToggle").padding(13)
-                    Text("HTTP 不加密 Cookie 和网页内容。开启后不限制 IP 段或域名；设备回环地址无需确认。")
+                    Text(String(localized: "HTTP 不加密 Cookie 和网页内容。开启后不限制 IP 段或域名；设备回环地址无需确认。"))
                         .font(.footnote).foregroundStyle(.secondary).padding([.horizontal, .bottom], 13)
                 }
             }
@@ -805,7 +805,7 @@ struct BindView: View {
     }
 
     private var networkPicker: some View {
-        Picker("网络方式", selection: $networkMode) {
+        Picker(String(localized: "网络方式"), selection: $networkMode) {
             ForEach(ConnectionMode.allCases, id: \.self) { option in
                 Text(option.title).tag(option)
             }
@@ -821,7 +821,7 @@ struct BindView: View {
                 .accessibilityIdentifier("bindError")
                 .fixedSize(horizontal: false, vertical: true)
             if failureCanForce {
-                Button("仍要保存") { save(force: true) }
+                Button(String(localized: "仍要保存")) { save(force: true) }
                     .buttonStyle(.bordered)
                     .accessibilityIdentifier("forceSave")
             }
@@ -846,7 +846,7 @@ struct BindView: View {
         Button { save(force: false) } label: {
             HStack(spacing: 8) {
                 if validating { ProgressView().controlSize(.small).tint(DSHTheme.secondaryText) }
-                Text(validating ? "正在保存…" : (isEditing ? "保存修改" : "保存并打开"))
+                Text(validating ? String(localized: "正在保存…") : (isEditing ? String(localized: "保存修改") : String(localized: "保存并打开")))
                 Image(systemName: "arrow.up.right").font(.subheadline)
             }
             .frame(maxWidth: .infinity, minHeight: 24)
@@ -854,14 +854,14 @@ struct BindView: View {
         .modifier(DSHPrimaryActionStyle())
         .disabled(!enabledForSave)
         .accessibilityIdentifier("saveProfile")
-        .accessibilityLabel(validating ? "正在保存" : (isEditing ? "保存修改" : "保存并打开"))
+        .accessibilityLabel(validating ? String(localized: "正在保存") : (isEditing ? String(localized: "保存修改") : String(localized: "保存并打开")))
     }
 
     private var tokenHint: String {
-        if tokenCleared { return "保存后将清除原有访问令牌" }
-        if isEditing, editing?.token != nil { return "未修改访问令牌时，保留原有凭据" }
-        if isEditing { return "当前没有已保存的访问令牌，可留空" }
-        return "可留空保存连接，稍后完成鉴权"
+        if tokenCleared { return String(localized: "保存后将清除原有访问令牌") }
+        if isEditing, editing?.token != nil { return String(localized: "未修改访问令牌时，保留原有凭据") }
+        if isEditing { return String(localized: "当前没有已保存的访问令牌，可留空") }
+        return String(localized: "可留空保存连接，稍后完成鉴权")
     }
 
     private var enabledForSave: Bool {
@@ -874,7 +874,7 @@ struct BindView: View {
 
     private func importURL(_ raw: String) {
         guard let parsed = TokenURL.parse(raw) else {
-            clipboardNotice = "剪贴板中没有可用的链接"
+            clipboardNotice = String(localized: "剪贴板中没有可用的链接")
             return
         }
         resetValidation()
@@ -883,7 +883,7 @@ struct BindView: View {
             tokenText = parsed.token ?? ""
             tokenEdited = true
             if parsed.token?.isEmpty == false { tokenCleared = false }
-            clipboardNotice = "已识别启动链接"
+            clipboardNotice = String(localized: "已识别启动链接")
         } else {
             clipboardNotice = nil
         }
@@ -899,7 +899,7 @@ struct BindView: View {
             if parsed.token?.isEmpty == false { tokenCleared = false }
             urlText = parsed.baseURL
         }
-        guard let parsed = TokenURL.parse(urlText) else { failureText = "地址无效或含重复 token 参数"; failureCanForce = false; return }
+        guard let parsed = TokenURL.parse(urlText) else { failureText = String(localized: "地址无效或含重复 token 参数"); failureCanForce = false; return }
         var p = editing ?? ConnectionProfile(name: "DSH Web", baseUrl: parsed.baseURL)
         p.name = nameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? (URL(string: parsed.baseURL)?.host ?? "DSH Web") : nameText
         p.baseUrl = parsed.baseURL; p.credentialParamName = "token"
@@ -912,7 +912,7 @@ struct BindView: View {
                                                        tokenEdited: tokenEdited,
                                                        explicitlyCleared: tokenCleared)
         } catch {
-            failureText = "服务器地址已更改。请清除旧访问令牌，或重新输入用于新服务器的令牌。"
+            failureText = String(localized: "服务器地址已更改。请清除旧访问令牌，或重新输入用于新服务器的令牌。")
             failureCanForce = false
             tlsResult = nil
             return
@@ -921,7 +921,7 @@ struct BindView: View {
         p.openExternalLinksInBrowser = openExternal; p.allowPrivateHttp = allowPrivateHTTP
         p.trustedCertFingerprint = nil; p.trustedOrigin = nil
         guard ConnectionPolicy.allows(p.baseUrl, allowHTTP: p.allowsHTTP) else {
-            failureText = "请开启“允许此连接使用明文 HTTP”后再保存。"
+            failureText = String(localized: "请开启“允许此连接使用明文 HTTP”后再保存。")
             failureCanForce = false
             return
         }
@@ -952,7 +952,7 @@ struct BindView: View {
             guard !Task.isCancelled, saveAttemptID == attempt, canCommit() else { return }
             if let expectedExistingID {
                 guard let latest = repository.profiles.first(where: { $0.id == expectedExistingID }) else {
-                    failureText = "此连接已被删除，未保存的内容已保留。"
+                    failureText = String(localized: "此连接已被删除，未保存的内容已保留。")
                     return
                 }
                 guard let originalProfile,
@@ -967,7 +967,7 @@ struct BindView: View {
                       latest.credentialParamName == originalProfile.credentialParamName,
                       latest.trustedCertFingerprint == originalProfile.trustedCertFingerprint,
                       latest.trustedOrigin == originalProfile.trustedOrigin else {
-                    failureText = "此连接已在其他页面更新，请重新打开后编辑。"
+                    failureText = String(localized: "此连接已在其他页面更新，请重新打开后编辑。")
                     return
                 }
                 // Cookie snapshots are independently updated/cleared while validation awaits.
@@ -981,7 +981,7 @@ struct BindView: View {
                 try repository.upsert(p, makeDefault: makeDefault)
                 onSaved(repository.profiles.first(where: { $0.id == p.id }) ?? p)
             }
-            catch { failureText = "保存失败，原连接库和当前状态未改变。请检查设备解锁状态与可用空间后重试。" }
+            catch { failureText = String(localized: "保存失败，原连接库和当前状态未改变。请检查设备解锁状态与可用空间后重试。") }
         }
     }
 }

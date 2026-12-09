@@ -61,27 +61,27 @@ struct VPNWorkspaceGate<Content: View>: View {
     private var gate: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("通过 \(profile.networkMode.title) 连接").font(.title2.bold())
+                Text(String(localized: "通过 \(String(describing: profile.networkMode.title)) 连接")).font(.title2.bold())
                 if profile.networkMode == .tailscale {
-                    Text("先在 Tailscale 登录并授权。在「快捷指令」中新建一条 Tailscale 的「连接」操作，然后从这里运行。")
-                    TextField("连接快捷指令名称", text: $shortcutName)
+                    Text(String(localized: "先在 Tailscale 登录并授权。在「快捷指令」中新建一条 Tailscale 的「连接」操作，然后从这里运行。"))
+                    TextField(String(localized: "连接快捷指令名称"), text: $shortcutName)
                         .textFieldStyle(.roundedBorder)
                         .accessibilityIdentifier("tailscaleShortcutName")
-                    Button("连接 Tailscale", action: runShortcut)
+                    Button(String(localized: "连接 Tailscale"), action: runShortcut)
                         .buttonStyle(.borderedProminent)
                 } else {
-                    Text("导入服务端提供的 WireGuard .conf。配置保存在此设备的钥匙串。")
-                    Button(hasConfig ? "更换 WireGuard 配置" : "导入 WireGuard .conf") { importing = true }
+                    Text(String(localized: "导入服务端提供的 WireGuard .conf。配置保存在此设备的钥匙串。"))
+                    Button(hasConfig ? String(localized: "更换 WireGuard 配置") : String(localized: "导入 WireGuard .conf")) { importing = true }
                         .buttonStyle(.bordered)
                     if hasConfig {
-                        Button("连接 WireGuard") { confirmStart = true }
+                        Button(String(localized: "连接 WireGuard")) { confirmStart = true }
                             .buttonStyle(.borderedProminent)
                     }
                 }
-                Button("检查当前 VPN 并打开") { verify() }
+                Button(String(localized: "检查当前 VPN 并打开")) { verify() }
                     .buttonStyle(.bordered)
-                Button("编辑连接", action: onEdit)
-                if operation != nil { ProgressView("正在检查到服务器的 VPN 路径") }
+                Button(String(localized: "编辑连接"), action: onEdit)
+                if operation != nil { ProgressView(String(localized: "正在检查到服务器的 VPN 路径")) }
                 if let message { Text(message).font(.footnote).foregroundStyle(.secondary) }
             }
             .disabled(operation != nil)
@@ -93,11 +93,11 @@ struct VPNWorkspaceGate<Content: View>: View {
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("vpnConnectionGate")
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data], onCompletion: importConfig)
-        .confirmationDialog("连接 WireGuard？", isPresented: $confirmStart, titleVisibility: .visible) {
-            Button("连接") { verify(startWireGuard: true) }
-            Button("取消", role: .cancel) {}
+        .confirmationDialog(String(localized: "连接 WireGuard？"), isPresented: $confirmStart, titleVisibility: .visible) {
+            Button(String(localized: "连接")) { verify(startWireGuard: true) }
+            Button(String(localized: "取消"), role: .cancel) {}
         } message: {
-            Text("iOS 将按配置中的 AllowedIPs 路由设备流量，也可能替换当前的 VPN 连接。")
+            Text(String(localized: "iOS 将按配置中的 AllowedIPs 路由设备流量，也可能替换当前的 VPN 连接。"))
         }
     }
 
@@ -111,11 +111,11 @@ struct VPNWorkspaceGate<Content: View>: View {
             let data = try file.read(upToCount: WireGuardConfigStore.maxSize + 1) ?? Data()
             try WireGuardConfigStore.save(data, profileID: profile.id)
             hasConfig = true
-            message = "配置已保存，可以连接。"
+            message = String(localized: "配置已保存，可以连接。")
         } catch WireGuardConfigError.invalidConfig {
-            message = "配置无效。请使用包含 Address、Peer 和 AllowedIPs 的 WireGuard .conf。"
+            message = String(localized: "配置无效。请使用包含 Address、Peer 和 AllowedIPs 的 WireGuard .conf。")
         } catch {
-            message = "无法读取文件或保存到钥匙串。请检查文件与应用签名后重试。"
+            message = String(localized: "无法读取文件或保存到钥匙串。请检查文件与应用签名后重试。")
         }
     }
 
@@ -127,11 +127,11 @@ struct VPNWorkspaceGate<Content: View>: View {
         parts.queryItems = [URLQueryItem(name: "name", value: name.isEmpty ? Self.defaultShortcutName : name)]
         guard let url = parts.url else { return }
         awaitingShortcut = true
-        message = "快捷指令结束后，请返回 DSH Connect。"
+        message = String(localized: "快捷指令结束后，请返回 DSH Connect。")
         UIApplication.shared.open(url) { opened in
             if !opened {
                 awaitingShortcut = false
-                message = "无法打开快捷指令。请确认已安装「快捷指令」和 Tailscale。"
+                message = String(localized: "无法打开快捷指令。请确认已安装「快捷指令」和 Tailscale。")
             }
         }
     }
@@ -158,21 +158,21 @@ struct VPNWorkspaceGate<Content: View>: View {
                 guard reachable, !startWireGuard || connection?.status == .connected else {
                     try? await WireGuardController.shared.stopAndWait(owner: owner)
                     connection = nil
-                    message = "无法通过 VPN 访问服务器地址和端口。请检查隧道、路由和 DNS。"
+                    message = String(localized: "无法通过 VPN 访问服务器地址和端口。请检查隧道、路由和 DNS。")
                     return
                 }
                 verified = onReady(owner)
                 if !verified {
                     try? await WireGuardController.shared.stopAndWait(owner: owner)
                     connection = nil
-                    message = "工作台已更新，请返回连接列表后重新打开。"
+                    message = String(localized: "工作台已更新，请返回连接列表后重新打开。")
                 }
             } catch is CancellationError {
                 WireGuardController.shared.stop(owner: owner)
             } catch {
                 try? await WireGuardController.shared.stopAndWait(owner: owner)
                 connection = nil
-                message = "无法启动 WireGuard。请检查系统 VPN 授权、设备签名权限和配置。"
+                message = String(localized: "无法启动 WireGuard。请检查系统 VPN 授权、设备签名权限和配置。")
             }
         }
     }
@@ -182,6 +182,6 @@ struct VPNWorkspaceGate<Content: View>: View {
         verified = false
         WireGuardController.shared.stop(owner: owner)
         connection = nil
-        message = "VPN 路径已断开，请重新连接。"
+        message = String(localized: "VPN 路径已断开，请重新连接。")
     }
 }

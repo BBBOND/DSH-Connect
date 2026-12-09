@@ -18,6 +18,9 @@ import com.bbbond.dshapp.stub.StubHttpServer
 import com.bbbond.dshapp.stub.StubResponse
 import com.bbbond.dshapp.token.CredentialEditPolicy
 import com.bbbond.dshapp.token.TokenUrl
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -78,7 +81,8 @@ class ProfileManagementInstrumentedTest {
         compose.fillField("bind_url", TokenUrl.assemble("${stub!!.origin}/ui/", "token", "tkn-1"))
         compose.fillField("bind_name", "办公网")
         compose.onNodeWithTag("bind_http_consent").performScrollTo().performClick()
-        compose.onNodeWithTag("bind_save").performClick()
+        compose.onNodeWithTag("bind_save").assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.waitForTag("web_content")
         backToList()
 
@@ -109,7 +113,10 @@ class ProfileManagementInstrumentedTest {
         compose.waitForTag("bind_save")
         compose.fillField("bind_url", "http://public-http.example.test/ui/")
         compose.fillField("bind_name", "HTTP 授权测试")
-        compose.onNodeWithTag("bind_save").performClick()
+        // This verifies the HTTP policy through the button's accessibility action.
+        // Avoid screen-coordinate clicks while the form is settling after the IME closes.
+        compose.onNodeWithTag("bind_save").assertIsEnabled()
+            .performSemanticsAction(SemanticsActions.OnClick) { it() }
         compose.waitForTag("bind_error")
         assertTrue(TestSupport.repo().profiles.isEmpty())
         compose.onNodeWithTag("bind_http_consent").performScrollTo().performClick()

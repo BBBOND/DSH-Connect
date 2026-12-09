@@ -52,7 +52,7 @@ struct ProfileListView: View {
             if let detailProfileID {
                 if let profile = repository.profiles.first(where: { $0.id == detailProfileID }) {
                     detailPanel(profile, allowInline: false, standalone: true)
-                        .navigationTitle("连接详情")
+                        .navigationTitle(String(localized: "连接详情"))
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {
                             ToolbarItem(placement: .topBarTrailing) {
@@ -60,28 +60,28 @@ struct ProfileListView: View {
                             }
                         }
                 } else {
-                    ContentUnavailableView("连接已删除", systemImage: "network.slash")
+                    ContentUnavailableView(String(localized: "连接已删除"), systemImage: "network.slash")
                 }
             } else {
-                homeContent.navigationTitle("连接")
+                homeContent.navigationTitle(String(localized: "连接"))
             }
         }
         .foregroundStyle(DSHTheme.text)
         .background(DSHTheme.page)
-        .confirmationDialog("清除此连接的登录状态？", isPresented: Binding(get: { pendingClear != nil }, set: { if !$0 { pendingClear = nil } }), titleVisibility: .visible) {
-            Button("清除登录状态", role: .destructive) {
+        .confirmationDialog(String(localized: "清除此连接的登录状态？"), isPresented: Binding(get: { pendingClear != nil }, set: { if !$0 { pendingClear = nil } }), titleVisibility: .visible) {
+            Button(String(localized: "清除登录状态"), role: .destructive) {
                 if let profile = pendingClear { onClearSession(profile) }
                 pendingClear = nil
             }
-            Button("取消", role: .cancel) { pendingClear = nil }
+            Button(String(localized: "取消"), role: .cancel) { pendingClear = nil }
         } message: {
-            Text("只清除此连接的 Cookie 与内存站点数据，保留连接配置和启动令牌。其他连接不受影响；不会自动重新登录。")
+            Text(String(localized: "只清除此连接的 Cookie 与内存站点数据，保留连接配置和启动令牌。其他连接不受影响；不会自动重新登录。"))
         }
         .onAppear { reconcileSelection() }
         .onChange(of: repository.profiles.map(\.id)) { _, _ in reconcileSelection() }
-        .alert(pendingDelete.map { "删除“\($0.name)”？" } ?? "删除连接？", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
-            Button("取消", role: .cancel) { pendingDelete = nil }
-            Button("删除连接", role: .destructive) {
+        .alert(pendingDelete.map { String(localized: "删除“\(String(describing: $0.name))”？") } ?? String(localized: "删除连接？"), isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } })) {
+            Button(String(localized: "取消"), role: .cancel) { pendingDelete = nil }
+            Button(String(localized: "删除连接"), role: .destructive) {
                 guard let profile = pendingDelete else { return }
                 do {
                     try withAnimation(motion) {
@@ -89,14 +89,14 @@ struct ProfileListView: View {
                         onChanged(profile.id)
                         reconcileSelection()
                     }
-                } catch { errorText = "删除失败，连接和凭据均已保留。" }
+                } catch { errorText = String(localized: "删除失败，连接和凭据均已保留。") }
                 pendingDelete = nil
             }
         } message: {
-            Text("这只会删除此设备保存的连接配置，不会删除远程 DSH 服务。你可以稍后重新添加。")
+            Text(String(localized: "这只会删除此设备保存的连接配置，不会删除远程 DSH 服务。你可以稍后重新添加。"))
         }
-        .alert("操作未完成", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
-            Button("确定", role: .cancel) { errorText = nil }
+        .alert(String(localized: "操作未完成"), isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
+            Button(String(localized: "确定"), role: .cancel) { errorText = nil }
         } message: { Text(errorText ?? "") }
         .sheet(item: $quickScan, onDismiss: finishQuickScan) { request in
             QuickConnectionScanner { raw in
@@ -105,8 +105,8 @@ struct ProfileListView: View {
                 quickScan = nil
             }
         }
-        .alert("扫码添加连接", isPresented: Binding(get: { scanNotice != nil }, set: { if !$0 { scanNotice = nil } })) {
-            Button("确定", role: .cancel) { scanNotice = nil }
+        .alert(String(localized: "扫码添加连接"), isPresented: Binding(get: { scanNotice != nil }, set: { if !$0 { scanNotice = nil } })) {
+            Button(String(localized: "确定"), role: .cancel) { scanNotice = nil }
         } message: { Text(scanNotice ?? "") }
     }
 
@@ -128,15 +128,15 @@ struct ProfileListView: View {
             Group {
                 if repository.profiles.isEmpty && !creatingInline {
                     ContentUnavailableView {
-                        Label("还没有连接", systemImage: "terminal")
+                        Label(String(localized: "还没有连接"), systemImage: "terminal")
                     } description: {
-                        Text("添加一个 DSH Web 地址，即可访问你的远程工作空间")
+                        Text(String(localized: "添加一个 DSH Web 地址，即可访问你的远程工作空间"))
                     } actions: {
                         Button {
                             if inlineEditing { withAnimation(motion) { performDraftAction(.create) } }
                             else { onAdd() }
                         } label: {
-                            Label("添加连接", systemImage: "plus")
+                            Label(String(localized: "添加连接"), systemImage: "plus")
                                 .padding(.horizontal, 12)
                         }
                         .modifier(DSHPrimaryActionStyle())
@@ -159,13 +159,13 @@ struct ProfileListView: View {
                                     detailPanel(selected, allowInline: true)
                                         .transition(workspaceTransition)
                                 } else {
-                                    ContentUnavailableView("选择连接", systemImage: "rectangle.split.2x1")
+                                    ContentUnavailableView(String(localized: "选择连接"), systemImage: "rectangle.split.2x1")
                                 }
                             } else if let selected {
                                 detailPanel(selected, allowInline: false)
                                     .transition(workspaceTransition)
                             } else {
-                                ContentUnavailableView("选择连接", systemImage: "rectangle.split.2x1")
+                                ContentUnavailableView(String(localized: "选择连接"), systemImage: "rectangle.split.2x1")
                             }
                         }
                         // 列宽由 workspace 精确分配；使用 maxWidth 会让右栏撑开超过 detailWidth，
@@ -238,7 +238,7 @@ struct ProfileListView: View {
                             }
                         } label: { Image(systemName: "plus") }
                             .accessibilityIdentifier("addProfile")
-                            .accessibilityLabel("添加连接")
+                            .accessibilityLabel(String(localized: "添加连接"))
                             .modifier(QuickConnectionScanGesture(scan: beginQuickScan))
                             #if DEBUG
                             .accessibilityValue("inline")
@@ -247,7 +247,7 @@ struct ProfileListView: View {
                         Button(action: onAdd) { Image(systemName: "plus") }
                             .disabled(compactEditing)
                             .accessibilityIdentifier("addProfile")
-                            .accessibilityLabel("添加连接")
+                            .accessibilityLabel(String(localized: "添加连接"))
                             .modifier(QuickConnectionScanGesture(scan: beginQuickScan))
                             #if DEBUG
                             .accessibilityValue("push")
@@ -259,19 +259,19 @@ struct ProfileListView: View {
                         Image(systemName: "gearshape")
                     }
                     .accessibilityIdentifier("openSettings")
-                    .accessibilityLabel("设置")
+                    .accessibilityLabel(String(localized: "设置"))
                 }
             }
         }
         .background(DuoHingeReader(experience: $duoExperience))
-        .confirmationDialog("有未保存的修改", isPresented: Binding(
+        .confirmationDialog(String(localized: "有未保存的修改"), isPresented: Binding(
             get: { pendingDraftAction != nil },
             set: { if !$0 { pendingDraftAction = nil } }
         ), titleVisibility: .visible, presenting: pendingDraftAction) { action in
             Button(action.discardLabel, role: .destructive) {
                 withAnimation(motion) { performDraftAction(action) }
             }
-            Button("继续编辑") { pendingDraftAction = nil }
+            Button(String(localized: "继续编辑")) { pendingDraftAction = nil }
         } message: { action in
             Text(action.message)
         }
@@ -289,13 +289,13 @@ struct ProfileListView: View {
         pendingScannedURL = nil
         do {
             let result = try repository.importScannedConnection(raw)
-            let saved = result.created ? "连接配置已保存。可在首页编辑名称或打开工作区。" : "此连接已存在，已保留原有配置。"
+            let saved = result.created ? String(localized: "连接配置已保存。可在首页编辑名称或打开工作区。") : String(localized: "此连接已存在，已保留原有配置。")
             scanNotice = result.requiresHTTPConsent
-                ? "\(saved) 此地址使用 HTTP，打开前请在编辑页确认允许。" : saved
+                ? String(localized: "\(String(describing: saved)) 此地址使用 HTTP，打开前请在编辑页确认允许。") : saved
         } catch ScannedConnection.ImportError.invalidCode {
-            scanNotice = "这不是有效的 DSH 启动二维码，需要包含唯一且非空的 Token。未创建连接。"
+            scanNotice = String(localized: "这不是有效的 DSH 启动二维码，需要包含唯一且非空的 Token。未创建连接。")
         } catch {
-            scanNotice = "保存失败，请检查设备解锁状态后重试。未修改已有连接。"
+            scanNotice = String(localized: "保存失败，请检查设备解锁状态后重试。未修改已有连接。")
         }
     }
 
@@ -306,16 +306,16 @@ struct ProfileListView: View {
 
         var discardLabel: String {
             switch self {
-            case .select: return "放弃修改并切换"
-            case .create: return "放弃修改并新增"
-            case .cancel: return "放弃修改"
+            case .select: return String(localized: "放弃修改并切换")
+            case .create: return String(localized: "放弃修改并新增")
+            case .cancel: return String(localized: "放弃修改")
             }
         }
         var message: String {
             switch self {
-            case .select: return "当前连接有未保存的修改，切换后会丢失。"
-            case .create: return "新增会清空当前未保存的修改。"
-            case .cancel: return "取消后，这次输入的地址、令牌和名称不会保存。"
+            case .select: return String(localized: "当前连接有未保存的修改，切换后会丢失。")
+            case .create: return String(localized: "新增会清空当前未保存的修改。")
+            case .cancel: return String(localized: "取消后，这次输入的地址、令牌和名称不会保存。")
             }
         }
     }
@@ -346,17 +346,17 @@ struct ProfileListView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if repository.profiles.count >= 8 {
-                    TextField("搜索连接", text: $search).textFieldStyle(.roundedBorder)
+                    TextField(String(localized: "搜索连接"), text: $search).textFieldStyle(.roundedBorder)
                         .accessibilityIdentifier("connectionSearch")
                 }
                 if let profile = filtered.first(where: { isDefault($0) }) {
                     VStack(alignment: .leading, spacing: 9) {
-                        DSHSectionTitle("默认连接")
+                        DSHSectionTitle(String(localized: "默认连接"))
                             .accessibilityIdentifier("isDefault_\(profile.name)")
                         VStack(spacing: 0) {
                             connectionRow(profile)
                             Button { onSelect(profile) } label: {
-                                Label("打开工作区", systemImage: "arrow.up.right")
+                                Label(String(localized: "打开工作区"), systemImage: "arrow.up.right")
                                     .frame(maxWidth: .infinity)
                             }
                             .modifier(DSHPrimaryActionStyle())
@@ -370,7 +370,7 @@ struct ProfileListView: View {
                 let remaining = filtered.filter { !isDefault($0) }
                 if !remaining.isEmpty {
                     VStack(alignment: .leading, spacing: 9) {
-                        DSHSectionTitle("已保存连接")
+                        DSHSectionTitle(String(localized: "已保存连接"))
                         VStack(spacing: 0) {
                             ForEach(remaining) { profile in
                                 if profile.id != remaining.first?.id { Divider() }
@@ -380,8 +380,8 @@ struct ProfileListView: View {
                         .modifier(DSHCardSurface())
                     }
                 }
-                if filtered.isEmpty { Text("没有匹配的连接").foregroundStyle(DSHTheme.secondaryText) }
-                Text("首次连接可能需要在 DSH Web 中完成登录")
+                if filtered.isEmpty { Text(String(localized: "没有匹配的连接")).foregroundStyle(DSHTheme.secondaryText) }
+                Text(String(localized: "首次连接可能需要在 DSH Web 中完成登录"))
                     .font(.footnote).foregroundStyle(DSHTheme.secondaryText)
                     .padding(.horizontal, 12)
             }
@@ -406,7 +406,7 @@ struct ProfileListView: View {
                                 Image(systemName: "heart.fill").font(.caption2).foregroundStyle(DSHTheme.accent)
                                     .fixedSize()
                                     .layoutPriority(1)
-                                    .accessibilityLabel("已收藏")
+                                    .accessibilityLabel(String(localized: "已收藏"))
                             }
                         }
                         Text(safeAddress(profile.baseUrl))
@@ -414,7 +414,7 @@ struct ProfileListView: View {
                             .lineLimit(isAccessibilityText ? 5 : 1).truncationMode(.middle)
                             .fixedSize(horizontal: false, vertical: true)
                         if profile.status == .invalid {
-                            Text("需要重新登录").font(.caption).foregroundStyle(.orange)
+                            Text(String(localized: "需要重新登录")).font(.caption).foregroundStyle(.orange)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -424,7 +424,7 @@ struct ProfileListView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("open_\(profile.name)")
-            .accessibilityLabel("\(profile.name)，\(isDefault(profile) ? "默认连接，" : "")\(safeAddress(profile.baseUrl))，打开")
+            .accessibilityLabel(String(localized: "\(String(describing: profile.name))，\(String(describing: isDefault(profile) ? String(localized: "默认连接，") : ""))\(String(describing: safeAddress(profile.baseUrl)))，打开"))
             actionMenu(profile, context: "Row", inlineEdit: false)
                 .foregroundStyle(DSHTheme.secondaryText)
         }
@@ -435,7 +435,7 @@ struct ProfileListView: View {
 
     private var sidebarPanel: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text("已保存连接")
+            Text(String(localized: "已保存连接"))
                 .font(.headline)
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
@@ -443,7 +443,7 @@ struct ProfileListView: View {
             ScrollView {
                 LazyVStack(spacing: 8) {
                     if repository.profiles.isEmpty {
-                        Text("还没有连接，填写右侧表单添加第一个连接。")
+                        Text(String(localized: "还没有连接，填写右侧表单添加第一个连接。"))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                             .padding(12)
@@ -486,7 +486,7 @@ struct ProfileListView: View {
                             .lineLimit(1)
                             .truncationMode(.tail)
                         if isDefault(profile) {
-                            Text("· 默认").font(.subheadline).foregroundStyle(DSHTheme.secondaryText)
+                            Text(String(localized: "· 默认")).font(.subheadline).foregroundStyle(DSHTheme.secondaryText)
                                 .fixedSize()
                                 .accessibilityIdentifier("isDefault_\(profile.name)")
                         }
@@ -527,7 +527,7 @@ struct ProfileListView: View {
                         }
                     }
                     Button { onSelect(profile) } label: {
-                        Label("打开工作区", systemImage: "arrow.up.right")
+                        Label(String(localized: "打开工作区"), systemImage: "arrow.up.right")
                             .frame(maxWidth: .infinity)
                     }
                     .modifier(DSHPrimaryActionStyle())
@@ -537,49 +537,49 @@ struct ProfileListView: View {
                 .modifier(DSHCardSurface())
 
                 VStack(alignment: .leading, spacing: 9) {
-                    DSHSectionTitle("连接信息")
+                    DSHSectionTitle(String(localized: "连接信息"))
                     VStack(spacing: 0) {
-                        LabeledContent("服务器地址") {
+                        LabeledContent(String(localized: "服务器地址")) {
                             Text(safeAddress(profile.baseUrl)).textSelection(.enabled)
                                 .foregroundStyle(DSHTheme.secondaryText)
                         }.padding(14)
                         Divider()
-                        LabeledContent("网络方式", value: profile.networkMode.title).padding(14)
+                        LabeledContent(String(localized: "网络方式"), value: profile.networkMode.title).padding(14)
                         if let date = profile.lastOpenedAt {
                             Divider()
-                            LabeledContent("上次访问", value: date).padding(14)
+                            LabeledContent(String(localized: "上次访问"), value: date).padding(14)
                         }
                     }
                     .font(.subheadline)
                     .modifier(DSHCardSurface())
                 }
                 VStack(alignment: .leading, spacing: 9) {
-                    DSHSectionTitle("连接管理")
+                    DSHSectionTitle(String(localized: "连接管理"))
                     VStack(spacing: 0) {
-                        managementRow("编辑连接", symbol: "pencil", identifier: "detailEdit_\(profile.id)") {
+                        managementRow(String(localized: "编辑连接"), symbol: "pencil", identifier: "detailEdit_\(profile.id)") {
                             startEdit(profile, inline: allowInline)
                         }
                         Divider()
-                        managementRow(isDefault(profile) ? "取消默认启动" : "设为默认启动", symbol: "star",
+                        managementRow(isDefault(profile) ? String(localized: "取消默认启动") : String(localized: "设为默认启动"), symbol: "star",
                                       identifier: "default_\(profile.name)") { toggleDefault(profile) }
                         Divider()
-                        managementRow(profile.isFavorite ? "取消收藏" : "收藏", symbol: profile.isFavorite ? "heart.fill" : "heart",
+                        managementRow(profile.isFavorite ? String(localized: "取消收藏") : String(localized: "收藏"), symbol: profile.isFavorite ? "heart.fill" : "heart",
                                       identifier: "favorite_\(profile.name)") { toggleFavorite(profile) }
                         Divider()
-                        managementRow("清除登录状态", symbol: "eraser", identifier: "clearSession_\(profile.name)") { pendingClear = profile }
+                        managementRow(String(localized: "清除登录状态"), symbol: "eraser", identifier: "clearSession_\(profile.name)") { pendingClear = profile }
                         Divider()
-                        managementRow("复制地址", symbol: "doc.on.doc", identifier: "copyDetail_\(profile.name)") {
+                        managementRow(String(localized: "复制地址"), symbol: "doc.on.doc", identifier: "copyDetail_\(profile.name)") {
                             copyAddress(profile)
                         }
                         Divider()
-                        managementRow("删除连接", symbol: "trash", identifier: "delete_\(profile.name)", destructive: true) {
+                        managementRow(String(localized: "删除连接"), symbol: "trash", identifier: "delete_\(profile.name)", destructive: true) {
                             pendingDelete = profile
                         }
                     }
                     .modifier(DSHCardSurface())
                 }
                 if profile.status == .invalid {
-                    Label("需要重新登录", systemImage: "exclamationmark.circle")
+                    Label(String(localized: "需要重新登录"), systemImage: "exclamationmark.circle")
                         .font(.footnote).foregroundStyle(.orange)
                 }
             }
@@ -611,12 +611,12 @@ struct ProfileListView: View {
 
     private func toggleFavorite(_ profile: ConnectionProfile) {
         do { try repository.toggleFavorite(profile.id) }
-        catch { errorText = "收藏状态保存失败，原设置未改变。" }
+        catch { errorText = String(localized: "收藏状态保存失败，原设置未改变。") }
     }
 
     private func toggleDefault(_ profile: ConnectionProfile) {
         do { try repository.setDefault(isDefault(profile) ? nil : profile.id) }
-        catch { errorText = "保存默认设置失败，原设置未改变。" }
+        catch { errorText = String(localized: "保存默认设置失败，原设置未改变。") }
     }
 
     private func copyAddress(_ profile: ConnectionProfile) {
@@ -624,7 +624,7 @@ struct ProfileListView: View {
     }
 
     private func displayHost(_ raw: String) -> String {
-        guard let components = URLComponents(string: raw), let host = components.host else { return "地址无效" }
+        guard let components = URLComponents(string: raw), let host = components.host else { return String(localized: "地址无效") }
         if let port = components.port { return "\(host):\(port)" }
         return host
     }
@@ -679,25 +679,25 @@ struct ProfileListView: View {
     }
 
     @ViewBuilder private func menuItems(_ profile: ConnectionProfile, inlineEdit: Bool) -> some View {
-        Button { onDetails(profile) } label: { Label("连接详情", systemImage: "info.circle") }
+        Button { onDetails(profile) } label: { Label(String(localized: "连接详情"), systemImage: "info.circle") }
             .accessibilityIdentifier("details_\(profile.name)")
-        Button { onSelect(profile) } label: { Label("打开", systemImage: "arrow.up.right.square") }
-        Button { startEdit(profile, inline: inlineEdit) } label: { Label("编辑 / 重新绑定", systemImage: "pencil") }
+        Button { onSelect(profile) } label: { Label(String(localized: "打开"), systemImage: "arrow.up.right.square") }
+        Button { startEdit(profile, inline: inlineEdit) } label: { Label(String(localized: "编辑 / 重新绑定"), systemImage: "pencil") }
             .accessibilityIdentifier("edit_\(profile.name)")
         if !isDefault(profile) {
-            Button { toggleDefault(profile) } label: { Label("设为默认", systemImage: "star") }
+            Button { toggleDefault(profile) } label: { Label(String(localized: "设为默认"), systemImage: "star") }
             .accessibilityIdentifier("default_\(profile.name)")
         } else {
-            Button { toggleDefault(profile) } label: { Label("取消默认", systemImage: "star.slash") }
+            Button { toggleDefault(profile) } label: { Label(String(localized: "取消默认"), systemImage: "star.slash") }
                 .accessibilityIdentifier("default_\(profile.name)")
         }
-        Button { toggleFavorite(profile) } label: { Label(profile.isFavorite ? "取消收藏" : "收藏", systemImage: "heart") }
+        Button { toggleFavorite(profile) } label: { Label(profile.isFavorite ? String(localized: "取消收藏") : String(localized: "收藏"), systemImage: "heart") }
             .accessibilityIdentifier("favorite_\(profile.name)")
-        Button { pendingClear = profile } label: { Label("清除登录状态", systemImage: "eraser") }
+        Button { pendingClear = profile } label: { Label(String(localized: "清除登录状态"), systemImage: "eraser") }
             .accessibilityIdentifier("clearSession_\(profile.name)")
-        Button { copyAddress(profile) } label: { Label("复制地址", systemImage: "doc.on.doc") }
+        Button { copyAddress(profile) } label: { Label(String(localized: "复制地址"), systemImage: "doc.on.doc") }
         Divider()
-        Button(role: .destructive) { pendingDelete = profile } label: { Label("删除连接", systemImage: "trash") }
+        Button(role: .destructive) { pendingDelete = profile } label: { Label(String(localized: "删除连接"), systemImage: "trash") }
             .accessibilityIdentifier("delete_\(profile.name)")
     }
 
@@ -707,21 +707,21 @@ struct ProfileListView: View {
         } label: {
             Image(systemName: "ellipsis").frame(width: 44, height: 44).contentShape(Rectangle())
         }
-        .accessibilityLabel("\(profile.name) 的更多操作")
+        .accessibilityLabel(String(localized: "\(String(describing: profile.name)) 的更多操作"))
         .accessibilityIdentifier("menu\(context)_\(profile.name)")
     }
 
     private func isDefault(_ profile: ConnectionProfile) -> Bool { repository.vault.defaultProfileID == profile.id }
     private func defaultBadge(_ profile: ConnectionProfile) -> some View {
-        Text("默认").font(.caption).foregroundStyle(DSHTheme.accent)
+        Text(String(localized: "默认")).font(.caption).foregroundStyle(DSHTheme.accent)
             .padding(.horizontal, 6).padding(.vertical, 2)
             .background(DSHTheme.accentSoft, in: RoundedRectangle(cornerRadius: 5))
             .accessibilityIdentifier("isDefault_\(profile.name)")
     }
     private func safeAddress(_ raw: String) -> String {
-        guard var parts = URLComponents(string: raw), parts.scheme != nil, parts.host != nil else { return "地址无效，请编辑连接" }
+        guard var parts = URLComponents(string: raw), parts.scheme != nil, parts.host != nil else { return String(localized: "地址无效，请编辑连接") }
         parts.user = nil; parts.password = nil; parts.query = nil; parts.fragment = nil
-        return parts.string ?? "地址无效，请编辑连接"
+        return parts.string ?? String(localized: "地址无效，请编辑连接")
     }
 }
 

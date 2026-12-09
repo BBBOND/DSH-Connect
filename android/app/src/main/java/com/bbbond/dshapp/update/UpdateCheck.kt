@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.update
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -47,7 +50,7 @@ object UpdateCheck {
         val latest = Semver.parse(release.tagName)
             ?: return UpdateCheckResult.Failed(
                 UpdateFailureKind.PARSE,
-                detail = "无法识别版本号 ${release.tagName.take(40)}",
+                detail = AppStrings.get(R.string.update_check_unrecognized_version_s, release.tagName.take(40)),
             )
         if (latest <= current) return UpdateCheckResult.UpToDate(current.display())
         return UpdateCheckResult.UpdateAvailable(
@@ -75,22 +78,22 @@ object UpdateFailures {
     }
 
     fun message(kind: UpdateFailureKind, status: Int? = null, detail: String? = null): String = when (kind) {
-        UpdateFailureKind.NETWORK -> "无法连接 GitHub，请检查网络后重试。"
-        UpdateFailureKind.TIMEOUT -> "连接 GitHub 超时，请检查网络后重试。"
+        UpdateFailureKind.NETWORK -> AppStrings.get(R.string.update_check_cannot_connect_to_github_check_your_network)
+        UpdateFailureKind.TIMEOUT -> AppStrings.get(R.string.update_check_the_connection_to_github_timed_out_check)
         UpdateFailureKind.RATE_LIMITED -> when (status) {
-            429 -> "GitHub 请求过于频繁（HTTP 429），请稍后再试。"
-            else -> "GitHub 暂时限制了请求（HTTP 403），请稍后再试。"
+            429 -> AppStrings.get(R.string.update_check_too_many_requests_to_github_http_please)
+            else -> AppStrings.get(R.string.update_check_github_temporarily_limited_requests_http_please_try)
         }
-        UpdateFailureKind.NOT_FOUND -> "还没有可下载的正式发布版本（HTTP 404）。"
-        UpdateFailureKind.SERVER -> "GitHub 服务暂时不可用（HTTP ${status ?: 500}），请稍后重试。"
-        UpdateFailureKind.HTTP_ERROR -> "GitHub 返回了异常状态（HTTP ${status ?: -1}），无法完成检查。"
+        UpdateFailureKind.NOT_FOUND -> AppStrings.get(R.string.update_check_no_stable_release_is_available_to_download)
+        UpdateFailureKind.SERVER -> AppStrings.get(R.string.update_check_github_is_temporarily_unavailable_http_s_please, status ?: 500)
+        UpdateFailureKind.HTTP_ERROR -> AppStrings.get(R.string.update_check_github_returned_an_unexpected_status_http_s, status ?: -1)
         UpdateFailureKind.PARSE -> buildString {
-            append("无法解析更新信息")
-            detail?.trim()?.takeIf { it.isNotEmpty() }?.let { append("（").append(it.take(60)).append("）") }
-            append("，请稍后重试。")
+            append(AppStrings.get(R.string.update_check_could_not_read_update_information))
+            detail?.trim()?.takeIf { it.isNotEmpty() }?.let { append(" (").append(it.take(60)).append(")") }
+            append(AppStrings.get(R.string.update_check_please_retry_later))
         }
-        UpdateFailureKind.INVALID_CURRENT_VERSION -> "无法读取本机版本号，暂时不能比较更新。"
-        UpdateFailureKind.UNKNOWN -> "检查更新失败，请稍后重试。"
+        UpdateFailureKind.INVALID_CURRENT_VERSION -> AppStrings.get(R.string.update_check_cannot_read_the_installed_version_so_updates)
+        UpdateFailureKind.UNKNOWN -> AppStrings.get(R.string.update_check_could_not_check_for_updates_please_retry)
     }
 }
 
@@ -104,7 +107,9 @@ sealed interface UpdateUiState {
         val latestVersion: String,
         val download: DownloadTarget,
     ) : UpdateUiState
-    data class Failed(val message: String) : UpdateUiState
+    data class Failed(val kind: UpdateFailureKind, val status: Int? = null, val detail: String? = null) : UpdateUiState {
+        val message: String get() = UpdateFailures.message(kind, status, detail)
+    }
 }
 
 fun UpdateCheckResult.toUiState(): UpdateUiState = when (this) {
@@ -114,27 +119,27 @@ fun UpdateCheckResult.toUiState(): UpdateUiState = when (this) {
         latestVersion = latestVersion,
         download = download,
     )
-    is UpdateCheckResult.Failed -> UpdateUiState.Failed(UpdateFailures.message(kind, status, detail))
+    is UpdateCheckResult.Failed -> UpdateUiState.Failed(kind, status, detail)
 }
 
 /** 四态在设置页「关于 → 版本更新」里的说明文案。 */
 fun updateStatusText(state: UpdateUiState): String = when (state) {
-    UpdateUiState.Idle -> "从 GitHub Release 获取最新版本，不使用应用商店。"
-    UpdateUiState.Checking -> "正在连接 GitHub 检查更新…"
-    is UpdateUiState.UpToDate -> "已是最新版本（${state.currentVersion}）。"
+    UpdateUiState.Idle -> AppStrings.get(R.string.update_check_get_the_latest_version_from_github_releases)
+    UpdateUiState.Checking -> AppStrings.get(R.string.update_check_connecting_to_github_to_check_for_updates)
+    is UpdateUiState.UpToDate -> AppStrings.get(R.string.update_check_you_are_up_to_date_s, state.currentVersion)
     is UpdateUiState.Available -> buildString {
-        append("发现新版本 ${state.latestVersion}（当前 ${state.currentVersion}）。")
+        append(AppStrings.get(R.string.update_check_version_s_is_available_current_s, state.latestVersion, state.currentVersion))
         append(
             if (state.download.directApk) {
-                "将直接打开 Android 安装包"
+                AppStrings.get(R.string.update_check_the_android_installation_package_will_open_directly)
             } else {
-                "未在发布资源中找到 Android 安装包，将打开 GitHub 发布页"
+                AppStrings.get(R.string.update_check_no_android_package_was_found_in_this)
             },
         )
         if (state.download.directApk && state.download.sha256Url == null) {
-            append("，发布资源中没有 .sha256 校验文件")
+            append(AppStrings.get(R.string.update_check_no_sha_checksum_file_is_included_in))
         }
-        append("。")
+        append(AppStrings.get(R.string.sentence_end))
     }
-    is UpdateUiState.Failed -> "检查失败：${state.message}"
+    is UpdateUiState.Failed -> AppStrings.get(R.string.update_check_update_check_failed_s, state.message)
 }

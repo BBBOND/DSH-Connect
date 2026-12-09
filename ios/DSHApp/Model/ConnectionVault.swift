@@ -13,7 +13,7 @@ enum ConnectionMode: String, Codable, CaseIterable, Sendable {
 
     var title: String {
         switch self {
-        case .direct: "直连"
+        case .direct: String(localized: "直连")
         case .tailscale: "Tailscale"
         case .wireGuard: "WireGuard"
         }

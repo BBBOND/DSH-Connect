@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.store
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import com.bbbond.dshapp.crypto.VaultCipher
 import com.bbbond.dshapp.model.ConnectionProfile
 import com.bbbond.dshapp.token.TokenUrl
@@ -31,7 +34,7 @@ internal fun VaultCipher.sealCredential(profile: ConnectionProfile, token: Strin
         }
     } catch (_: Exception) {
         // 序列化/解析异常可能附带输入片段，不能向上传递。
-        throw VaultException.WriteFailed(IllegalStateException("凭据加密失败"))
+        throw VaultException.WriteFailed(IllegalStateException(AppStrings.get(R.string.profile_credential_could_not_encrypt_credentials)))
     }
 }
 

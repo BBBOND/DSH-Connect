@@ -33,7 +33,7 @@ struct ReleaseUpdateTests {
     }
     @Test func diagnosticsContainNoConnectionDataInputs() {
         let report = AppDiagnostics.report(version: "1", system: "27", device: "iPhone", network: "Wi-Fi", count: 2)
-        #expect(report.contains("已保存连接数：2"))
+        #expect(report.contains("已保存连接数：2") || report.contains("Saved connections: 2"))
         #expect(!report.contains("https://"))
         #expect(!report.contains("sid="))
     }

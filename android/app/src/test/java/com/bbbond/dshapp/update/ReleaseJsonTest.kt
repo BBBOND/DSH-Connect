@@ -1,11 +1,19 @@
 package com.bbbond.dshapp.update
 
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Config
+
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /// 兜底路径：GitHub REST API `releases/latest` 解析。
 /// 字段齐全时拿到 tag/html_url/assets，异常响应给可读原因而不是抛异常。
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN")
 class ReleaseJsonTest {
     private val sample = """
         {

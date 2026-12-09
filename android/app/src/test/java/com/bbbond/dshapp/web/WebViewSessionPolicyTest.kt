@@ -1,5 +1,10 @@
 package com.bbbond.dshapp.web
 
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.Config
+
 import com.bbbond.dshapp.model.ConnectionProfile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +15,9 @@ import org.junit.Test
 
 /// 会话隔离策略（设计 §6.4）：能力探测结果决定 MULTI_PROFILE / SHARED；
 /// Profile 名稳定且不含连接 id/URL；共享模式下只有同 site 多连接才提示限制。
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN")
 class WebViewSessionPolicyTest {
     private fun profile(id: String, host: String, port: Int = 443) = ConnectionProfile(
         id = id, name = "n-$id", baseUrl = "https://$host:$port/ui/",

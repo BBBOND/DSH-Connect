@@ -56,7 +56,7 @@ enum ConnectionPolicy {
 
 struct SessionAuthentication {
     private(set) var retried = false
-    static let unsupportedMessage = "不支持 HTTP Basic/Digest 等密码认证，请使用 DSH Token 或网页登录。"
+    static let unsupportedMessage = String(localized: "不支持 HTTP Basic/Digest 等密码认证，请使用 DSH Token 或网页登录。")
 
     static func unsupportedChallenge(_ value: String?) -> Bool {
         guard let value else { return false }

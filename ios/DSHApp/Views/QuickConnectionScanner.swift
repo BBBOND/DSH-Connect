@@ -16,10 +16,10 @@ struct QuickConnectionScanner: View {
             Group {
                 if let unavailable {
                     ContentUnavailableView {
-                        Label("暂时无法扫描", systemImage: "qrcode.viewfinder")
+                        Label(String(localized: "暂时无法扫描"), systemImage: "qrcode.viewfinder")
                     } description: { Text(unavailable) } actions: {
                         if needsSettings {
-                            Button("前往设置") {
+                            Button(String(localized: "前往设置")) {
                                 if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
                             }
                         }
@@ -27,22 +27,22 @@ struct QuickConnectionScanner: View {
                 } else if ready {
                     LaunchQRScanner { raw in
                         if let raw { onResult(raw) }
-                        else { unavailable = "扫描暂不可用，请稍后重试，或通过普通点击手动添加连接。" }
+                        else { unavailable = String(localized: "扫描暂不可用，请稍后重试，或通过普通点击手动添加连接。") }
                     }
                     .ignoresSafeArea(edges: .bottom)
                 } else {
-                    ProgressView("正在准备扫描…")
+                    ProgressView(String(localized: "正在准备扫描…"))
                 }
             }
-            .navigationTitle("扫码添加连接")
+            .navigationTitle(String(localized: "扫码添加连接"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }.accessibilityIdentifier("cancelQuickScan")
+                    Button(String(localized: "取消")) { dismiss() }.accessibilityIdentifier("cancelQuickScan")
                 }
             }
             .safeAreaInset(edge: .bottom) {
-                Text("扫描 DSH 启动二维码后直接保存连接配置")
+                Text(String(localized: "扫描 DSH 启动二维码后直接保存连接配置"))
                     .font(.footnote).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity).padding().background(.regularMaterial)
             }
@@ -62,7 +62,7 @@ struct QuickConnectionScanner: View {
         if ProcessInfo.processInfo.environment["DSH_TEST_SCAN_HOLD"] == "1" { return }
         #endif
         guard DataScannerViewController.isSupported else {
-            unavailable = "此设备不支持系统扫码，请通过普通点击手动添加连接。"; return
+            unavailable = String(localized: "此设备不支持系统扫码，请通过普通点击手动添加连接。"); return
         }
         if AVCaptureDevice.authorizationStatus(for: .video) == .notDetermined {
             _ = await AVCaptureDevice.requestAccess(for: .video)
@@ -70,10 +70,10 @@ struct QuickConnectionScanner: View {
         guard !Task.isCancelled else { return }
         guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized else {
             needsSettings = true
-            unavailable = "请在系统设置中允许相机访问，或通过普通点击手动添加连接。"; return
+            unavailable = String(localized: "请在系统设置中允许相机访问，或通过普通点击手动添加连接。"); return
         }
         guard DataScannerViewController.isAvailable else {
-            unavailable = "相机当前不可用，请稍后重试。"; return
+            unavailable = String(localized: "相机当前不可用，请稍后重试。"); return
         }
         ready = true
     }
@@ -85,7 +85,7 @@ struct QuickConnectionScanGesture: ViewModifier {
     func body(content: Content) -> some View {
         content
             .highPriorityGesture(LongPressGesture(minimumDuration: 0.5, maximumDistance: 12).onEnded { _ in scan() })
-            .accessibilityHint("轻点手动添加，长按扫描二维码并创建连接")
-            .accessibilityAction(named: "扫码添加连接", scan)
+            .accessibilityHint(String(localized: "轻点手动添加，长按扫描二维码并创建连接"))
+            .accessibilityAction(named: String(localized: "扫码添加连接"), scan)
     }
 }

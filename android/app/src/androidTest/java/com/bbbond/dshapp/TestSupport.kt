@@ -1,5 +1,11 @@
 package com.bbbond.dshapp
 
+import android.app.LocaleManager
+import android.os.Build
+import android.os.LocaleList
+import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.os.LocaleListCompat
+
 import android.content.Context
 import android.view.KeyEvent
 import android.view.View
@@ -52,8 +58,21 @@ object TestSupport {
         runCatching { androidx.test.espresso.Espresso.closeSoftKeyboard() }
     }
 
+    /** Existing UI fixtures assert Chinese copy; make their language independent of the device. */
+    fun setTestLanguage(tags: String) {
+        check(target.packageName == "com.bbbond.dshapp.debug")
+        instrumentation.runOnMainSync {
+            if (Build.VERSION.SDK_INT >= 33) {
+                target.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags(tags)
+            } else {
+                AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tags))
+            }
+        }
+    }
+
     fun resetVault() {
         check(target.packageName == "com.bbbond.dshapp.debug") { "仅允许在 debug 测试包运行" }
+        setTestLanguage("zh-Hans")
         // 真机长时间跑套件会息屏；息屏时 ActivityScenario 不会产生 Compose 层级。
         runCatching { device().wakeUp() }
         closeIme()

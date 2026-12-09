@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.web
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import android.content.ContentResolver
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
@@ -36,17 +39,17 @@ class DownloadCoordinator(
     private val cookieProvider: (String) -> String?,
     private val connectionFactory: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
     private val sink: DownloadSink = DownloadSink { input, target ->
-        val output = resolver.openOutputStream(target, "w") ?: error("无法打开目标文件")
+        val output = resolver.openOutputStream(target, "w") ?: error(AppStrings.get(R.string.web_view_screen_could_not_open_the_destination_file))
         output.use { out -> input.copyTo(out) }
     },
     private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
     suspend fun save(spec: DownloadSpec, target: Uri, userAgent: String?): DownloadResult = withContext(io) {
         if (spec.action != DownloadAction.SAVE) {
-            return@withContext DownloadResult(DownloadOutcome.REFUSED, "此下载不会在容器内保存")
+            return@withContext DownloadResult(DownloadOutcome.REFUSED, AppStrings.get(R.string.download_coordinator_this_download_cannot_be_saved_inside_the))
         }
         val first = spec.url
-            ?: return@withContext DownloadResult(DownloadOutcome.REFUSED, "下载地址无效")
+            ?: return@withContext DownloadResult(DownloadOutcome.REFUSED, AppStrings.get(R.string.download_coordinator_invalid_download_address))
         try {
             transfer(target, userAgent, first)
         } catch (error: CancellationException) {
@@ -62,10 +65,10 @@ class DownloadCoordinator(
             currentCoroutineContext().ensureActive()
             // 每一跳（包括第一跳）在发出请求前重新校验，Cookie 绝不会发往可信范围外。
             if (!DownloadPolicy.canSendCookie(current, scope)) {
-                return refuse(target, "下载地址不在信任范围内，已阻止")
+                return refuse(target, AppStrings.get(R.string.download_coordinator_blocked_a_download_address_outside_the_trusted))
             }
             val connection = runCatching { connectionFactory(URL(current)) }.getOrNull()
-                ?: return fail(target, "下载地址无效")
+                ?: return fail(target, AppStrings.get(R.string.download_coordinator_invalid_download_address))
             try {
                 connection.instanceFollowRedirects = false
                 connection.connectTimeout = 20_000
@@ -82,35 +85,35 @@ class DownloadCoordinator(
                         .filter { it.key.equals("WWW-Authenticate", ignoreCase = true) }
                         .flatMap { it.value.orEmpty() })
                     return fail(target, if (unsupportedChallenge) HttpAuthentication.UNSUPPORTED_MESSAGE
-                        else "下载失败：HTTP 401，请返回工作台确认登录状态后重试")
+                        else AppStrings.get(R.string.download_coordinator_download_failed_http_return_to_the_workspace))
                 }
                 if (code in REDIRECT_CODES) {
                     val check = DownloadPolicy.redirect(current, connection.getHeaderField("Location"), scope)
                     val next = check.target
                     if (!check.allowed || next == null) {
-                        return refuse(target, "下载被重定向到信任范围外，已阻止")
+                        return refuse(target, AppStrings.get(R.string.download_coordinator_blocked_a_download_redirected_outside_the_trusted))
                     }
                     hops++
-                    if (hops > MAX_REDIRECTS) return fail(target, "下载重定向次数过多")
+                    if (hops > MAX_REDIRECTS) return fail(target, AppStrings.get(R.string.download_coordinator_too_many_download_redirects))
                     current = next
                     continue
                 }
                 if (code !in 200..299) {
-                    return fail(target, "下载失败：HTTP $code")
+                    return fail(target, AppStrings.get(R.string.download_coordinator_download_failed_http_s, code))
                 }
                 connection.inputStream.use { input -> sink.write(input, target) }
-                return DownloadResult(DownloadOutcome.SAVED, "已保存到所选位置")
+                return DownloadResult(DownloadOutcome.SAVED, AppStrings.get(R.string.web_view_screen_saved_to_the_selected_location))
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
                 // 只暴露异常类型，不回显 URL / Cookie / 服务器内容。
-                return fail(target, "下载失败：${error.javaClass.simpleName}")
+                return fail(target, AppStrings.get(R.string.download_coordinator_download_failed_s, error.javaClass.simpleName))
             } finally {
                 runCatching { connection.disconnect() }
             }
         }
         @Suppress("UNREACHABLE_CODE")
-        return DownloadResult(DownloadOutcome.FAILED, "下载未完成")
+        return DownloadResult(DownloadOutcome.FAILED, AppStrings.get(R.string.download_coordinator_download_incomplete))
     }
 
     private fun refuse(target: Uri, message: String): DownloadResult {

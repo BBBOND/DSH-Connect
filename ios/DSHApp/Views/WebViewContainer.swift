@@ -60,7 +60,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
         startupTask = Task { @MainActor [weak self] in
             guard let self else { return }
             guard ConnectionPolicy.allows(profile.baseUrl, allowHTTP: profile.allowsHTTP) else {
-                loading = false; banner = "此 HTTP 地址未获允许，请在编辑页开启“允许此连接使用明文 HTTP”。"; return
+                loading = false; banner = String(localized: "此 HTTP 地址未获允许，请在编辑页开启“允许此连接使用明文 HTTP”。"); return
             }
             do {
                 let rules = try ConnectionPolicy.contentRules(for: profile)
@@ -73,7 +73,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
                 }
                 guard active else { return }
                 webView.configuration.userContentController.add(list)
-            } catch { loading = false; banner = "无法启用网络保护，已停止加载。"; return }
+            } catch { loading = false; banner = String(localized: "无法启用网络保护，已停止加载。"); return }
             for stored in profile.cookies ?? [] {
                 guard active else { return }
                 if let cookie = stored.cookieForRestoration(baseURL: profile.baseUrl) {
@@ -152,7 +152,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
             siteCount += await store.dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()).count
         }
         let legacyCount = await WKWebsiteDataStore.default().dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes()).count
-        return "\(snapshotCount) 个连接有加密 Cookie 快照；\(stores.count) 个内存会话、\(siteCount) 个站点记录；\(legacyCount) 个遗留站点记录"
+        return String(localized: "\(String(describing: snapshotCount)) 个连接有加密 Cookie 快照；\(String(describing: stores.count)) 个内存会话、\(String(describing: siteCount)) 个站点记录；\(String(describing: legacyCount)) 个遗留站点记录")
     }
     func cookiesDidChange(in cookieStore: WKHTTPCookieStore) { Task { await persistCookies() } }
     func persistCookies() async {
@@ -167,7 +167,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
                   latest.baseUrl == profile.baseUrl, latest.token == profile.token,
                   latest.credentialParamName == profile.credentialParamName else { savingCookies = false; return }
             do { try ProfileRepository.shared.saveCookies(profile.id, cookies: cookies.map(StoredCookie.init)) }
-            catch { banner = "会话保存失败：本次页面仍可使用，但下次启动可能需要重新登录。" }
+            catch { banner = String(localized: "会话保存失败：本次页面仍可使用，但下次启动可能需要重新登录。") }
         } while cookiesDirty
         savingCookies = false
     }
@@ -178,7 +178,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
             decisionHandler(.allow); return
         }
         if action.shouldPerformDownload && !ConnectionPolicy.allowsDownload(url.absoluteString, profile: profile) {
-            decisionHandler(.cancel); banner = "已阻止可信来源之外的下载"; return
+            decisionHandler(.cancel); banner = String(localized: "已阻止可信来源之外的下载"); return
         }
         if ConnectionPolicy.sameOrigin(url.absoluteString, base: profile.baseUrl),
            ConnectionPolicy.allows(url.absoluteString, allowHTTP: profile.allowsHTTP) {
@@ -189,7 +189,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
             decisionHandler(.cancel)
             if profile.opensExternalLinks, action.navigationType == .linkActivated,
                let safe = TokenURL.safeExternal(url, token: profile.token) { UIApplication.shared.open(safe) }
-            else { banner = "已阻止外部链接、跨站跳转或未获允许的 HTTP 请求。" }
+            else { banner = String(localized: "已阻止外部链接、跨站跳转或未获允许的 HTTP 请求。") }
         }
     }
     func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
@@ -217,7 +217,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
                 }
                 unauthorized = true; banner = ValidationMessages.text(.rejected)
                 do { try ProfileRepository.shared.markInvalid(profile.id) }
-                catch { banner = "无法登录 DSH Web；失效标记保存失败，请重新绑定。" }
+                catch { banner = String(localized: "无法登录 DSH Web；失效标记保存失败，请重新绑定。") }
             } else if http.statusCode == 403 {
                 unauthorized = false; banner = ValidationMessages.text(.blocked)
             }
@@ -247,7 +247,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard active, message.webView === webView, message.name == BlobDownload.handlerName,
               acceptsOrigin(message.frameInfo.securityOrigin), let body = message.body as? [String: Any] else { return }
-        if body["error"] != nil { banner = "无法读取网页生成的文件，请重试（单文件上限 64 MB）。"; return }
+        if body["error"] != nil { banner = String(localized: "无法读取网页生成的文件，请重试（单文件上限 64 MB）。"); return }
         if body["method"] as? String == "downloadHTTP", let raw = body["url"] as? String, raw.utf8.count <= 32_768 {
             downloads?.start(raw, in: webView); return
         }
@@ -267,13 +267,13 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
         }
         let allowed = media.allSatisfy { AVCaptureDevice.authorizationStatus(for: $0) == .authorized }
         decisionHandler(allowed ? .grant : .deny)
-        if !allowed { banner = "请先在应用设置中授权摄像头或麦克风，再重试网页操作。" }
+        if !allowed { banner = String(localized: "请先在应用设置中授权摄像头或麦克风，再重试网页操作。") }
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         guard active else { return }
         loading = false; rendererGone = true
-        banner = "网页进程已退出，可以重新加载；保存的连接与凭据仍然保留。"
+        banner = String(localized: "网页进程已退出，可以重新加载；保存的连接与凭据仍然保留。")
     }
     func recoverRenderer() {
         guard active, let url = URL(string: profile.baseUrl) else { return }
@@ -288,7 +288,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
         guard active else { return }
         if !unauthorized, let status = lastMainStatus, (200...399).contains(status), let p = ProfileRepository.shared.profiles.first(where: { $0.id == profile.id }), p.status == .invalid {
             do { try ProfileRepository.shared.markOK(profile.id) }
-            catch { banner = "连接已打开，但状态保存失败。" }
+            catch { banner = String(localized: "连接已打开，但状态保存失败。") }
         }
         Task { await persistCookies() }
     }
@@ -298,7 +298,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
         guard active else { return }
         loading = false
         if passwordChallengeRejected { banner = SessionAuthentication.unsupportedMessage; return }
-        if (error as NSError).code != NSURLErrorCancelled { banner = "页面无法加载，请检查网络、地址或证书信任设置。" }
+        if (error as NSError).code != NSURLErrorCancelled { banner = String(localized: "页面无法加载，请检查网络、地址或证书信任设置。") }
     }
     func webView(_ webView: WKWebView, didReceive challenge: URLAuthenticationChallenge,
                  completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
@@ -360,9 +360,9 @@ struct WebViewContainer: View {
                 VStack(alignment: .leading) {
                     Text(banner).font(.footnote).accessibilityIdentifier("webBanner")
                     if session.rendererGone {
-                        Button("重新加载") { session.recoverRenderer() }.accessibilityIdentifier("recoverWebRenderer")
+                        Button(String(localized: "重新加载")) { session.recoverRenderer() }.accessibilityIdentifier("recoverWebRenderer")
                     }
-                    if session.unauthorized { Button("重新绑定", action: onRebind).accessibilityIdentifier("rebindAction") }
+                    if session.unauthorized { Button(String(localized: "重新绑定"), action: onRebind).accessibilityIdentifier("rebindAction") }
                 }.padding().frame(maxWidth: .infinity, alignment: .leading).background(.orange.opacity(0.12))
             }
             WebSurface(webView: session.webView).id(session.id)
@@ -371,13 +371,13 @@ struct WebViewContainer: View {
 
     private var webActions: [WebControlAction] {
         [
-            WebControlAction(id: "webBack", title: "后退", symbol: "chevron.backward", isEnabled: session.canGoBack) { session.back() },
-            WebControlAction(id: "webForward", title: "前进", symbol: "chevron.forward", isEnabled: session.canGoForward) { session.webView.goForward() },
-            WebControlAction(id: "refreshWeb", title: "刷新", symbol: "arrow.clockwise") { session.refresh() },
-            WebControlAction(id: "copyAddress", title: "复制当前地址", symbol: "doc.on.doc") { copyAddress() },
-            WebControlAction(id: "openInSafari", title: "用 Safari 打开", symbol: "safari") { openInSafari() },
-            WebControlAction(id: "goHome", title: "连接主页", symbol: "square.grid.2x2", beginsGroup: true) { onConnections() },
-            WebControlAction(id: "clearSession", title: "清理此连接的登录状态", symbol: "trash", destructive: true) { clearWebSession() },
+            WebControlAction(id: "webBack", title: String(localized: "后退"), symbol: "chevron.backward", isEnabled: session.canGoBack) { session.back() },
+            WebControlAction(id: "webForward", title: String(localized: "前进"), symbol: "chevron.forward", isEnabled: session.canGoForward) { session.webView.goForward() },
+            WebControlAction(id: "refreshWeb", title: String(localized: "刷新"), symbol: "arrow.clockwise") { session.refresh() },
+            WebControlAction(id: "copyAddress", title: String(localized: "复制当前地址"), symbol: "doc.on.doc") { copyAddress() },
+            WebControlAction(id: "openInSafari", title: String(localized: "用 Safari 打开"), symbol: "safari") { openInSafari() },
+            WebControlAction(id: "goHome", title: String(localized: "连接主页"), symbol: "square.grid.2x2", beginsGroup: true) { onConnections() },
+            WebControlAction(id: "clearSession", title: String(localized: "清理此连接的登录状态"), symbol: "trash", destructive: true) { clearWebSession() },
         ]
     }
 
@@ -386,7 +386,7 @@ struct WebViewContainer: View {
         let raw = session.webView.url?.absoluteString
         let clean = raw.flatMap(TokenURL.publicAddress) ?? TokenURL.publicAddress(session.profile.baseUrl) ?? ""
         UIPasteboard.general.string = clean
-        flash("已复制入口地址")
+        flash(String(localized: "已复制入口地址"))
     }
 
     private func openInSafari() {
@@ -398,7 +398,7 @@ struct WebViewContainer: View {
         do {
             try repository.clearCookies([session.profile.id])
         } catch {
-            flash("清理失败，登录状态未改变")
+            flash(String(localized: "清理失败，登录状态未改变"))
             return
         }
         // 清快照后立即封住回写；不重建带 token 的会话，避免清理动作自动重登。

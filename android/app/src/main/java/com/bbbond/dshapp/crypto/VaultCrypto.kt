@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.crypto
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import java.security.KeyStore
@@ -47,7 +50,7 @@ internal object VaultCrypto : VaultCipher {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         val ks = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
         val key = ks.getKey(KEY_ALIAS, null) as? SecretKey
-            ?: throw IllegalStateException("加密密钥不可用")
+            ?: throw IllegalStateException(AppStrings.get(R.string.vault_crypto_encryption_key_unavailable))
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, blob, 0, IV_BYTES))
         return cipher.doFinal(blob, IV_BYTES, blob.size - IV_BYTES)
     }

@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
-	<string>$(DEVELOPMENT_LANGUAGE)</string>
+	<string>en</string>
 	<key>CFBundleDisplayName</key>
 	<string>DSH Connect</string>
 	<key>CFBundleExecutable</key>
@@ -12,14 +12,19 @@
 	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleLocalizations</key>
+	<array>
+		<string>en</string>
+		<string>zh-Hans</string>
+	</array>
 	<key>CFBundleName</key>
 	<string>$(PRODUCT_NAME)</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.6.17</string>
+	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
-	<string>17</string>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<false/>
 	<key>NSAppTransportSecurity</key>
@@ -31,6 +36,8 @@
 	<string>扫描启动二维码，或允许可信 DSH 网页使用摄像头。</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>连接你配置的本地 DSH Web 服务。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>允许当前连接的可信 DSH 网页使用麦克风。</string>
 	<key>SharedKeychainGroup</key>
 	<string>$(SHARED_KEYCHAIN_GROUP)</string>
 	<key>UIApplicationSceneManifest</key>
@@ -55,7 +62,5 @@
 	</array>
 	<key>VPNKeychainGroup</key>
 	<string>$(VPN_KEYCHAIN_GROUP)</string>
-	<key>NSMicrophoneUsageDescription</key>
-	<string>允许当前连接的可信 DSH 网页使用麦克风。</string>
 </dict>
 </plist>

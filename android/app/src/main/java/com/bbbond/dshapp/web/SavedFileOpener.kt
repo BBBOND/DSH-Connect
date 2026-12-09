@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.web
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Context
@@ -36,7 +39,7 @@ enum class OpenSavedResult {
  */
 object SavedFileOpener {
 
-    const val CHOOSER_TITLE = "打开方式"
+    val CHOOSER_TITLE: String get() = AppStrings.get(R.string.saved_file_opener_open_with)
     private const val CACHE_DIR = "downloads"
     private const val MAX_NAME_LENGTH = 96
     private const val MAX_CACHE_AGE_MS = 24L * 60 * 60 * 1000

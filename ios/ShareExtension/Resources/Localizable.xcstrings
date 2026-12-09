@@ -1,0 +1,125 @@
+{
+  "sourceLanguage": "zh-Hans",
+  "strings": {
+    "取消": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cancel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消"
+          }
+        }
+      }
+    },
+    "正在读取分享链接…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reading shared link…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在读取分享链接…"
+          }
+        }
+      }
+    },
+    "确认加密保存": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirm Encrypted Save"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "确认加密保存"
+          }
+        }
+      }
+    },
+    "未找到有效的 http/https 链接。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No valid HTTP/HTTPS link was found."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到有效的 http/https 链接。"
+          }
+        }
+      }
+    },
+    "保存来自 %@ 的连接？凭据将加密存入本机收件箱，下次打开 DSH Connect 时确认导入。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save the connection from %@? Credentials will be encrypted in the local inbox. Confirm the import the next time you open DSH Connect."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存来自 %@ 的连接？凭据将加密存入本机收件箱，下次打开 DSH Connect 时确认导入。"
+          }
+        }
+      }
+    },
+    "已加密保存。下次打开 DSH Connect 即可导入。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saved with encryption. Open DSH Connect to import the link."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已加密保存。下次打开 DSH Connect 即可导入。"
+          }
+        }
+      }
+    },
+    "保存失败。请先打开并解锁 DSH Connect 完成初始化，再重新分享。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Could not save. Open and unlock DSH Connect to finish setup, then share the link again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存失败。请先打开并解锁 DSH Connect 完成初始化，再重新分享。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

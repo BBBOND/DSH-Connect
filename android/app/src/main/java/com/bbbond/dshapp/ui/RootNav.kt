@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.ui
 
+import androidx.compose.ui.platform.LocalResources
+import com.bbbond.dshapp.R
+
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -43,6 +46,7 @@ object Routes {
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 fun RootNav(navController: NavHostController = rememberNavController(), sharedUrlHolder: SharedUrlHolder? = null) {
+    val resources = LocalResources.current
     val context = LocalContext.current
     val repo = remember { ProfileRepository.get(context) }
     val state by repo.state.collectAsState()
@@ -62,13 +66,13 @@ fun RootNav(navController: NavHostController = rememberNavController(), sharedUr
                     color = MaterialTheme.colorScheme.surfaceContainer,
                 ) {
                     Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text("无法读取连接数据", style = MaterialTheme.typography.headlineMedium)
+                        Text(resources.getString(R.string.root_nav_could_not_read_connection_data), style = MaterialTheme.typography.headlineMedium)
                         Text(
-                            "加密密钥不可用或数据损坏。原有数据已保留；迁移到新设备后需要重新绑定。",
+                            resources.getString(R.string.root_nav_the_encryption_key_is_unavailable_or_data),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                        if (failed) Text("无法保存重置结果，请重试", color = MaterialTheme.colorScheme.error)
+                        if (failed) Text(resources.getString(R.string.root_nav_could_not_save_the_reset_please_retry), color = MaterialTheme.colorScheme.error)
                         Button(
                             onClick = {
                                 repo.reload()
@@ -76,9 +80,9 @@ fun RootNav(navController: NavHostController = rememberNavController(), sharedUr
                                 recoveryGeneration++
                             },
                             modifier = Modifier.heightIn(min = 48.dp),
-                        ) { Text("重试读取") }
+                        ) { Text(resources.getString(R.string.root_nav_retry_loading)) }
                         TextButton(onClick = { confirmReset = true }, modifier = Modifier.heightIn(min = 48.dp)) {
-                            Text("清除旧数据并重新绑定", color = MaterialTheme.colorScheme.error)
+                            Text(resources.getString(R.string.root_nav_clear_old_data_and_reconnect), color = MaterialTheme.colorScheme.error)
                         }
                     }
                 }
@@ -86,15 +90,15 @@ fun RootNav(navController: NavHostController = rememberNavController(), sharedUr
         }
         if (confirmReset) AlertDialog(
             onDismissRequest = { confirmReset = false },
-            title = { Text("清除原有连接？") },
-            text = { Text("全部连接和凭据将被移除，需要重新添加。") },
+            title = { Text(resources.getString(R.string.root_nav_clear_existing_connections)) },
+            text = { Text(resources.getString(R.string.root_nav_all_connections_and_credentials_will_be_removed)) },
             confirmButton = { TextButton(onClick = {
                 failed = !repo.resetVaultAfterUserConfirmed()
                 loadError = repo.lastLoadError
                 confirmReset = false
                 recoveryGeneration++
-            }) { Text("清除并重新绑定") } },
-            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("取消") } },
+            }) { Text(resources.getString(R.string.root_nav_clear_and_reconnect)) } },
+            dismissButton = { TextButton(onClick = { confirmReset = false }) { Text(resources.getString(R.string.bind_screen_cancel)) } },
         )
         return
     }

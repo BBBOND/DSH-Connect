@@ -1,5 +1,10 @@
 package com.bbbond.dshapp.store
 
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
 import com.bbbond.dshapp.crypto.VaultCipher
 import com.bbbond.dshapp.model.ConnectionProfile
 import com.bbbond.dshapp.model.ConnectionVault
@@ -19,6 +24,9 @@ import org.junit.Test
 
 /// 保存 token 的存储契约：密文随元数据落库、重建仓库仍可解密、明文不出现 secret、
 /// 地址变化不复用、替换/清理失败不改变已发布状态。
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN")
 class SavedTokenTest {
     private val token = "s3cr3t+/=TOKEN"
     private val urlA = "https://dsh.example.com/ui/"

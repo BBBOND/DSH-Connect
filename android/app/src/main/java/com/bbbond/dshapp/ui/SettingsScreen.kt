@@ -1,5 +1,10 @@
 package com.bbbond.dshapp.ui
 
+import androidx.compose.ui.platform.LocalResources
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
+import com.bbbond.dshapp.localization.AppLanguage
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -100,10 +105,11 @@ import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.launch
 
 /** 主题使用紧凑分段控件，设置值与存储键保持一致。 */
-private val themeOptions: List<Pair<ThemeMode, String>> = listOf(
-    ThemeMode.system to "跟随系统",
-    ThemeMode.light to "浅色",
-    ThemeMode.dark to "深色",
+private val themeOptions: List<Pair<ThemeMode, String>>
+    get() = listOf(
+    ThemeMode.system to AppStrings.get(R.string.settings_screen_follow_system),
+    ThemeMode.light to AppStrings.get(R.string.launcher_icon_light),
+    ThemeMode.dark to AppStrings.get(R.string.launcher_icon_dark),
 )
 
 /**
@@ -115,6 +121,7 @@ private val themeOptions: List<Pair<ThemeMode, String>> = listOf(
  */
 @Composable
 fun SettingsScreen(onBack: () -> Unit) {
+    val resources = LocalResources.current
     val context = LocalContext.current
     val repo = remember { ProfileRepository.get(context) }
     val vault by repo.state.collectAsState()
@@ -156,7 +163,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     val webViewPackage = remember { runCatching { WebView.getCurrentWebViewPackage() }.getOrNull() }
     // versionName 由 PackageManager 读取（不依赖 BuildConfig）；检查更新时用它和 release tag 比较。
     val versionName = remember { AppVersion.current(context) }
-    val appVersion = versionName ?: "未知"
+    val appVersion = versionName ?: resources.getString(R.string.settings_screen_unknown)
     val updateState by UpdateCenter.state.collectAsState()
     // 「系统取色」行展示 Android 12+ 动态色方案的真实主色；取不到时显示回退色。
     val settingsDark = isAppThemeDark(settings)
@@ -175,13 +182,13 @@ fun SettingsScreen(onBack: () -> Unit) {
         val uri = runCatching { Uri.parse(url) }.getOrNull()
         val scheme = uri?.scheme?.lowercase()
         if (uri == null || (scheme != "http" && scheme != "https")) {
-            scope.launch { snackbar.showSnackbar("下载地址无效，无法打开") }
+            scope.launch { snackbar.showSnackbar(resources.getString(R.string.settings_screen_invalid_download_address_cannot_open_it)) }
             return
         }
         val intent = Intent(Intent.ACTION_VIEW, uri)
         if (context !is android.app.Activity) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         if (!runCatching { context.startActivity(intent) }.isSuccess) {
-            scope.launch { snackbar.showSnackbar("没有可用的浏览器，无法打开下载页") }
+            scope.launch { snackbar.showSnackbar(resources.getString(R.string.settings_screen_no_browser_is_available_to_open_the)) }
         }
     }
     val capability = remember { WebViewSessions.capability(context) }
@@ -189,10 +196,10 @@ fun SettingsScreen(onBack: () -> Unit) {
     val network = remember {
         val snapshot = NetworkStatusReader.snapshot(context)
         buildString {
-            append(if (snapshot.online) "在线" else "离线")
+            append(if (snapshot.online) resources.getString(R.string.settings_screen_online) else resources.getString(R.string.settings_screen_offline))
             if (snapshot.vpnActive) append(" · VPN")
-            append(if (snapshot.validated) " · 已验证" else " · 未验证")
-            if (snapshot.metered) append(" · 计费网络")
+            append(if (snapshot.validated) resources.getString(R.string.settings_screen_validated) else resources.getString(R.string.settings_screen_not_validated))
+            if (snapshot.metered) append(resources.getString(R.string.settings_screen_metered))
         }
     }
 
@@ -200,7 +207,7 @@ fun SettingsScreen(onBack: () -> Unit) {
     SPage(modifier = Modifier.avoidOccludingHinge(fold)) {
         Box(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-                SAppBar(title = "设置", onBack = onBack)
+                SAppBar(title = resources.getString(R.string.profile_list_screen_settings), onBack = onBack)
                 Box(
                     Modifier.fillMaxWidth().weight(1f),
                     contentAlignment = Alignment.TopCenter,
@@ -213,9 +220,22 @@ fun SettingsScreen(onBack: () -> Unit) {
                             .padding(top = 6.dp, bottom = 24.dp),
                     ) {
                         // ---------------------------------------------------------------- 外观
-                        SSectionTitle("外观", Modifier.semantics { heading() })
+                        SSectionTitle(resources.getString(R.string.language_title), Modifier.semantics { heading() })
                         SCard {
-                            CardSubTitle("主题")
+                            AppLanguage.entries.forEachIndexed { index, language ->
+                                SCheckRow(
+                                    title = resources.getString(language.labelRes),
+                                    checked = AppLanguage.current() == language,
+                                    onCheckedChange = { language.apply() },
+                                    modifier = Modifier.testTag("language_${language.name.lowercase()}"),
+                                    showDivider = index != AppLanguage.entries.lastIndex,
+                                )
+                            }
+                        }
+
+                        SSectionTitle(resources.getString(R.string.settings_screen_appearance), Modifier.semantics { heading() })
+                        SCard {
+                            CardSubTitle(resources.getString(R.string.settings_screen_theme))
                             SSegmented(
                                 options = themeOptions.map { it.second },
                                 selectedIndex = themeOptions.indexOfFirst { it.first == settings.themeMode },
@@ -226,7 +246,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp).testTag("settings_theme"),
                                 optionModifier = { index -> Modifier.testTag("theme_${themeOptions[index].first.storageValue}") },
                             )
-                            CardSubTitle("主题色")
+                            CardSubTitle(resources.getString(R.string.accent_title))
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).testTag("settings_accent"),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -261,26 +281,26 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 }
                             }
                             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-                                CardParagraph("系统取色需要 Android 12 及以上；当前系统会回退为锤子蓝。")
+                                CardParagraph(resources.getString(R.string.settings_screen_system_colors_require_android_or_later_this))
                             }
                             SSwitchRow(
-                                title = "减少动画",
+                                title = resources.getString(R.string.settings_screen_reduce_motion),
                                 checked = settings.reduceMotion,
                                 onCheckedChange = { scope.launch { UiPreferences.setReduceMotion(context, it) } },
                                 modifier = Modifier.testTag("settings_reduce_motion"),
                                 subtitle = if (systemReduceMotion) {
-                                    "系统已关闭动画，原生弹层会瞬时完成"
+                                    resources.getString(R.string.settings_screen_system_animations_are_off_native_overlays_appear)
                                 } else {
-                                    "减少页面切换与按压的弹性动效"
+                                    resources.getString(R.string.settings_screen_reduce_animations_in_page_transitions_and_button)
                                 },
                                 showDivider = false,
                             )
                         }
 
                         // ---------------------------------------------------------------- 图标样式
-                        SSectionTitle("图标样式", Modifier.semantics { heading() })
+                        SSectionTitle(resources.getString(R.string.settings_screen_app_icon), Modifier.semantics { heading() })
                         SCard {
-                            CardParagraph("桌面图标有两套配色。切换后启动器通常会自动刷新，个别桌面需要稍等或重启桌面才更新。")
+                            CardParagraph(resources.getString(R.string.settings_screen_choose_from_two_app_icon_color_schemes))
                             Column(Modifier.testTag("settings_icon_style")) {
                                 LauncherIconStyle.entries.forEachIndexed { index, style ->
                                     SCheckRow(
@@ -292,7 +312,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                                     iconStyle = style
                                                     iconNotice = null
                                                 } else {
-                                                    iconNotice = "切换失败：系统拒绝启用该入口，图标保持不变。"
+                                                    iconNotice = resources.getString(R.string.settings_screen_could_not_switch_icons_the_system_refused)
                                                 }
                                             }
                                         },
@@ -306,15 +326,15 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
 
                         // ---------------------------------------------------------------- 权限
-                        SSectionTitle("权限", Modifier.semantics { heading() })
+                        SSectionTitle(resources.getString(R.string.settings_screen_permissions), Modifier.semantics { heading() })
                         SCard {
-                            CardParagraph("只有应用获得系统权限，且请求来自已保存连接的可信 DSH Origin，网页才能使用摄像头/麦克风；其他站点会被拒绝。")
+                            CardParagraph(resources.getString(R.string.settings_screen_webpages_can_use_the_camera_or_microphone))
                             PermissionBlock(
-                                title = "摄像头",
+                                title = resources.getString(R.string.settings_screen_camera),
                                 supporting = if (cameraGranted) {
-                                    "已授权，DSH 网页可在可信 Origin 内请求视频采集。"
+                                    resources.getString(R.string.settings_screen_allowed_dsh_webpages_can_request_video_capture)
                                 } else {
-                                    "用于网页拍照、扫码或视频采集；未授权时网页请求会被拒绝。"
+                                    resources.getString(R.string.settings_screen_used_for_photos_scanning_or_video_capture)
                                 },
                                 icon = Icons.Default.Videocam,
                                 granted = cameraGranted,
@@ -324,11 +344,11 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 showDivider = true,
                             )
                             PermissionBlock(
-                                title = "麦克风",
+                                title = resources.getString(R.string.settings_screen_microphone),
                                 supporting = if (micGranted) {
-                                    "已授权，DSH 网页可在可信 Origin 内请求音频采集。"
+                                    resources.getString(R.string.settings_screen_allowed_dsh_webpages_can_request_audio_capture)
                                 } else {
-                                    "用于网页语音输入或录音；未授权时网页请求会被拒绝。"
+                                    resources.getString(R.string.settings_screen_used_for_voice_input_or_recording_on)
                                 },
                                 icon = Icons.Default.Mic,
                                 granted = micGranted,
@@ -337,28 +357,28 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 onOpenSettings = ::openAppSettings,
                                 showDivider = false,
                             )
-                            CardParagraph("权限变更后返回应用会自动刷新状态；如果系统不再弹窗，请使用“系统设置”手动开启。")
+                            CardParagraph(resources.getString(R.string.settings_screen_permission_status_refreshes_when_you_return_to))
                         }
 
                         // ---------------------------------------------------------------- 隐私
-                        SSectionTitle("隐私", Modifier.semantics { heading() })
+                        SSectionTitle(resources.getString(R.string.settings_screen_privacy), Modifier.semantics { heading() })
                         SCard {
-                            CardParagraph("网页 Cookie、LocalStorage 与 IndexedDB 由 Android System WebView 管理；启动令牌不写入连接配置，应用日志不记录地址查询参数。")
+                            CardParagraph(resources.getString(R.string.settings_screen_android_system_webview_manages_cookies_localstorage_and))
                             CardParagraph(
-                                "不支持 HTTP Basic/Digest 等原生用户名、密码认证；应用不会收集、保存或提交此类凭据。DSH Token/Cookie 登录不受影响。" +
-                                    "添加连接时不会自动读取剪贴板，只有点击“从剪贴板粘贴”才会读取一次。",
+                                resources.getString(R.string.settings_screen_native_http_basic_digest_password_authentication_is) +
+                                    resources.getString(R.string.settings_screen_the_clipboard_is_read_only_when_you),
                             )
                             SSwitchRow(
-                                title = "禁止最近任务预览",
+                                title = resources.getString(R.string.settings_screen_hide_recent_apps_preview),
                                 checked = settings.blockScreenshots,
                                 onCheckedChange = { scope.launch { UiPreferences.setBlockScreenshots(context, it) } },
                                 modifier = Modifier.testTag("settings_block_screenshots"),
-                                subtitle = "在系统最近任务中隐藏 DSH 页面内容（截屏保护）",
+                                subtitle = resources.getString(R.string.settings_screen_hide_dsh_page_content_in_the_system),
                             )
-                            CardParagraph("这是全局操作：会清除所有连接共享的 Cookie 与站点存储，但不会删除连接配置。单个连接的数据请在列表中管理。")
+                            CardParagraph(resources.getString(R.string.settings_screen_this_clears_cookies_and_site_storage_shared))
                             CardActions {
                                 SSecondaryButton(
-                                    "清除所有网页数据",
+                                    resources.getString(R.string.settings_screen_clear_all_web_data),
                                     danger = true,
                                     height = SDimen.InCardButton,
                                     modifier = Modifier.testTag("settings_clear_web_data"),
@@ -368,63 +388,63 @@ fun SettingsScreen(onBack: () -> Unit) {
                         }
 
                         // ---------------------------------------------------------------- 诊断
-                        SSectionTitle("诊断", Modifier.semantics { heading() })
+                        SSectionTitle(resources.getString(R.string.settings_screen_diagnostics), Modifier.semantics { heading() })
                         SCard {
                             migrationIssue?.let { issue ->
                                 ValueRow(
-                                    label = "旧数据迁移",
-                                    value = issue.message ?: "迁移未完成",
+                                    label = resources.getString(R.string.settings_screen_legacy_data_migration),
+                                    value = issue.message ?: resources.getString(R.string.settings_screen_migration_incomplete),
                                     valueColor = SColor.Danger,
                                 )
                                 CardActions {
-                                    STextButton("重新读取") {
+                                    STextButton(resources.getString(R.string.settings_screen_reload)) {
                                         repo.reload()
                                         migrationIssue = repo.lastMigrationIssue
                                     }
                                 }
                             }
                             ValueRow("Android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-                            ValueRow("System WebView", webViewPackage?.versionName ?: "未知")
-                            ValueRow("应用版本", appVersion)
-                            ValueRow("网络", network)
-                            ValueRow("连接隔离", capability.label)
-                            ValueRow("已保存连接", "${vault.profiles.size}", showDivider = false)
-                            CardParagraph("复制内容只包含系统、WebView、网络与隔离能力，不含地址、连接名、Token 或 Cookie。")
+                            ValueRow("System WebView", webViewPackage?.versionName ?: resources.getString(R.string.settings_screen_unknown))
+                            ValueRow(resources.getString(R.string.settings_screen_app_version), appVersion)
+                            ValueRow(resources.getString(R.string.settings_screen_network), network)
+                            ValueRow(resources.getString(R.string.settings_screen_session_isolation), capability.label)
+                            ValueRow(resources.getString(R.string.saved_connections_title), "${vault.profiles.size}", showDivider = false)
+                            CardParagraph(resources.getString(R.string.settings_screen_copied_diagnostics_contain_only_system_webview_network))
                             CardActions {
                                 SPrimaryButton(
-                                    "复制诊断信息",
+                                    resources.getString(R.string.settings_screen_copy_diagnostics),
                                     height = SDimen.InCardButton,
                                     modifier = Modifier.testTag("settings_copy_diagnostics"),
                                     onClick = {
                                         val report = buildDiagnosticsReport(
                                             context = context,
                                             appVersion = appVersion,
-                                            webViewVersion = webViewPackage?.versionName ?: "未知",
+                                            webViewVersion = webViewPackage?.versionName ?: resources.getString(R.string.settings_screen_unknown),
                                             network = network,
                                             isolation = capability.label,
                                             profileCount = vault.profiles.size,
                                         )
                                         copyText(context, report)
-                                        scope.launch { snackbar.showSnackbar("诊断信息已复制（不含地址与凭据）") }
+                                        scope.launch { snackbar.showSnackbar(resources.getString(R.string.settings_screen_diagnostics_copied_addresses_and_credentials_excluded)) }
                                     },
                                 )
                             }
                         }
 
                         // ---------------------------------------------------------------- 关于
-                        SSectionTitle("关于", Modifier.semantics { heading() })
+                        SSectionTitle(resources.getString(R.string.settings_screen_about), Modifier.semantics { heading() })
                         SCard {
                             Column(
                                 Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                             ) {
-                                Text("DSH Remote · Android WebView 容器", style = SType.RowTitle)
+                                Text(resources.getString(R.string.settings_screen_dsh_remote_android_webview_app), style = SType.RowTitle)
                                 Text(
-                                    "连接管理覆盖手机、折叠屏、平板与分屏。支持 Tailscale 和 WireGuard 接入，工作台直接显示 DSH Web。",
+                                    resources.getString(R.string.settings_screen_manage_connections_on_phones_foldables_tablets_and),
                                     style = SType.Hint.copy(color = SColor.TextSubtitle, lineHeight = 18.sp),
                                 )
                             }
-                            SListRow(title = "当前版本", detail = appVersion)
+                            SListRow(title = resources.getString(R.string.settings_screen_current_version), detail = appVersion)
                             Column(
                                 Modifier
                                     .fillMaxWidth()
@@ -432,7 +452,7 @@ fun SettingsScreen(onBack: () -> Unit) {
                                     .padding(horizontal = 12.dp, vertical = 12.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Text("版本更新", style = SType.RowTitle)
+                                Text(resources.getString(R.string.settings_screen_version_update), style = SType.RowTitle)
                                 Text(
                                     updateStatusText(updateState),
                                     style = if (updateState is UpdateUiState.Failed) {
@@ -453,18 +473,18 @@ fun SettingsScreen(onBack: () -> Unit) {
                                             color = SColor.BlueTop,
                                             strokeWidth = 2.dp,
                                         )
-                                        Text("请稍候…", style = SType.Hint)
+                                        Text(resources.getString(R.string.settings_screen_please_wait), style = SType.Hint)
                                     }
                                     is UpdateUiState.Available -> {
                                         SPrimaryButton(
-                                            "打开下载页",
+                                            resources.getString(R.string.settings_screen_open_download_page),
                                             height = SDimen.InCardButton,
                                             modifier = Modifier.testTag("settings_open_download"),
                                             onClick = { openDownloadPage(state.download.url) },
                                         )
                                         state.download.sha256Url?.let { checksumUrl ->
                                             SSecondaryButton(
-                                                "SHA-256 校验文件",
+                                                resources.getString(R.string.settings_screen_sha_checksum_file),
                                                 height = SDimen.InCardButton,
                                                 modifier = Modifier.testTag("settings_open_checksum"),
                                                 onClick = { openDownloadPage(checksumUrl) },
@@ -472,13 +492,13 @@ fun SettingsScreen(onBack: () -> Unit) {
                                         }
                                     }
                                     is UpdateUiState.Failed -> SPrimaryButton(
-                                        "重试",
+                                        resources.getString(R.string.settings_screen_retry),
                                         height = SDimen.InCardButton,
                                         modifier = Modifier.testTag("settings_retry_update"),
                                         onClick = { UpdateCenter.check(versionName) },
                                     )
                                     else -> SPrimaryButton(
-                                        "检查更新",
+                                        resources.getString(R.string.settings_screen_check_for_updates),
                                         height = SDimen.InCardButton,
                                         modifier = Modifier.testTag("settings_check_update"),
                                         onClick = { UpdateCenter.check(versionName) },
@@ -496,16 +516,16 @@ fun SettingsScreen(onBack: () -> Unit) {
 
     if (confirmClear) {
         SDialog(
-            title = "清除所有网页数据？",
-            body = "将清除所有连接共享的系统 WebView Cookie、站点存储与缓存。连接配置会保留，" +
-                "但下次打开各连接时可能需要重新认证。此操作不会删除任何连接。",
-            confirmText = "全部清除",
-            dismissText = "取消",
+            title = resources.getString(R.string.settings_screen_clear_all_web_data_199),
+            body = resources.getString(R.string.settings_screen_this_clears_system_webview_cookies_site_storage) +
+                resources.getString(R.string.settings_screen_but_you_may_need_to_sign_in),
+            confirmText = resources.getString(R.string.settings_screen_clear_all),
+            dismissText = resources.getString(R.string.bind_screen_cancel),
             destructive = true,
             onConfirm = {
                 WebViewSessions.clearAllWebData(context)
                 confirmClear = false
-                scope.launch { snackbar.showSnackbar("已清除所有连接的网页数据；连接配置保留") }
+                scope.launch { snackbar.showSnackbar(resources.getString(R.string.settings_screen_cleared_all_web_data_connection_settings_were)) }
             },
             onDismiss = { confirmClear = false },
         )
@@ -566,6 +586,7 @@ private fun PermissionBlock(
     onOpenSettings: () -> Unit,
     showDivider: Boolean,
 ) {
+    val resources = LocalResources.current
     Column(Modifier.testTag(tag)) {
         SListRow(
             title = title,
@@ -576,7 +597,7 @@ private fun PermissionBlock(
                 if (granted) {
                     Icon(
                         Icons.Default.CheckCircle,
-                        contentDescription = "已授权",
+                        contentDescription = resources.getString(R.string.settings_screen_allowed),
                         tint = SColor.BlueTop,
                         modifier = Modifier.size(20.dp),
                     )
@@ -588,19 +609,19 @@ private fun PermissionBlock(
         CardActions {
             if (granted) {
                 SSecondaryButton(
-                    "已授权 · 系统设置",
+                    resources.getString(R.string.settings_screen_allowed_system_settings),
                     height = SDimen.InCardButton,
                     onClick = onOpenSettings,
                 )
             } else {
                 // 卡片内两个操作同尺寸（48dp），不抢页面主按钮的视觉重量。
                 SPrimaryButton(
-                    "授权",
+                    resources.getString(R.string.settings_screen_allow),
                     height = SDimen.InCardButton,
                     modifier = Modifier.testTag("${tag}_grant"),
                     onClick = onGrant,
                 )
-                SSecondaryButton("系统设置", height = SDimen.InCardButton, onClick = onOpenSettings)
+                SSecondaryButton(resources.getString(R.string.settings_screen_system_settings), height = SDimen.InCardButton, onClick = onOpenSettings)
             }
         }
         if (showDivider) {
@@ -619,21 +640,21 @@ private fun buildDiagnosticsReport(
 ): String {
     val time = Instant.now().atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss z"))
     return buildString {
-        appendLine("DSH Remote 诊断")
-        appendLine("时间: $time")
-        appendLine("应用: $appVersion")
+        appendLine(AppStrings.get(R.string.settings_screen_dsh_remote_diagnostics))
+        appendLine(AppStrings.get(R.string.settings_screen_time_s, time))
+        appendLine(AppStrings.get(R.string.settings_screen_app_s, appVersion))
         appendLine("Android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
         appendLine("System WebView: $webViewVersion")
-        appendLine("设备: ${Build.MANUFACTURER} ${Build.MODEL}")
-        appendLine("网络: $network")
-        appendLine("连接隔离: $isolation")
-        appendLine("明文 HTTP: 回环地址，或已逐连接明确允许的任意主机")
-        appendLine("已保存连接数: $profileCount")
-        append("说明: 本报告不含连接名称、URL、Token、Cookie 或页面内容。")
+        appendLine(AppStrings.get(R.string.settings_screen_device_s_s, Build.MANUFACTURER, Build.MODEL))
+        appendLine(AppStrings.get(R.string.settings_screen_network_s, network))
+        appendLine(AppStrings.get(R.string.settings_screen_session_isolation_s, isolation))
+        appendLine(AppStrings.get(R.string.settings_screen_plain_http_loopback_or_any_host_explicitly))
+        appendLine(AppStrings.get(R.string.settings_screen_saved_connections_s, profileCount))
+        append(AppStrings.get(R.string.settings_screen_this_report_excludes_connection_names_urls_tokens))
     }
 }
 
 private fun copyText(context: Context, text: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    manager.setPrimaryClip(ClipData.newPlainText("DSH 诊断", text))
+    manager.setPrimaryClip(ClipData.newPlainText(AppStrings.get(R.string.settings_screen_dsh_diagnostics), text))
 }

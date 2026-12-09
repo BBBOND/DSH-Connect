@@ -1,5 +1,10 @@
 package com.bbbond.dshapp.ui
 
+import androidx.compose.ui.platform.LocalResources
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.LocalizedCaptureActivity
+import com.bbbond.dshapp.localization.AppStrings
+
 import android.content.ClipData
 import android.content.ClipboardManager
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -71,7 +76,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import com.bbbond.dshapp.R
 import com.bbbond.dshapp.model.ConnectionMode
 import com.bbbond.dshapp.model.ConnectionProfile
 import com.bbbond.dshapp.model.ProfileStatus
@@ -122,6 +126,7 @@ fun ProfileListScreen(
     onOpen: (String) -> Unit,
     onSettings: () -> Unit = {},
 ) {
+    val resources = LocalResources.current
     val context = LocalContext.current
     val repo = remember { ProfileRepository.get(context) }
     val state by repo.state.collectAsState()
@@ -158,11 +163,11 @@ fun ProfileListScreen(
             val message = when (imported) {
                 is ScannedConnectionResult.Saved -> {
                     selectedProfileId = imported.profile.id
-                    val saved = context.getString(if (imported.created) R.string.scan_created else R.string.scan_existing)
-                    if (imported.requiresHttpConsent) saved + context.getString(R.string.scan_http_consent) else saved
+                    val saved = resources.getString(if (imported.created) R.string.scan_created else R.string.scan_existing)
+                    if (imported.requiresHttpConsent) saved + resources.getString(R.string.scan_http_consent) else saved
                 }
-                ScannedConnectionResult.InvalidCode -> context.getString(R.string.scan_invalid)
-                ScannedConnectionResult.SaveFailed -> context.getString(R.string.scan_save_failed)
+                ScannedConnectionResult.InvalidCode -> resources.getString(R.string.scan_invalid)
+                ScannedConnectionResult.SaveFailed -> resources.getString(R.string.scan_save_failed)
             }
             scope.launch { snackbar.showSnackbar(message) }
         }
@@ -171,37 +176,37 @@ fun ProfileListScreen(
         if (scanInProgress) return
         scanInProgress = true
         try {
-            scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-                .setPrompt(context.getString(R.string.scan_prompt)).setBeepEnabled(false).setOrientationLocked(false))
+            scanner.launch(ScanOptions().setCaptureActivity(LocalizedCaptureActivity::class.java).setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                .setPrompt(resources.getString(R.string.scan_prompt)).setBeepEnabled(false).setOrientationLocked(false))
         } catch (_: Exception) {
             scanInProgress = false
-            scope.launch { snackbar.showSnackbar(context.getString(R.string.scan_unavailable)) }
+            scope.launch { snackbar.showSnackbar(resources.getString(R.string.scan_unavailable)) }
         }
     }
 
     fun changeDefault(id: String) {
         if (!repo.setDefault(id)) {
-            scope.launch { snackbar.showSnackbar("设置默认失败：${repo.lastWriteError?.message ?: "存储错误"}，未更改") }
+            scope.launch { snackbar.showSnackbar(resources.getString(R.string.profile_list_screen_could_not_set_the_default_s_no, repo.lastWriteError?.message ?: resources.getString(R.string.storage_error))) }
         }
     }
 
     fun copyAddress(profile: ConnectionProfile) {
         val address = UrlNormalizer.displayAddress(profile.baseUrl)
         if (address == null) {
-            scope.launch { snackbar.showSnackbar("地址无效，请编辑连接") }
+            scope.launch { snackbar.showSnackbar(resources.getString(R.string.profile_list_screen_invalid_address_edit_this_connection)) }
             return
         }
         val clipboard = context.getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText("DSH Web 地址", address))
+        clipboard.setPrimaryClip(ClipData.newPlainText(resources.getString(R.string.bind_screen_dsh_web_address), address))
     }
 
     val retryMigration: () -> Unit = {
         repo.reload()
         migrationIssue = repo.lastMigrationIssue
         if (migrationIssue == null) {
-            scope.launch { snackbar.showSnackbar("已重新读取连接数据") }
+            scope.launch { snackbar.showSnackbar(resources.getString(R.string.profile_list_screen_connection_data_reloaded)) }
         } else {
-            scope.launch { snackbar.showSnackbar("迁移问题仍存在；旧数据未删除，可稍后重试") }
+            scope.launch { snackbar.showSnackbar(resources.getString(R.string.profile_list_screen_migration_is_still_incomplete_old_data_has)) }
         }
     }
 
@@ -230,7 +235,7 @@ fun ProfileListScreen(
                             Icon(Icons.Default.Add, null, tint = SColor.TextBody, modifier = Modifier.size(23.dp))
                         }
                         Spacer(Modifier.width(6.dp))
-                        SBarIcon(contentDescription = "设置", onClick = onSettings) {
+                        SBarIcon(contentDescription = resources.getString(R.string.profile_list_screen_settings), onClick = onSettings) {
                             Icon(Icons.Default.Settings, null, tint = SColor.TextBody, modifier = Modifier.size(21.dp))
                         }
                     }
@@ -251,12 +256,12 @@ fun ProfileListScreen(
                             onCopyAddress = ::copyAddress,
                             onToggleFavorite = { profile ->
                                 if (!repo.toggleFavorite(profile.id)) {
-                                    scope.launch { snackbar.showSnackbar("收藏状态保存失败，未更改") }
+                                    scope.launch { snackbar.showSnackbar(resources.getString(R.string.profile_list_screen_could_not_save_the_favorite_status_no)) }
                                 }
                             },
                             onSetDefault = { profile ->
                                 if (state.defaultProfileId == profile.id) {
-                                    if (!repo.clearDefault()) scope.launch { snackbar.showSnackbar("取消默认失败，未更改") }
+                                    if (!repo.clearDefault()) scope.launch { snackbar.showSnackbar(resources.getString(R.string.profile_list_screen_could_not_remove_the_default_no_changes)) }
                                 } else changeDefault(profile.id)
                             },
                             onClearSession = { profile -> pendingClearSessionId = profile.id },
@@ -277,9 +282,9 @@ fun ProfileListScreen(
                             if (orderedProfiles.isEmpty()) {
                                 item {
                                     SEmptyState(
-                                        title = "还没有连接",
-                                        description = "添加一个 DSH Web 地址，或扫描终端打印的启动二维码。",
-                                        actionText = "添加连接",
+                                        title = resources.getString(R.string.profile_list_screen_no_connections_yet),
+                                        description = resources.getString(R.string.profile_list_screen_add_a_dsh_web_address_or_scan),
+                                        actionText = resources.getString(R.string.add_connection),
                                         onAction = onAdd,
                                         onLongAction = ::beginScan,
                                         onLongActionLabel = stringResource(R.string.scan_add_connection),
@@ -292,7 +297,7 @@ fun ProfileListScreen(
                             migrationIssue?.let { issue ->
                                 item {
                                     SNotice(
-                                        message = issue.message ?: "旧加密库迁移未完成，当前连接数据仍可使用。",
+                                        message = issue.message ?: resources.getString(R.string.profile_list_screen_the_old_vault_migration_is_incomplete_current),
                                         onRetry = retryMigration,
                                         onDismiss = { migrationIssue = null },
                                     )
@@ -317,12 +322,12 @@ fun ProfileListScreen(
                                         onCopyAddress = { copyAddress(profile) },
                                         onToggleFavorite = {
                                             if (!repo.toggleFavorite(profile.id)) {
-                                                scope.launch { snackbar.showSnackbar("收藏状态保存失败，未更改") }
+                                                scope.launch { snackbar.showSnackbar(resources.getString(R.string.profile_list_screen_could_not_save_the_favorite_status_no)) }
                                             }
                                         },
                                         onSetDefault = {
                                             if (state.defaultProfileId == profile.id) {
-                                                if (!repo.clearDefault()) scope.launch { snackbar.showSnackbar("取消默认失败，未更改") }
+                                                if (!repo.clearDefault()) scope.launch { snackbar.showSnackbar(resources.getString(R.string.profile_list_screen_could_not_remove_the_default_no_changes)) }
                                             } else changeDefault(profile.id)
                                         },
                                         onClearSession = { pendingClearSessionId = profile.id },
@@ -343,30 +348,30 @@ fun ProfileListScreen(
         if (!multiProfile) {
             // 共享 WebView 存储无法只清理一个 Origin：直接说明范围，不执行会误伤同主机连接的操作。
             SDialog(
-                title = "无法只清除此连接",
-                body = "当前设备的 System WebView 共享 Cookie 存储，无法只针对一个连接清理登录状态。" +
-                    "强制清理会同时退出同主机（不同端口）的其他连接。" +
-                    "如果确认要退出全部登录，请使用设置中的“清除所有网页数据”。",
-                confirmText = "打开设置",
-                dismissText = "取消",
+                title = resources.getString(R.string.profile_list_screen_cannot_clear_only_this_connection),
+                body = resources.getString(R.string.profile_list_screen_this_device_shares_system_webview_cookie_storage) +
+                    resources.getString(R.string.profile_list_screen_forcing_a_clear_would_also_sign_out) +
+                    resources.getString(R.string.profile_list_screen_to_sign_out_of_all_sessions_use),
+                confirmText = resources.getString(R.string.profile_list_screen_open_settings),
+                dismissText = resources.getString(R.string.bind_screen_cancel),
                 onConfirm = { pendingClearSessionId = null; onSettings() },
                 onDismiss = { pendingClearSessionId = null },
             )
         } else {
             SDialog(
-                title = "清除此连接的登录状态？",
-                body = "只清理「${target.name}」自己的独立 WebView 配置（Cookie / 站点存储 / IndexedDB），" +
-                    "不会影响其他连接。连接配置保留。",
-                confirmText = "清除",
-                dismissText = "取消",
+                title = resources.getString(R.string.profile_list_screen_clear_this_connection_s_session),
+                body = resources.getString(R.string.profile_list_screen_only_the_independent_webview_profile_for_s, target.name) +
+                    resources.getString(R.string.profile_list_screen_other_connections_are_unaffected_the_connection_settings),
+                confirmText = resources.getString(R.string.profile_list_screen_clear),
+                dismissText = resources.getString(R.string.bind_screen_cancel),
                 destructive = true,
                 onConfirm = {
                     pendingClearSessionId = null
                     val cleared = WebViewSessions.clearProfile(context, target.id, target.baseUrl)
                     scope.launch {
                         snackbar.showSnackbar(
-                            if (cleared) "已清除「${target.name}」的登录状态；连接配置保留"
-                            else "无法自动清理该连接的网页数据，可在设置中手动处理",
+                            if (cleared) resources.getString(R.string.profile_list_screen_cleared_the_session_for_s_connection_settings, target.name)
+                            else resources.getString(R.string.profile_list_screen_could_not_clear_this_connection_s_web),
                         )
                     }
                 },
@@ -378,29 +383,29 @@ fun ProfileListScreen(
     val pendingDelete = state.profiles.firstOrNull { it.id == pendingDeleteId }
     pendingDelete?.let { target ->
         SDialog(
-            title = "删除连接？",
-            body = "只移除「${target.name}」的配置与本应用保存的该连接凭据。" +
+            title = resources.getString(R.string.profile_list_screen_delete_connection),
+            body = resources.getString(R.string.profile_list_screen_only_the_settings_and_locally_saved_credentials, target.name) +
                 if (multiProfile) {
-                    "本设备支持独立 WebView 配置，会同时清理该连接自己的网页数据，其他连接不受影响。"
+                    resources.getString(R.string.profile_list_screen_this_device_supports_independent_webview_profiles_this)
                 } else {
-                    "本设备共享 WebView 存储，为避免误伤同主机的其他连接，删除时保留全部网页 Cookie 与站点数据；如需清除登录，请在该连接菜单或设置中明确操作。"
+                    resources.getString(R.string.profile_list_screen_this_device_shares_webview_storage_web_cookies)
                 },
-            confirmText = "删除",
-            dismissText = "取消",
+            confirmText = resources.getString(R.string.profile_list_screen_delete),
+            dismissText = resources.getString(R.string.bind_screen_cancel),
             destructive = true,
             onConfirm = {
                 pendingDeleteId = null
                 if (!repo.remove(target.id)) {
-                    scope.launch { snackbar.showSnackbar("删除失败：${repo.lastWriteError?.message ?: "存储错误"}，配置保留") }
+                    scope.launch { snackbar.showSnackbar(resources.getString(R.string.profile_list_screen_could_not_delete_s_the_connection_was, repo.lastWriteError?.message ?: resources.getString(R.string.storage_error))) }
                 } else {
                     val cleared = WebViewSessions.deleteProfileData(context, target.id, target.baseUrl)
                     scope.launch {
                         snackbar.showSnackbar(
                             when {
                                 !multiProfile ->
-                                    "配置已删除；共享网页数据未清理，如需清登录请在设置或该连接菜单明确操作"
-                                cleared -> "已删除「${target.name}」及其独立 WebView 数据"
-                                else -> "已删除「${target.name}」的配置；独立 WebView 数据未能完全清理，可在设置中手动处理"
+                                    resources.getString(R.string.profile_list_screen_connection_deleted_shared_web_data_was_kept)
+                                cleared -> resources.getString(R.string.profile_list_screen_deleted_s_and_its_independent_webview_data, target.name)
+                                else -> resources.getString(R.string.profile_list_screen_deleted_the_settings_for_s_but_some, target.name)
                             },
                         )
                     }
@@ -450,6 +455,7 @@ fun ConnectionHomeDualPane(
     onScan: (() -> Unit)? = null,
     sidebarState: LazyListState = rememberLazyListState(),
 ) {
+    val resources = LocalResources.current
     Row(
         modifier = Modifier
             .fillMaxSize()
@@ -478,12 +484,12 @@ fun ConnectionHomeDualPane(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    SBarIcon(contentDescription = "添加连接", onClick = onAdd,
+                    SBarIcon(contentDescription = resources.getString(R.string.add_connection), onClick = onAdd,
                         modifier = Modifier.testTag("add_connection_sidebar"),
                         onLongClick = onScan, onLongClickLabel = stringResource(R.string.scan_add_connection)) {
                         Icon(Icons.Default.Add, null, tint = SColor.TextBody, modifier = Modifier.size(22.dp))
                     }
-                    SBarIcon(contentDescription = "设置", onClick = onSettings, modifier = Modifier.testTag("sidebar_settings")) {
+                    SBarIcon(contentDescription = resources.getString(R.string.profile_list_screen_settings), onClick = onSettings, modifier = Modifier.testTag("sidebar_settings")) {
                         Icon(
                             Icons.Default.Settings,
                             contentDescription = null,
@@ -494,13 +500,13 @@ fun ConnectionHomeDualPane(
                 }
             }
             Text(
-                "已保存连接",
+                resources.getString(R.string.saved_connections_title),
                 style = SType.SectionTitle,
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 10.dp).semantics { heading() },
             )
             if (profiles.isEmpty()) {
                 Text(
-                    "还没有连接，点击顶部「添加连接」开始。",
+                    resources.getString(R.string.profile_list_screen_no_connections_yet_tap_add_connection_at),
                     style = SType.Hint,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
                 )
@@ -575,9 +581,10 @@ private fun MigrationNoticeCardHost(
     onRetry: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val resources = LocalResources.current
     migrationIssue?.let { issue ->
         SNotice(
-            message = issue.message ?: "旧加密库迁移未完成，当前连接数据仍可使用。",
+            message = issue.message ?: resources.getString(R.string.profile_list_screen_the_old_vault_migration_is_incomplete_current),
             onRetry = onRetry,
             onDismiss = onDismiss,
         )
@@ -592,6 +599,7 @@ private fun ConnectionSidebarRow(
     isSelected: Boolean,
     onClick: () -> Unit,
 ) {
+    val resources = LocalResources.current
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val bg = when {
@@ -635,7 +643,7 @@ private fun ConnectionSidebarRow(
                     )
                     if (isDefault) {
                         Text(
-                            "默认",
+                            resources.getString(R.string.profile_list_screen_default),
                             style = SType.Hint.copy(
                                 fontSize = 11.sp,
                                 color = SColor.TextSubtitle,
@@ -645,7 +653,7 @@ private fun ConnectionSidebarRow(
                     }
                 }
                 Text(
-                    UrlNormalizer.displayAddress(profile.baseUrl) ?: "地址无效，请编辑连接",
+                    UrlNormalizer.displayAddress(profile.baseUrl) ?: resources.getString(R.string.profile_list_screen_invalid_address_edit_this_connection),
                     style = SType.Hint.copy(
                         fontSize = 11.sp,
                         color = SColor.TextSubtitle,
@@ -655,7 +663,7 @@ private fun ConnectionSidebarRow(
                 )
                 if (profile.status == ProfileStatus.invalid) {
                     Text(
-                        "需重新认证",
+                        resources.getString(R.string.profile_list_screen_sign_in_required),
                         style = SType.Hint.copy(fontSize = 11.sp, color = SColor.Danger),
                     )
                 }
@@ -676,6 +684,7 @@ private fun ConnectionDetailContent(
     onClearSession: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    val resources = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(
@@ -699,62 +708,62 @@ private fun ConnectionDetailContent(
                     )
                     if (isDefault) {
                         Text(
-                            "默认",
+                            resources.getString(R.string.profile_list_screen_default),
                             style = SType.Hint.copy(fontSize = 11.sp, color = SColor.TextSubtitle),
-                            modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = "默认启动连接" },
+                            modifier = Modifier.padding(start = 8.dp).semantics { contentDescription = resources.getString(R.string.profile_list_screen_default_connection) },
                         )
                     }
                 }
                 Text(modeLabel(profile.connectionMode), style = SType.Hint.copy(fontSize = 12.sp, color = SColor.BlueText))
             }
-            SBarIcon(contentDescription = "复制地址", onClick = onCopyAddress, modifier = Modifier.testTag("detail_copy_address")) {
+            SBarIcon(contentDescription = resources.getString(R.string.profile_list_screen_copy_address), onClick = onCopyAddress, modifier = Modifier.testTag("detail_copy_address")) {
                 Icon(Icons.Default.ContentCopy, contentDescription = null, tint = SColor.TextTitle, modifier = Modifier.size(20.dp))
             }
         }
         Text(
-            UrlNormalizer.displayAddress(profile.baseUrl) ?: "地址无效，请编辑连接",
+            UrlNormalizer.displayAddress(profile.baseUrl) ?: resources.getString(R.string.profile_list_screen_invalid_address_edit_this_connection),
             style = SType.RowSubtitle.copy(fontSize = 13.sp),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         profile.lastOpenedAt?.let {
-            Text("上次访问 ${formatLastOpened(it)}", style = SType.Hint)
+            Text(resources.getString(R.string.profile_list_screen_last_opened_s, formatLastOpened(it)), style = SType.Hint)
         }
         if (profile.status == ProfileStatus.invalid) {
-            Text("需重新认证", style = SType.Hint.copy(color = SColor.Danger))
+            Text(resources.getString(R.string.profile_list_screen_sign_in_required), style = SType.Hint.copy(color = SColor.Danger))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            SPrimaryButton("打开", modifier = Modifier.weight(1f).testTag("detail_open"), onClick = onOpen)
-            SSecondaryButton("编辑", modifier = Modifier.weight(1f).testTag("detail_edit"), onClick = onEdit)
+            SPrimaryButton(resources.getString(R.string.profile_list_screen_open), modifier = Modifier.weight(1f).testTag("detail_open"), onClick = onOpen)
+            SSecondaryButton(resources.getString(R.string.profile_list_screen_edit), modifier = Modifier.weight(1f).testTag("detail_edit"), onClick = onEdit)
         }
         Box(Modifier.fillMaxWidth().height(0.8.dp).background(SColor.Divider))
-        Text("连接管理", style = SType.SectionTitle, modifier = Modifier.semantics { heading() })
+        Text(resources.getString(R.string.profile_list_screen_manage_connections), style = SType.SectionTitle, modifier = Modifier.semantics { heading() })
         DetailAction(
             tag = "detail_default",
-            label = if (isDefault) "取消默认" else "设为默认",
+            label = if (isDefault) resources.getString(R.string.profile_list_screen_remove_default) else resources.getString(R.string.profile_list_screen_set_as_default),
             tint = SColor.TextBody,
             onClick = onSetDefault,
         )
         DetailAction(
             tag = "detail_favorite",
-            label = if (profile.favorite) "取消收藏" else "收藏",
+            label = if (profile.favorite) resources.getString(R.string.profile_list_screen_unfavorite) else resources.getString(R.string.profile_list_screen_favorite),
             tint = SColor.TextBody,
             onClick = onToggleFavorite,
         )
         DetailAction(
             tag = "detail_clear_session",
-            label = "清除此连接的登录状态",
+            label = resources.getString(R.string.profile_list_screen_clear_this_connection_s_session_128),
             tint = SColor.TextBody,
             onClick = onClearSession,
         )
         DetailAction(
             tag = "detail_delete",
-            label = "删除",
+            label = resources.getString(R.string.profile_list_screen_delete),
             tint = SColor.Danger,
             onClick = onDelete,
         )
         Text(
-            "首次连接可能需要在 DSH Web 中完成登录",
+            resources.getString(R.string.profile_list_screen_you_may_need_to_sign_in_to),
             style = SType.Hint,
         )
     }
@@ -792,9 +801,10 @@ private fun DetailAction(
 
 @Composable
 internal fun EmptyConnectionsCard() {
+    val resources = LocalResources.current
     SEmptyState(
-        title = "还没有连接",
-        description = "添加一个 DSH Web 地址，或扫描终端打印的启动二维码。",
+        title = resources.getString(R.string.profile_list_screen_no_connections_yet),
+        description = resources.getString(R.string.profile_list_screen_add_a_dsh_web_address_or_scan),
     )
 }
 
@@ -814,6 +824,7 @@ internal fun ConnectionRow(
     onDelete: () -> Unit,
     featured: Boolean = false,
 ) {
+    val resources = LocalResources.current
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -852,7 +863,7 @@ internal fun ConnectionRow(
                     .background(if (pressed) SColor.BlueTop.copy(alpha = 0.07f) else Color.Transparent)
                     .combinedClickable(
                         interactionSource = interaction, indication = null, role = Role.Button,
-                        onClickLabel = "打开", onLongClickLabel = "管理",
+                        onClickLabel = resources.getString(R.string.profile_list_screen_open), onLongClickLabel = resources.getString(R.string.profile_list_screen_manage),
                         onClick = onOpen, onLongClick = { menuOpen = true },
                     )
                     .testTag("profile_item_${profile.id}"),
@@ -873,7 +884,7 @@ internal fun ConnectionRow(
                         }
                     }
                     Text(
-                        UrlNormalizer.displayAddress(profile.baseUrl) ?: "地址无效，请编辑连接",
+                        UrlNormalizer.displayAddress(profile.baseUrl) ?: resources.getString(R.string.profile_list_screen_invalid_address_edit_this_connection),
                         style = SType.RowSubtitle.copy(fontSize = 13.sp, lineHeight = 18.sp, color = secondary),
                         maxLines = if (largeText) 5 else 1,
                         overflow = if (largeText) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis,
@@ -889,7 +900,7 @@ internal fun ConnectionRow(
                 SPressable(
                     onClick = { menuOpen = true },
                     modifier = Modifier.size(48.dp).testTag("profile_menu_${profile.id}")
-                        .semantics { contentDescription = "管理" },
+                        .semantics { contentDescription = resources.getString(R.string.profile_list_screen_manage) },
                 ) { menuPressed ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.MoreHoriz, null,
@@ -897,14 +908,14 @@ internal fun ConnectionRow(
                     }
                 }
                 SMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                    SMenuItem("打开", tag = "menu_open") { menuOpen = false; onOpen() }
-                    SMenuItem("编辑", tag = "menu_edit") { menuOpen = false; onEdit() }
-                    SMenuItem(if (isDefault) "取消默认" else "设为默认", tag = "menu_default") { menuOpen = false; onSetDefault() }
-                    SMenuItem(if (profile.favorite) "取消收藏" else "收藏", tag = "menu_favorite") { menuOpen = false; onToggleFavorite() }
-                    SMenuItem("复制地址", tag = "menu_copy") { menuOpen = false; onCopyAddress() }
-                    SMenuItem("清除登录状态", tag = "menu_clear_session") { menuOpen = false; onClearSession() }
+                    SMenuItem(resources.getString(R.string.profile_list_screen_open), tag = "menu_open") { menuOpen = false; onOpen() }
+                    SMenuItem(resources.getString(R.string.profile_list_screen_edit), tag = "menu_edit") { menuOpen = false; onEdit() }
+                    SMenuItem(if (isDefault) resources.getString(R.string.profile_list_screen_remove_default) else resources.getString(R.string.profile_list_screen_set_as_default), tag = "menu_default") { menuOpen = false; onSetDefault() }
+                    SMenuItem(if (profile.favorite) resources.getString(R.string.profile_list_screen_unfavorite) else resources.getString(R.string.profile_list_screen_favorite), tag = "menu_favorite") { menuOpen = false; onToggleFavorite() }
+                    SMenuItem(resources.getString(R.string.profile_list_screen_copy_address), tag = "menu_copy") { menuOpen = false; onCopyAddress() }
+                    SMenuItem(resources.getString(R.string.profile_list_screen_clear_session), tag = "menu_clear_session") { menuOpen = false; onClearSession() }
                     SMenuDivider()
-                    SMenuItem("删除连接", danger = true, tag = "menu_delete") { menuOpen = false; onDelete() }
+                    SMenuItem(resources.getString(R.string.profile_list_screen_delete_connection_132), danger = true, tag = "menu_delete") { menuOpen = false; onDelete() }
                 }
             }
         }
@@ -977,7 +988,7 @@ private fun ProfileMenuItem(
 }
 
 private fun modeLabel(mode: ConnectionMode): String = when (mode) {
-    ConnectionMode.direct -> "直连 HTTPS"
+    ConnectionMode.direct -> AppStrings.get(R.string.profile_list_screen_direct_https)
     ConnectionMode.tailscale -> "Tailscale"
     ConnectionMode.systemVpn -> "VPN"
 }
@@ -990,6 +1001,6 @@ internal fun formatLastOpened(iso: String): String = runCatching {
     val instant = Instant.parse(iso)
     val local = instant.atZone(ZoneId.systemDefault())
     val today = java.time.LocalDate.now()
-    if (local.toLocalDate() == today) "今天 ${local.format(lastOpenedTimeFormatter)}"
+    if (local.toLocalDate() == today) AppStrings.get(R.string.profile_list_screen_today_s, local.format(lastOpenedTimeFormatter))
     else local.format(lastOpenedFormatter)
 }.getOrDefault(iso.take(10))

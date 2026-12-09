@@ -1,8 +1,11 @@
 package com.bbbond.dshapp.web
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 /** 不收集或提交 HTTP 密码；仅区分密码挑战与 DSH 的 Token 会话恢复。 */
 object HttpAuthentication {
-    const val UNSUPPORTED_MESSAGE = "此服务器要求 HTTP 认证，应用不支持此登录方式"
+    val UNSUPPORTED_MESSAGE: String get() = AppStrings.get(R.string.http_authentication_this_server_requires_http_authentication_which_the)
 
     fun hasUnsupportedChallenge(headers: List<String>): Boolean = headers.any { header ->
         // WWW-Authenticate 可合并多个挑战；realm 等引号值里的逗号不能作为分隔符。

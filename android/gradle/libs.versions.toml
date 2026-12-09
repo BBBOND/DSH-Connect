@@ -3,6 +3,8 @@ agp = "8.13.0"
 kotlin = "2.2.20"
 kotlinxSerialization = "1.9.0"
 coreKtx = "1.17.0"
+appcompat = "1.7.1"
+robolectric = "4.16.1"
 lifecycle = "2.9.4"
 activityCompose = "1.11.0"
 composeBom = "2026.03.01"
@@ -15,6 +17,8 @@ uiautomator = "2.3.0"
 espresso = "3.7.0"
 
 [libraries]
+androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
 wireguard-tunnel = { module = "com.wireguard.android:tunnel", version = "1.0.20260102" }
 zxing-scanner = { module = "com.journeyapps:zxing-android-embedded", version = "4.3.0" }
 android-desugar = { module = "com.android.tools:desugar_jdk_libs", version = "2.0.3" }

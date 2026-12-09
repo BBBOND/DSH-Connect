@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.web
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import com.bbbond.dshapp.model.ConnectionProfile
 import java.net.URI
 import java.security.MessageDigest
@@ -12,7 +15,7 @@ data class SessionCapability(
     val webViewVersion: String?,
 ) {
     val label: String
-        get() = if (strategy == IsolationStrategy.MULTI_PROFILE) "独立 WebView 配置（MULTI_PROFILE）" else "共享 WebView 存储"
+        get() = if (strategy == IsolationStrategy.MULTI_PROFILE) AppStrings.get(R.string.web_view_session_policy_independent_webview_profiles_multi_profile) else AppStrings.get(R.string.web_view_session_policy_shared_webview_storage)
 }
 
 data class SessionPlan(
@@ -66,8 +69,8 @@ object WebViewSessionPolicy {
     fun sharedLimitationNotice(profiles: List<ConnectionProfile>, profile: ConnectionProfile): String? {
         val sameOrigin = sameOriginProfileCount(profiles, profile)
         if (sameOrigin < 2) return null
-        return "此设备的 WebView 不支持独立配置，同一主机的多个连接可能共用登录状态；" +
-            "如需完全隔离，请为不同 DSH 实例使用不同子域名。删除连接不会清空其他连接的网页数据。"
+        return AppStrings.get(R.string.web_view_session_policy_this_device_s_webview_does_not_support) +
+            AppStrings.get(R.string.web_view_session_policy_use_different_subdomains_for_full_isolation_between)
     }
 
     /** Cookie 的作用域是 scheme + host（+ path），端口不参与，因此提示按 site 统计。 */

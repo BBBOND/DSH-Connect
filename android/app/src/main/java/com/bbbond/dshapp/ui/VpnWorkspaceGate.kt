@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.ui
 
+import androidx.compose.ui.platform.LocalResources
+import com.bbbond.dshapp.R
+
 import android.app.Activity
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -22,7 +25,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import com.bbbond.dshapp.R
 import com.bbbond.dshapp.model.ConnectionMode
 import com.bbbond.dshapp.model.ConnectionProfile
 import com.bbbond.dshapp.web.TailscaleClient
@@ -41,6 +43,7 @@ internal fun VpnWorkspaceGate(
     onExit: () -> Unit,
     workspace: @Composable (Network) -> Unit,
 ) {
+    val resources = LocalResources.current
     val context = LocalContext.current
     val manager = remember(context) { context.getSystemService(ConnectivityManager::class.java) }
     val wireGuard = remember(context) { WireGuardConnection.get(context) }
@@ -62,7 +65,7 @@ internal fun VpnWorkspaceGate(
             vpnActive = active != null
             if (ready != null && ready != active) {
                 ready = null
-                message = "VPN 路径已断开，请重新连接。"
+                message = resources.getString(R.string.vpn_workspace_gate_the_vpn_route_disconnected_please_reconnect)
             }
         }
         val callback = object : ConnectivityManager.NetworkCallback() {
@@ -82,13 +85,13 @@ internal fun VpnWorkspaceGate(
 
     fun verifyRoute(startWireGuard: Boolean = false, excludeVpn: Network? = null) {
         busy = true
-        message = "正在检查 VPN 和 DSH Web 是否可达"
+        message = resources.getString(R.string.vpn_workspace_gate_checking_vpn_and_dsh_web_connectivity)
         scope.launch {
             try {
                 if (startWireGuard) wireGuard.start(owner)
                 val network = awaitVpnRoute(manager, profile.baseUrl, excludeVpn)
                 if (network == null || startWireGuard && !wireGuard.isUp) {
-                    message = "设备尚未通过 VPN 访问到 DSH Web。请检查连接状态、DNS、目标路由和证书。"
+                    message = resources.getString(R.string.vpn_workspace_gate_dsh_web_is_not_reachable_through_the)
                     if (startWireGuard) wireGuard.stopAndWait(owner)
                 } else {
                     ready = network
@@ -97,7 +100,7 @@ internal fun VpnWorkspaceGate(
                 if (startWireGuard) withContext(NonCancellable) { wireGuard.stopAndWait(owner) }
                 throw error
             } catch (_: Exception) {
-                message = "VPN 连接失败，请检查 WireGuard 配置和系统授权。"
+                message = resources.getString(R.string.vpn_workspace_gate_could_not_connect_to_the_vpn_check)
                 if (startWireGuard) wireGuard.stopAndWait(owner)
             } finally {
                 busy = false
@@ -111,7 +114,7 @@ internal fun VpnWorkspaceGate(
         }
         else {
             busy = false
-            message = "未获得 Android 的 VPN 授权。"
+            message = resources.getString(R.string.vpn_workspace_gate_android_vpn_permission_was_not_granted)
         }
     }
     val importConfig = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -121,11 +124,11 @@ internal fun VpnWorkspaceGate(
                 try {
                     wireGuard.importConfig(uri)
                     hasWireGuardConfig = true
-                    message = "WireGuard 配置已加密保存，可以连接。"
+                    message = resources.getString(R.string.vpn_workspace_gate_the_wireguard_configuration_was_saved_with_encryption)
                 } catch (error: CancellationException) {
                     throw error
                 } catch (_: Exception) {
-                    message = "无法导入。请选用包含地址和 Peer 的 WireGuard .conf 文件。"
+                    message = resources.getString(R.string.vpn_workspace_gate_could_not_import_choose_a_wireguard_conf)
                 } finally {
                     busy = false
                 }
@@ -137,7 +140,7 @@ internal fun VpnWorkspaceGate(
         previousVpn = manager.activeVpn()
         if (isTailscale) {
             if (TailscaleClient.connect(context)) verifyRoute(excludeVpn = previousVpn)
-            else message = "请安装官方 Tailscale App 并登录 Tailnet。"
+            else message = resources.getString(R.string.vpn_workspace_gate_install_the_official_tailscale_app_and_sign)
         } else {
             try {
                 val intent = VpnService.prepare(context)
@@ -148,7 +151,7 @@ internal fun VpnWorkspaceGate(
                 }
             } catch (_: Exception) {
                 busy = false
-                message = "无法请求 VPN 授权，请检查系统 VPN 设置。"
+                message = resources.getString(R.string.vpn_workspace_gate_could_not_request_vpn_permission_check_the)
             }
         }
     }
@@ -168,10 +171,10 @@ internal fun VpnWorkspaceGate(
     ) {
         val label = if (isTailscale) "Tailscale" else "WireGuard"
         val appName = stringResource(R.string.app_name)
-        Text("通过 $label 连接", style = MaterialTheme.typography.headlineSmall)
+        Text(resources.getString(R.string.vpn_workspace_gate_connect_via_s, label), style = MaterialTheme.typography.headlineSmall)
         Text(
-            if (isTailscale) "$appName 使用官方 Tailscale App 的账号和隧道。首次使用请在 Tailscale 完成登录与系统授权。"
-            else "导入服务端提供的 WireGuard 配置。$appName 建立的隧道只用于本应用，退出工作台时会断开。",
+            if (isTailscale) resources.getString(R.string.vpn_workspace_gate_s_uses_the_account_and_tunnel_from, appName)
+            else resources.getString(R.string.vpn_workspace_gate_import_a_wireguard_configuration_from_your_server, appName),
             style = MaterialTheme.typography.bodyMedium,
         )
         message?.let { Text(it, modifier = Modifier.testTag("vpn_status")) }
@@ -181,33 +184,33 @@ internal fun VpnWorkspaceGate(
                 enabled = !busy,
                 onClick = { if (manager.activeVpn() == null) connect() else confirmSwitch = true },
                 modifier = Modifier.testTag("vpn_connect"),
-            ) { Text("连接 $label") }
+            ) { Text(resources.getString(R.string.vpn_workspace_gate_connect_s, label)) }
         }
         if (!isTailscale) {
             OutlinedButton(enabled = !busy, onClick = { importConfig.launch(arrayOf("*/*")) }) {
-                Text(if (hasWireGuardConfig) "更换 WireGuard 配置" else "导入 WireGuard .conf")
+                Text(if (hasWireGuardConfig) resources.getString(R.string.vpn_workspace_gate_replace_wireguard_configuration) else resources.getString(R.string.vpn_workspace_gate_import_wireguard_conf))
             }
         }
-        if (vpnActive) TextButton(enabled = !busy, onClick = { verifyRoute() }) { Text("验证当前 VPN 并打开") }
+        if (vpnActive) TextButton(enabled = !busy, onClick = { verifyRoute() }) { Text(resources.getString(R.string.vpn_workspace_gate_verify_current_vpn_and_open)) }
         TextButton(enabled = !busy, onClick = {
             if (isTailscale) {
-                if (!TailscaleClient.open(context)) message = "尚未安装官方 Tailscale App。"
+                if (!TailscaleClient.open(context)) message = resources.getString(R.string.vpn_workspace_gate_the_official_tailscale_app_is_not_installed)
             } else {
                 runCatching { context.startActivity(Intent(Settings.ACTION_VPN_SETTINGS)) }
-                    .onFailure { message = "无法打开系统 VPN 设置。" }
+                    .onFailure { message = resources.getString(R.string.vpn_workspace_gate_could_not_open_system_vpn_settings) }
             }
-        }) { Text(if (isTailscale) "打开 Tailscale App" else "系统 VPN 设置") }
-        TextButton(enabled = !busy, onClick = onEdit) { Text("编辑连接") }
-        TextButton(onClick = onExit) { Text("返回连接列表") }
+        }) { Text(if (isTailscale) resources.getString(R.string.vpn_workspace_gate_open_tailscale_app) else resources.getString(R.string.vpn_workspace_gate_system_vpn_settings)) }
+        TextButton(enabled = !busy, onClick = onEdit) { Text(resources.getString(R.string.bind_screen_edit_connection)) }
+        TextButton(onClick = onExit) { Text(resources.getString(R.string.vpn_workspace_gate_back_to_connections)) }
     }
 
     if (confirmSwitch) {
         AlertDialog(
             onDismissRequest = { confirmSwitch = false },
-            title = { Text("连接另一个 VPN？") },
-            text = { Text("Android 同时只允许一条系统 VPN。继续可能断开设备当前的 VPN。") },
-            confirmButton = { TextButton(onClick = { confirmSwitch = false; connect() }) { Text("继续连接") } },
-            dismissButton = { TextButton(onClick = { confirmSwitch = false }) { Text("取消") } },
+            title = { Text(resources.getString(R.string.vpn_workspace_gate_connect_another_vpn)) },
+            text = { Text(resources.getString(R.string.vpn_workspace_gate_android_allows_only_one_system_vpn_at)) },
+            confirmButton = { TextButton(onClick = { confirmSwitch = false; connect() }) { Text(resources.getString(R.string.vpn_workspace_gate_continue_connecting)) } },
+            dismissButton = { TextButton(onClick = { confirmSwitch = false }) { Text(resources.getString(R.string.bind_screen_cancel)) } },
         )
     }
 }

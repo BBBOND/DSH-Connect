@@ -1,5 +1,10 @@
 package com.bbbond.dshapp.store
 
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
 import com.bbbond.dshapp.model.ConnectionProfile
 import com.bbbond.dshapp.model.ConnectionVault
 import com.bbbond.dshapp.model.ProfileStatus
@@ -15,6 +20,9 @@ import org.junit.Test
 
 /// 存储契约：CRUD、默认转移、保存成功才发布、失败不覆盖、token 不进入发布值/落盘值、
 /// 重绑不再接收 token（由 UI 写 TransientEntries 并清理旧值）。
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN")
 class ProfileRepositoryTest {
     private fun profile(id: String, name: String = "配置-$id", token: String? = null) = ConnectionProfile(
         id = id, name = name, baseUrl = "https://dsh.example.com/ui/",

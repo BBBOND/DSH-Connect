@@ -91,11 +91,11 @@ struct FieldLabel: View {
                 Text("*")
                     .font(.subheadline.weight(.semibold))
                     .foregroundStyle(DSHTheme.accent)
-                    .accessibilityLabel("必填")
+                    .accessibilityLabel(String(localized: "必填"))
             }
             Spacer(minLength: 8)
             if optional {
-                Text("可选")
+                Text(String(localized: "可选"))
                     .font(.caption)
                     .foregroundStyle(DSHTheme.secondaryText)
             }
@@ -123,9 +123,9 @@ enum DSHAppearance: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .system: "跟随系统"
-        case .light: "浅色"
-        case .dark: "深色"
+        case .system: String(localized: "跟随系统")
+        case .light: String(localized: "浅色")
+        case .dark: String(localized: "深色")
         }
     }
     var colorScheme: ColorScheme? {

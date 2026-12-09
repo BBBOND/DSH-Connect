@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.web
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import android.webkit.WebView
 import java.util.Base64
 import androidx.webkit.WebViewCompat
@@ -35,8 +38,8 @@ class PendingBlobDownload(
  */
 object BlobDownload {
     const val BRIDGE_NAME = "DSHBridge"
-    const val UNSUPPORTED_MESSAGE = "当前 WebView 无法启用应用内安全下载，请更新系统 WebView 后重试"
-    const val BUSY_MESSAGE = "上一个文件正在处理，请完成后重新下载此文件"
+    val UNSUPPORTED_MESSAGE: String get() = AppStrings.get(R.string.blob_download_this_webview_cannot_enable_secure_in_app)
+    val BUSY_MESSAGE: String get() = AppStrings.get(R.string.blob_download_another_file_is_being_processed_complete_it)
 
     /** 单次保存上限，避免 base64 解码时占用过多内存。 */
     const val MAX_BYTES = 64 * 1024 * 1024
@@ -79,12 +82,12 @@ object BlobDownload {
       try {
         var response = await fetch(href);
         var blob = await response.blob();
-        if (blob.size > MAX) { fail('文件超过 64 MB，暂不支持在应用内保存'); return; }
+        if (blob.size > MAX) { fail('FILE_TOO_LARGE'); return; }
         var bytes = new Uint8Array(await blob.arrayBuffer());
-        if (!window.$BRIDGE_NAME) { fail('下载通道未就绪，请重新打开工作台'); return; }
+        if (!window.$BRIDGE_NAME) { fail('CHANNEL_UNAVAILABLE'); return; }
         post({method: 'saveBase64', base64: toBase64(bytes), name: name, mime: blob.type || declared || ''});
       } catch (error) {
-        fail(error && error.message ? error.message : '下载失败');
+        fail(error && error.message ? error.message : 'DOWNLOAD_FAILED');
       }
     })();
     return true;
@@ -133,7 +136,11 @@ object BlobDownload {
         fun text(key: String) = (body[key] as? JsonPrimitive)?.takeIf { it.isString }?.content
         return when (text("method")) {
             "saveBase64" -> decode(text("base64"), text("name"), text("mime"))?.let { BlobDownloadMessage(download = it) }
-            "downloadError" -> BlobDownloadMessage(error = text("message")?.take(200)?.ifBlank { "下载失败" } ?: "下载失败")
+            "downloadError" -> BlobDownloadMessage(error = when (text("message")) {
+                "FILE_TOO_LARGE" -> AppStrings.get(R.string.download_file_too_large)
+                "CHANNEL_UNAVAILABLE" -> AppStrings.get(R.string.download_channel_unavailable)
+                else -> AppStrings.get(R.string.blob_download_download_failed)
+            })
             else -> null
         }
     }
@@ -185,7 +192,7 @@ internal class BlobDownloadBridge(
                         decoding = false
                         if (!active) return@withContext
                         decoded?.download?.let(onReady)
-                            ?: onError(decoded?.error ?: "无法读取网页生成的文件")
+                            ?: onError(decoded?.error ?: AppStrings.get(R.string.blob_download_could_not_read_the_file_generated_by))
                     }
                 }
             }

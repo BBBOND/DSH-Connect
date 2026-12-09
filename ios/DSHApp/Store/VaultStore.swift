@@ -43,7 +43,7 @@ struct VaultStore {
         } else if !FileManager.default.fileExists(atPath: vaultFileURL().path) {
             try VaultCrypto.deleteKey()
             do { try ShareInbox.resetForNewInstallation() }
-            catch { sharingWarning = "分享收件箱未启用：需要正确的 App Group 和 Keychain 签名授权。连接管理仍可使用，请通过粘贴添加。" }
+            catch { sharingWarning = String(localized: "分享收件箱未启用：需要正确的 App Group 和 Keychain 签名授权。连接管理仍可使用，请通过粘贴添加。") }
         }
         try ProtectedFile.write(Data([1]), to: marker)
     }

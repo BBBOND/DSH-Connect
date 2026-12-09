@@ -116,6 +116,15 @@ Use the public launch address printed by the terminal, preserving its port and p
 
 On Android, scanning the same address and token again preserves the existing configuration; a different token creates a separate connection. Scanning never grants HTTP permission automatically. Any HTTP address can be saved, but before opening it, enable Allow this connection to use plain HTTP (`允许此连接使用明文 HTTP`) in the editor. Once enabled, no IP-range or domain-suffix restriction applies: public IPv4, IPv6, and any valid domain name are supported. The iOS workspace also remembers the vertical position of its edge handle.
 
+## Language
+
+The mobile apps support English and Simplified Chinese and follow the system language by default:
+
+- **Android:** Choose Follow System, 简体中文, or English under Settings → Language. On Android 13+, the same preference is available in system App Languages settings and stays synchronized.
+- **iOS:** Open Settings → Language → Change App Language to go to the app’s iOS settings, then select English or Simplified Chinese. iOS saves and applies the selection.
+
+The setting affects the native interface. Connection names, addresses, remote DSH webpages, and server-provided content are preserved. See the [localization guide](docs/LOCALIZATION.md) for translation resources and maintenance.
+
 ## Build
 
 <a id="build-ios"></a>

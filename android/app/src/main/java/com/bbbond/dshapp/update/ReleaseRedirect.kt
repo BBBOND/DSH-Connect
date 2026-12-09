@@ -1,5 +1,8 @@
 package com.bbbond.dshapp.update
 
+import com.bbbond.dshapp.R
+import com.bbbond.dshapp.localization.AppStrings
+
 import java.net.URI
 
 /** `releases/latest` 的 302 重定向解析结果；成功时直接给出可复用的 [ReleaseInfo]。 */
@@ -29,7 +32,7 @@ object ReleaseRedirect {
             return RedirectResult.Failure(
                 UpdateFailureKind.HTTP_ERROR,
                 status,
-                "release/latest 返回 $status 而不是 $REDIRECT_STATUS",
+                AppStrings.get(R.string.release_redirect_release_latest_returned_s_instead_of_s, status, REDIRECT_STATUS),
             )
         }
         return parseLocation(location)
@@ -38,19 +41,19 @@ object ReleaseRedirect {
     fun parseLocation(location: String?): RedirectResult {
         val raw = location?.trim().orEmpty()
         if (raw.isEmpty()) {
-            return RedirectResult.Failure(UpdateFailureKind.PARSE, REDIRECT_STATUS, "缺少 Location 头")
+            return RedirectResult.Failure(UpdateFailureKind.PARSE, REDIRECT_STATUS, AppStrings.get(R.string.release_redirect_missing_location_header))
         }
         val uri = try {
             URI(raw)
         } catch (error: Exception) {
-            return RedirectResult.Failure(UpdateFailureKind.PARSE, REDIRECT_STATUS, "Location 格式错误")
+            return RedirectResult.Failure(UpdateFailureKind.PARSE, REDIRECT_STATUS, AppStrings.get(R.string.release_redirect_invalid_location_format))
         }
         if (!"https".equals(uri.scheme, ignoreCase = true)) {
-            return RedirectResult.Failure(UpdateFailureKind.PARSE, REDIRECT_STATUS, "Location 不是 HTTPS")
+            return RedirectResult.Failure(UpdateFailureKind.PARSE, REDIRECT_STATUS, AppStrings.get(R.string.release_redirect_location_does_not_use_https))
         }
         val host = uri.host?.lowercase()
         if (host != "github.com" && host != "www.github.com") {
-            return RedirectResult.Failure(UpdateFailureKind.PARSE, REDIRECT_STATUS, "Location 不是 GitHub")
+            return RedirectResult.Failure(UpdateFailureKind.PARSE, REDIRECT_STATUS, AppStrings.get(R.string.release_redirect_location_is_not_on_github))
         }
         val segments = uri.path.orEmpty().split('/').filter { it.isNotEmpty() }
         if (segments.size != 5 ||
@@ -62,12 +65,12 @@ object ReleaseRedirect {
             return RedirectResult.Failure(
                 UpdateFailureKind.PARSE,
                 REDIRECT_STATUS,
-                "Location 不是发布 tag 页面",
+                AppStrings.get(R.string.release_redirect_location_is_not_a_release_tag_page),
             )
         }
         val tag = segments[4]
         if (tag == "." || tag == ".." || !tagPattern.matches(tag)) {
-            return RedirectResult.Failure(UpdateFailureKind.PARSE, REDIRECT_STATUS, "Location 的 tag 不合法")
+            return RedirectResult.Failure(UpdateFailureKind.PARSE, REDIRECT_STATUS, AppStrings.get(R.string.release_redirect_invalid_tag_in_location))
         }
         return RedirectResult.Success(releaseForTag(tag))
     }

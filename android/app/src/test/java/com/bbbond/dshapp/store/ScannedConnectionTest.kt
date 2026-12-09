@@ -1,5 +1,10 @@
 package com.bbbond.dshapp.store
 
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
 import com.bbbond.dshapp.crypto.VaultCipher
 import com.bbbond.dshapp.token.ScannedConnection
 import com.bbbond.dshapp.token.TokenUrl
@@ -10,6 +15,9 @@ import javax.crypto.spec.SecretKeySpec
 import org.junit.Assert.*
 import org.junit.Test
 
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "zh-rCN")
 class ScannedConnectionTest {
     private val secret = "scan-fixture-secret+/="
     private val base = "https://example.com/ui/"
