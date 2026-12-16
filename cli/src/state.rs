@@ -40,6 +40,13 @@ pub struct State {
     dir: PathBuf,
 }
 
+/// 由 `dshctl dsh install/update` 安装并选中的 DSH 运行时；`binary` 指向该版本目录里的 `dsh`。
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActiveDsh {
+    pub version: String,
+    pub binary: PathBuf,
+}
+
 impl State {
     pub fn open(dir: PathBuf) -> Result<Self> {
         ensure!(
@@ -63,6 +70,41 @@ impl State {
 
     pub fn socket(&self) -> PathBuf {
         self.dir.join("control.sock")
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    pub fn active_dsh(&self) -> Result<Option<ActiveDsh>> {
+        match File::open(self.dir.join("runtime.json")) {
+            Ok(file) => Ok(Some(
+                serde_json::from_reader(file).context("read selected DSH runtime")?,
+            )),
+            Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
+            Err(error) => Err(error).context("open selected DSH runtime"),
+        }
+    }
+
+    /// `None` 表示回到 PATH 上的 `dsh`（没有用 `dshctl` 安装过运行时）。
+    pub fn save_active_dsh(&self, active: Option<&ActiveDsh>) -> Result<()> {
+        let path = self.dir.join("runtime.json");
+        match active {
+            Some(active) => self
+                .write_json(path, active)
+                .context("save selected DSH runtime"),
+            None => {
+                match fs::remove_file(&path) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == ErrorKind::NotFound => {}
+                    Err(error) => return Err(error).context("clear selected DSH runtime"),
+                }
+                File::open(&self.dir)
+                    .and_then(|dir| dir.sync_all())
+                    .context("sync state directory")?;
+                Ok(())
+            }
+        }
     }
 
     pub fn lock(&self, name: &str, nonblocking: bool) -> Result<File> {

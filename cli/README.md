@@ -84,14 +84,21 @@ dshctl self update
 ```sh
 dshctl dsh version
 dshctl dsh versions
+dshctl dsh update 0.3.0-rc.3     # 指定版本
+dshctl dsh update                # npm 上的最新版本
 dshctl stop
-dshctl dsh install 0.2.3-alpha.2
+dshctl dsh install 0.2.3-alpha.2 # 只安装并选中，要求服务已停止
 dshctl start
 ```
 
-安装、升级和回退都使用 npm 上的官方 `@deepseek-ai/dsh`，版本号由命令显式指定。网关接受当前 DSH 浏览器入口协议，使用临时目录和真实 DSH 验证的命令如下。
+`dsh update` 先在旧服务继续运行时把目标版本装进 `~/.dshctl/runtimes/<版本>/`（`npm install --prefix`，不碰旧的全局 `dsh`），校验 `dsh --version` 后再停止网关、选中新运行时并重新启动；安装耗时在服务在线期间完成，切换只有一次重启（通常几秒）。新版本启动失败会自动切回原版本并重启。服务未运行时只安装并选中，不启动。`--json` 输出 `{"updated","previous","version","restarted"}`；目标已是当前版本时不重启。
+
+`dsh install <version>` 仍要求服务已停止；它把版本装进同一个运行时目录并设为选中版本，不再改写全局 npm 前缀。未用 `dshctl dsh install/update` 安装过版本时仍使用 `PATH` 上的 `dsh`；`--dsh-bin` / `DSHCTL_DSH_BIN` 显式指定的路径优先。
+
+安装、升级和回退都使用 npm 上的官方 `@deepseek-ai/dsh`。网关接受当前 DSH 浏览器入口协议，使用临时目录和真实 DSH 验证的命令如下。
 
 ```sh
 cargo build --locked --manifest-path cli/Cargo.toml
 python3 cli/tests/real_dsh.py
+python3 cli/tests/update_runtime.py cli/target/debug/dshctl   # 假 npm/假 DSH：staging、切换、回滚
 ```

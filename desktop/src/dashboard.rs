@@ -1330,11 +1330,17 @@ impl Home {
             .unwrap_or(updates::Channel::Stable);
         let feed = cx.global::<updates::Feed>();
         let versions = feed.versions(channel);
-        let latest = versions
-            .first()
+        let latest_version = versions.first().copied().cloned();
+        let latest = latest_version
+            .as_ref()
             .map(ToString::to_string)
             .unwrap_or_else(|| "—".into());
         let can_check = !feed.checking;
+        let up_to_date = matches!(
+            (&installed_version, &latest_version),
+            (Some(installed), Some(latest)) if latest <= installed
+        );
+        let can_update = self.busy.is_none() && latest_version.is_some() && !up_to_date;
         let pages = versions.len().div_ceil(updates::PAGE_SIZE).max(1);
         let page = self.version_page.min(pages - 1);
         let can_install = self.busy.is_none() && self.service.is_none();
@@ -1353,7 +1359,10 @@ impl Home {
                 )
                 .when(self.service.is_some(), |header| {
                     header.child(div().text_xs().text_color(colors.muted).child(
-                        language.text("Stop DSH to install a version", "停止 DSH 后可安装版本"),
+                        language.text(
+                            "Updates restart DSH automatically; per-version installs need DSH stopped",
+                            "更新会自动重启 DSH；单独安装版本需先停止 DSH",
+                        ),
                     ))
                 }),
         );
@@ -1520,7 +1529,29 @@ impl Home {
                                 latest,
                                 colors,
                             )),
-                    ),
+                    )
+                    .when(latest_version.is_some() && !up_to_date, |row| {
+                        let target = latest_version.clone();
+                        row.child(
+                            div().px_4().flex().items_center().child(
+                                button(
+                                    colors,
+                                    "update-dsh",
+                                    language.text("Update", "更新"),
+                                    ButtonStyle::Primary,
+                                    can_update,
+                                )
+                                .on_click(cx.listener(
+                                    move |home, _, _, cx| {
+                                        let Some(target) = target.clone() else { return };
+                                        if home.busy.is_none() {
+                                            home.run(Work::Update(target.to_string()), cx);
+                                        }
+                                    },
+                                )),
+                            ),
+                        )
+                    }),
             )
             .child(history)
             .when(pages > 1, |view| {

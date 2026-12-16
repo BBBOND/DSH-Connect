@@ -1,10 +1,11 @@
+mod manage;
 mod network;
 mod proxy;
 mod selfupdate;
 mod service;
 mod state;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Parser, Subcommand};
@@ -24,8 +25,8 @@ const DSH_PACKAGE: &str = "@deepseek-ai/dsh";
 struct Cli {
     #[arg(long, global = true, env = "DSHCTL_STATE_DIR")]
     state_dir: Option<PathBuf>,
-    #[arg(long, global = true, env = "DSHCTL_DSH_BIN", default_value = "dsh")]
-    dsh_bin: PathBuf,
+    #[arg(long, global = true, env = "DSHCTL_DSH_BIN")]
+    dsh_bin: Option<PathBuf>,
     #[command(subcommand)]
     action: Action,
 }
@@ -112,19 +113,23 @@ enum Dsh {
     Version,
     /// List versions published by DeepSeek on npm.
     Versions,
-    /// Install, upgrade or roll back to this exact published version.
+    /// Install a published version into the private runtime store (service must be stopped).
     Install { version: semver::Version },
+    /// Install a version while the old one keeps running, then briefly restart on it.
+    Update {
+        /// Exact version to install; defaults to the latest published version.
+        version: Option<semver::Version>,
+        /// Print a machine-readable update report.
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    let action = match cli.action {
+    match cli.action {
         Action::Vpn(action) => return network::vpn(action).await,
-        Action::Dsh(Dsh::Version) => {
-            println!("{}", service::version(&cli.dsh_bin).await?);
-            return Ok(());
-        }
         Action::Dsh(Dsh::Versions) => {
             return network::run(Command::new("npm").args([
                 "view",
@@ -135,19 +140,27 @@ async fn main() -> Result<()> {
             .await;
         }
         Action::SelfCommand(command) => return selfupdate::run(command).await,
-        action => action,
-    };
-    let dir = match cli.state_dir {
+        action => run_action(cli.state_dir, cli.dsh_bin, action).await,
+    }
+}
+
+async fn run_action(
+    state_dir: Option<PathBuf>,
+    requested_dsh_bin: Option<PathBuf>,
+    action: Action,
+) -> Result<()> {
+    let dir = match state_dir {
         Some(dir) => dir,
         None => state::default_dir()?,
     };
     let state = State::open(dir.clone())?;
+    let dsh_bin = manage::effective_dsh_bin(requested_dsh_bin.as_deref(), &state)?;
     match action {
         Action::Start(options) => {
-            let service = service::start(&state, &dir, &cli.dsh_bin, options).await?;
+            let service = service::start(&state, &dir, &dsh_bin, options).await?;
             println!("{}", serde_json::to_string(&service)?);
         }
-        Action::Serve(options) => service::serve(state, &cli.dsh_bin, options).await?,
+        Action::Serve(options) => service::serve(state, &dsh_bin, options).await?,
         Action::Status { json } => {
             let status = service::status(&state).await?;
             if json {
@@ -187,26 +200,49 @@ async fn main() -> Result<()> {
         }
         Action::Dsh(Dsh::Install { version }) => {
             ensure!(
-                cli.dsh_bin == Path::new("dsh"),
+                requested_dsh_bin.is_none(),
                 "npm version management requires the default dsh binary"
             );
             let _lock = state
-                .lock("service.lock", true)
-                .context("stop the service before installing a DSH version")?;
-            network::run(Command::new("npm").args([
-                "install",
-                "--global",
-                &format!("{DSH_PACKAGE}@{version}"),
-            ]))
-            .await?;
-            let installed = service::version(&cli.dsh_bin).await?;
+                .lock("dsh-install.lock", true)
+                .context("another DSH install or update is already running")?;
             ensure!(
-                installed == version.to_string(),
-                "npm finished, but dsh on PATH reports {installed}; check the global npm bin directory"
+                service::status(&state).await?.is_none(),
+                "stop the service before installing a DSH version"
             );
-            println!("{installed}");
+            let binary = manage::stage_runtime(&state, &version)
+                .await
+                .context("install DSH runtime")?;
+            manage::select_runtime(&state, &version, &binary)?;
+            println!("{version}");
         }
-        Action::Dsh(Dsh::Version | Dsh::Versions) | Action::Vpn(_) | Action::SelfCommand(_) => {
+        Action::Dsh(Dsh::Update { version, json }) => {
+            ensure!(
+                requested_dsh_bin.is_none(),
+                "npm version management requires the default dsh binary"
+            );
+            let report = manage::update(&state, &dir, &dsh_bin, version).await?;
+            if json {
+                println!("{}", serde_json::to_string(&report)?);
+            } else {
+                match (&report.previous, report.updated, report.restarted) {
+                    (_, false, _) => {
+                        println!("DSH {} is already the selected version", report.version)
+                    }
+                    (previous, true, true) => println!(
+                        "DSH updated{} to {} (service restarted)",
+                        previous
+                            .as_ref()
+                            .map(|version| format!(" from {version}"))
+                            .unwrap_or_default(),
+                        report.version
+                    ),
+                    (_, true, false) => println!("DSH {} installed", report.version),
+                }
+            }
+        }
+        Action::Dsh(Dsh::Version) => println!("{}", service::version(&dsh_bin).await?),
+        Action::Dsh(Dsh::Versions) | Action::Vpn(_) | Action::SelfCommand(_) => {
             unreachable!()
         }
     }

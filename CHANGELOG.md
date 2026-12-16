@@ -2,6 +2,13 @@
 
 本项目的用户可见变更记录在此；格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [未发布]
+
+### DSH 更新
+- 桌面端「DSH 更新」页新增「更新」按钮，一键更新到当前渠道的最新版本
+- `dshctl dsh update [version] [--json]`：在旧服务运行时先把新版本装进 `~/.dshctl/runtimes/<版本>/`，校验后短暂停止、切换运行时并重启；启动失败自动回滚到原版本
+- `dshctl dsh install <version>` 改为安装到同一运行时目录并设为选中版本，不再改写全局 npm 前缀；`--dsh-bin` 显式指定仍优先
+
 ## [0.6.17] - 2026-12-08
 
 ### Android / iOS

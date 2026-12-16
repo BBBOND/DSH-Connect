@@ -75,6 +75,7 @@ enum Work {
     PreparePairing,
     PairPhone(String),
     Install(String),
+    Update(String),
 }
 
 enum Change {
@@ -285,6 +286,7 @@ impl Home {
             Work::PreparePairing => ("Checking pairing addresses…", "正在检查配对地址…"),
             Work::PairPhone(_) => ("Generating QR code…", "正在生成二维码…"),
             Work::Install(_) => ("Installing DSH…", "正在安装 DSH…"),
+            Work::Update(_) => ("Updating DSH…", "正在更新 DSH…"),
         });
         self.message = None;
         self.confirm = None;
@@ -319,7 +321,7 @@ impl Home {
                             format!(
                                 "{} {error}",
                                 home.language
-                                    .text("Couldn’t restart DSH.", "无法重启 DSH。"),
+                                    .text("Couldn’t complete the operation.", "操作未完成。"),
                             )
                         });
                         if prepare_pairing
@@ -574,6 +576,10 @@ fn execute(work: Work) -> Result<Change> {
             cli(&["dsh", "install", &version])?;
             snapshot(None)
         }
+        Work::Update(version) => match cli(&["dsh", "update", &version, "--json"]) {
+            Ok(_) => snapshot(None),
+            Err(error) => snapshot(Some(error.to_string())),
+        },
     }
 }
 
