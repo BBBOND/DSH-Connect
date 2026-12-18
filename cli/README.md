@@ -64,6 +64,20 @@ dshctl token create "手机" --url https://dsh.vpn.example:8443 --qr
 
 扫码内容是一个可撤销的设备启动链接，可重复用于该设备重新登录。终端二维码和原链接都包含访问凭据。
 
+## 容器镜像（Docker / Compose）
+
+仓库根目录提供 `Dockerfile` 与 `compose.yaml`，以非 root 用户在前台运行 `dshctl serve`，固定镜像内 CLI、Node.js 与 `@deepseek-ai/dsh` 版本，并在 `127.0.0.1:8048` 发布网关：
+
+```sh
+docker compose build
+docker compose up -d
+docker compose exec gateway dshctl status
+docker compose exec gateway dshctl token create "手机" --qr
+docker compose exec gateway dshctl health
+```
+
+镜像内 CLI 以 `container` feature 编译：只使用镜像固定运行时 `/opt/dsh/bin/dsh`（忽略状态卷遗留的 `runtime.json`），拒绝 `dsh install/update`、更新 worker、`self update` 与 `start/stop`；`self check`、`dsh version`、令牌与状态命令可用。网关不启动周期 npm 检查，远程更新 GET 返回 `supported:false`、`updateAvailable:false`、`job:null` 与镜像升级提示，POST 返回 `400 unsupported`。`dshctl health` 是无外部令牌的本机就绪探针。完整部署、持久化、权限、TLS、备份与升级说明见 [Docker 文档](../docs/docker.md)。
+
 ## 检查与更新
 
 ```sh

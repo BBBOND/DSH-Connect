@@ -18,7 +18,7 @@ GPUI 桌面端通过同一个 dshctl 管理本机 DSH。窗口可启动、查看
 
 在 **设置 → 对外开放** 可在本机监听 `127.0.0.1` 和所有 IPv4 网卡 `0.0.0.0` 之间切换。端口及外部地址沿用现有配置。服务运行中切换后，点击 **重启 DSH 以应用**。HTTP 网关监听所有 IPv4 网卡时自动列出本机局域网地址，反代域名仍可在工作区的 **外部地址** 中填写。
 
-在 **设置 → 关于 DSH Connect** 可以检查桌面端自身是否有新版本。检查通过 `dshctl self check --json` 读取本仓库 GitHub Release 的最新版本：首次进入设置时自动检查，再次进入时距上次检查超过 30 分钟才会重新检查；手动点击 **检查更新** 会立即重新检查。发现新版本时显示版本号和 **打开下载页**，用系统浏览器打开 GitHub Release。桌面端不会自动下载或替换 `.app`，安装仍由用户在下载页手动完成。
+在 **设置 → 关于 DSH Connect** 可以检查桌面端自身是否有新版本。检查通过 `dshctl self check --json` 读取本仓库 GitHub Release 的最新版本：首次进入设置时自动检查，再次进入时距上次检查超过 30 分钟才会重新检查；手动点击 **检查更新** 会立即重新检查。发现新版本且包含精确匹配的 macOS 安装包与 `.sha256` 时，macOS 可在应用内点击下载：校验完成后弹出确认，确认后只读挂载 DMG、校验镜像内的应用身份/签名/公证/版本与架构，再打开 Finder 并退出当前进程，由用户把应用拖入 Applications 后推出磁盘映像。取消、挂载或校验失败时当前应用继续运行；校验失败的文件不会进入手工安装。缺少完整资产或当前为 Linux 时只显示可信发布页与手工安装说明。Sparkle 自动替换路径尚未启用，详见 [应用内更新与发行渠道](../docs/app-updates.md)。
 
 ```sh
 cargo install --locked --path cli
@@ -61,4 +61,4 @@ LIBCLANG_PATH="$(dirname "$(xcrun --find clang)")/../lib" \
 
 从改名前的版本升级时，先退出旧版并将旧 `.app` 移出「应用程序」，再拖入 `DSH Connect.app`。新版会沿用现有的网关、工作区和语言设置。
 
-构建默认使用临时签名。使用 Developer ID 签名时，可用 `DSH_CODE_SIGN_IDENTITY` 指定签名身份。
+构建默认使用临时签名（仅本地调试/旧包）。发行需要设置 `DSH_CODE_SIGN_IDENTITY` 为 Developer ID Application 身份并提供 `DSH_NOTARY_PROFILE`（notarytool keychain profile）完成应用与 DMG 的公证和装订；脚本会校验 DMG 内完整 `.app`、两架构与签名，并生成、校验 `.sha256`。`CFBundleVersion` 由版本号按 `major*1_000_000 + minor*1_000 + patch` 单调生成。详见 [应用内更新与发行渠道](../docs/app-updates.md)。

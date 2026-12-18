@@ -1,0 +1,151 @@
+# 客户端应用内更新与发行渠道
+
+本文记录 Android、iOS 与桌面端（macOS / Linux）的应用本体更新规则、发行资产约定和手工恢复说明。版本检查只读取发布元数据；**只有用户主动点击下载后才会产生安装候选**，校验失败保留原版本与用户数据。
+
+## 发行资产约定
+
+所有客户端更新资产来自固定仓库 `BBBOND/DSH-Connect` 的 GitHub Release。`dshctl self check --json` 的字段保持兼容：`current`、`latest`、`available`、`release_url`、`assets`。
+
+| 平台 | 资产文件名 | 校验文件 |
+| --- | --- | --- |
+| Android GitHub 版 | `DSH-Connect-<版本>-android-release.apk` | 同名 `.sha256` |
+| macOS（优先） | `DSH-Connect-<版本>-macos-universal.dmg` | 同名 `.sha256` |
+| macOS（仅当前架构回退） | `DSH-Connect-<版本>-macos-arm64.dmg` / `-macos-x86_64.dmg` | 同名 `.sha256` |
+| Linux 桌面 | 无应用内资产，使用 `-linux-<arch>.tar.gz` 手工安装 | 同名 `.sha256` |
+| CLI | `DSH-Connect-<版本>-cli-<平台>.tar.gz`（保持不变） | 同名 `.sha256` |
+
+规则：
+
+- 版本取稳定版 semver（不含 `-rc`/`-beta` 等预发行标识）。预发行 tag、版本与 tag 不一致、资产名不含精确版本或文件名异常时，不进入应用内下载，只显示可信发布页。
+- APK 与 DMG 都必须同时存在同名 `.sha256`。缺少校验文件、资产或校验文件重复（同名出现多次）、只有其他平台资产时，只提供可信发布页/手工安装指引。
+- macOS 优先 Universal；只有 Universal 完全不存在时才回退到与当前进程架构一致的精确单架构名称（`arm64` 或 `x86_64`）。
+- `.sha256` 格式为 `<64 位十六进制摘要>  <文件名>`（`shasum -a 256` 默认输出；也接受 `*<文件名>`），文件名必须精确匹配所选资产。
+- 发布页必须是 `https://github.com/BBBOND/DSH-Connect/releases/tag/<tag>`（无凭据、查询串或片段）；资产下载起始地址必须是 `https://github.com/BBBOND/DSH-Connect/releases/download/<tag>/<精确资产名>`。
+
+## 下载安全边界
+
+Android 与桌面端共用同样的受限下载策略（各自实现）：
+
+- 只允许 HTTPS；拒绝 HTTP 降级、带嵌入凭据的地址、非默认端口与片段。
+- 每一跳重定向都重新校验。只允许 GitHub 主站上的精确资产路径，以及 GitHub 资产 CDN 白名单主机：`objects.githubusercontent.com`、`release-assets.githubusercontent.com`、`github-releases.githubusercontent.com`。CDN 可携带带签名的查询串，但不会写入日志、错误文案或状态文件。
+- 独立网络客户端不携带 Cookie、工作区令牌、`Authorization` 或连接地址；不跟随系统浏览器/WebView 的登录态。
+- 限制跳转次数、响应体积（APK/DMG 上限 256 MiB / 512 MiB，校验文件 4 KiB）与总耗时（下载 15 分钟、校验文件 30 秒）。
+- 写入应用私有临时文件；内容摘要匹配后才封存为候选并登记待安装记录。取消、失败、断线、磁盘满、摘要不匹配都会清理临时文件；未完成的文件不能进入安装流程。
+- 同一更新同时只允许一个下载或安装交接；重复点击不会重复下载。
+
+## Android（GitHub Release 渠道）
+
+### 构建渠道与权限
+
+- 发行渠道由 Gradle `BuildConfig.UPDATE_CHANNEL` 固定，不从服务端或运行时配置改写：
+  - release 默认 `github`；传 `-PdshUpdateChannel=store` 可构建商店渠道配置（不提供应用内 APK 下载，交给应用商店更新）。
+  - debug 构建固定为 `debug`，不进入应用内安装（调试包有独立包名和测试签名，本就不能覆盖正式版）。
+- `REQUEST_INSTALL_PACKAGES` 只声明在 `android/app/src/release/AndroidManifest.xml`（debug 另有开发用声明），主 Manifest 不再无条件持有；未来真正的 Play 变体应移除该权限与 APK 交接入口。
+- 更新 APK 使用独立 FileProvider：authority 为 `${applicationId}.updates`，只暴露 `files/update-apk/`（`res/xml/update_file_paths.xml`），与普通工作区下载的 `${applicationId}.files` 缓存路径分离。待安装元数据存在 SharedPreferences，不在暴露目录中。
+
+### 流程与校验
+
+1. 设置页「关于 → 版本更新」检查到新版本且 release 提供精确 APK + 同名 `.sha256` 时，显示「下载并安装」；否则只显示发布页与手工说明。
+2. 下载与校验在后台协程进行，状态脱离设置页 Composable：`Downloading(latestVersion, downloaded, total)`、`Verifying`、`ReadyToInstall`、`NeedPermission`、`Installing`、`Installed`、`Cancelled`、`Failed`。UI 提供进度、取消和重试。
+3. 校验文件先下载并解析，再流式下载 APK 到私有临时文件，核对 SHA-256 后改名为 `update-apk/<资产名>`。
+4. **安装前预检**（`ApkPreflight`）：包名必须等于已安装包名；必须是单个 APK（拒绝 split APK）；签名必须与已安装应用相同或来自候选 APK 的签名轮换谱系（已安装签名出现在候选签名或 `signingCertificateHistory` 中）；ABI 兼容（纯 Java 或无匹配 ABI 时分别处理）；`minSdk <= 当前系统 API`；`versionName` 与发布版本一致；`longVersionCode` 严格大于已安装版本；GitHub 渠道拒绝覆盖从 `com.android.vending`（Play）安装的同包应用。预检不能替代系统安装器的最终校验。
+5. 首次安装交接只在前台发起。`canRequestPackageInstalls()` 为 false 时持久化 `awaiting_permission` 并跳转 `ACTION_MANAGE_UNKNOWN_APP_SOURCES` 指向本包；返回设置页（`ON_RESUME`）时重新核验文件摘要、预检与授权，授权通过后由用户继续安装。
+6. 主路径使用 `PackageInstaller.Session` 以 `MODE_FULL_INSTALL` 流式写入并 `fsync` 后提交；结果通过显式 `PendingIntent` 发给未导出的 `InstallResultReceiver`，校验 session id 与本应用记录一致。`STATUS_PENDING_USER_ACTION` 时打开系统确认界面；`STATUS_SUCCESS` 不立即声称成功，下一次启动或回到前台时用 `PackageManager` 读取的实际 `versionName`/`longVersionCode` 对账后才显示成功；中止、失败、被设备策略阻止分别显示分类原因，有可重试文件时提供重试安装。
+7. 仅当 `PackageInstaller` 启动失败且 `PackageManager` 确认存在可处理 `application/vnd.android.package-archive` 的系统安装器时，才用独立 FileProvider 生成单个已验证 APK 的只读 `content://` 授权交给 `ACTION_VIEW` 兜底；记录并回收授予检查器的 URI 权限。
+8. 进程被系统更新替换或后台中断后，新进程启动和回到前台都会按 `PendingUpdate` 记录对账：目标版本已安装则清理候选并显示成功；未安装则重新核验文件摘要、预检与授权后允许继续；临时文件、过期候选（24 小时）和不再需要的 URI 授权会被清理。
+
+### 发行 APK 签名与版本码
+
+- 发布 APK 必须使用固定的 release 签名（`android/keystore.properties`，不提交仓库）。同一包名 `com.bbbond.dshapp` 覆盖升级依赖同一签名证书；签名或轮换谱系不匹配的 APK 会在预检被拒绝。
+- 每次发布递增 `versionCode`（当前 25，下一次至少 26），`versionName` 与 Release tag 一致（如 `0.6.19`）。修复发版也使用更高 `versionCode`，Android 消费者版不允许降级覆盖。
+- 发布前用 `apksigner verify --print-certs <apk>` 核对证书摘要，并与已安装应用 `adb shell pm dump com.bbbond.dshapp | grep -A3 signatures` 或旧版预检结果比对；确认 `aapt2 dump badging` 的包名、versionCode、versionName、minSdk 与 ABI 列表。
+- 覆盖升级实测需在最低支持 API（26）和一台当前 Android 真机上，用相同测试签名安装上一版，再应用内下载并覆盖安装新版，验证原有连接库、加密凭据与偏好仍可读。旧进程被系统终止后重新启动应显示已更新并清理旧候选。
+
+### 常见失败与用户指引
+
+- **未授权安装未知应用**：在系统授权页允许 DSH Connect 安装未知应用后返回；拒绝则保留原版本，可再次点安装重新进入授权页。
+- **安装被取消或系统报错**：系统安装器取消不会改动已安装应用；返回应用后显示取消/失败原因，可在已校验文件仍有效时重试安装，无需卸载原应用。
+- **校验失败、来源异常或签名不符**：停止交接并删除候选文件，原版本和数据保持不变；可重新检查更新或从发布页手工安装。
+- **设备管理员策略阻止**：显示被策略阻止，无法重试安装，需由管理员调整策略。
+- **存储空间不足**：清理空间后重新下载。
+
+## iOS / iPadOS（按发行渠道交接）
+
+iOS 不能由应用自行下载 IPA 并覆盖已安装应用。应用只根据构建配置显示可用渠道，**不提供任何 IPA 自安装动作**：
+
+- `Info.plist` 的 `DSHUpdateChannel`（在 `ios/project.yml` 中由 `DSH_UPDATE_CHANNEL` 生成）：
+  - `source`（默认，也是缺失值）：源码构建。显示发布说明页和重新签名安装指引。
+  - `appstore`：配合 `DSHUpdateChannelURL`（`DSH_UPDATE_CHANNEL_URL`）指向官方 App Store 入口（仅接受 `https://apps.apple.com/...`，无凭据、非默认端口、片段）。
+  - `testflight`：配合官方 TestFlight 入口（仅接受 `https://testflight.apple.com/...`）。
+  - 其他未知值：渠道不可用，只显示发布说明。
+- 配置了渠道但 URL 缺失、非法或不是官方主机时显示「当前构建未配置可用的入口」并保留发布说明页，不会打开不可信地址。
+- 通过 App Store / TestFlight 更新由系统核验资格与版本；应用在返回前台、重启后比较当前 `CFBundleShortVersionString` 与已检查的 release tag，版本达到后即显示已更新/最新。
+- 版本检查、发布说明页与打开渠道链接均不携带工作区凭据（`ReleaseUpdate` 使用无 Cookie、无凭据的临时会话）。
+
+### 源码版重新签名安装要求
+
+源码构建更新需要在 Xcode 中重新签名并安装新版本，且必须与当前安装保持同一身份，否则不会保留原有连接数据与 Keychain 凭据（需要重新绑定）：
+
+- **Apple Team**：与当前安装相同的开发团队；不同 Team 会改变 `AppIdentifierPrefix`，Keychain 访问组与共享容器将不匹配。
+- **Bundle ID**：`com.bbbond.dshapp`（主应用）；扩展为 `com.bbbond.dshapp.share`（Share Extension）与 `com.bbbond.dshapp.packet-tunnel`（Packet Tunnel）。
+- **App Group**：`group.com.bbbond.dshapp`，主应用与 Share Extension 都需要。
+- **Keychain 访问组**：`$(AppIdentifierPrefix)com.bbbond.dshapp`、`$(AppIdentifierPrefix)com.bbbond.dshapp.shared`（`SHARED_KEYCHAIN_GROUP`）与 `$(AppIdentifierPrefix)com.bbbond.dshapp.vpn`（`VPN_KEYCHAIN_GROUP`），按 `App.entitlements`、`ShareExtension.entitlements`、`PacketTunnel.entitlements` 配置。
+- **能力与扩展**：主应用需保留 Network Extension（`packet-tunnel-provider`）能力；Share Extension 与 Packet Tunnel 的 entitlements、签名和嵌入配置必须一起更新，并保持版本号一致。
+- **安装方式**：保持同一签名身份时可直接覆盖安装（Xcode Run 或签名后的构建产物）；从另一身份重签需先备份并接受需要重新绑定连接。
+- **有实际 Apple 渠道时**：还需以签名真机验证渠道跳转、安装后版本对账以及 Share Extension / PacketTunnel 权限；当前仓库只提供源码渠道，模拟器测试覆盖版本比较、渠道解析与动作选择。
+
+## macOS 桌面端
+
+### 下载、确认与 Finder 交接
+
+1. 检查通过 `dshctl self check --json`，结果字段与 30 分钟自动检查节流保持不变。只有严格更高版本、可信发布页和匹配的 macOS 资产时显示下载入口；Linux 显示手工安装说明。
+2. 点击「下载并安装」后：独立受限客户端下载 `.sha256` 与 DMG → 校验 SHA-256 → 在应用私有目录（`~/Library/Application Support/DSH Desktop/updates/`）登记待安装记录并进入确认状态。状态包括进度、取消、校验完成确认、加载安装器、交接成功、取消与分类失败。
+3. 用户在确认界面点「立即安装」后进入「正在加载安装器」视图：
+   - 重新核对 DMG 文件 SHA-256。
+   - 以 `hdiutil attach -readonly -nobrowse -noautoopen -plist -mountpoint <私有挂载点>` 只读挂载，解析结构化 plist 结果获得本次挂载的设备与目录，不按名称猜测或卸载其他挂载。
+   - 校验镜像内唯一预期 `DSH Connect.app`（规范路径位于挂载根目录且只有一个 `.app`）、`CFBundleIdentifier`、`CFBundleShortVersionString` 与发布版本一致、`CFBundleVersion` 严格大于当前安装、`LSMinimumSystemVersion` 不高于当前 macOS、主可执行文件为 `dsh-desktop`、嵌套可执行文件 `dsh-desktop` 与 `dshctl` 都是签名覆盖范围内的普通可执行文件且架构与资产匹配（Universal 同时含 arm64 与 x86_64，单架构只含对应架构）。
+   - `codesign --verify --deep --strict`；`codesign -dv` 必须为 Developer ID Application 签名、启用 Hardened Runtime、Team 与当前安装一致（旧 ad hoc 安装可迁移到可信 Developer ID 安装，但仍要求候选具备 Developer ID 与公证）。
+   - `spctl -a -vv -t exec` 必须为 `Notarized Developer ID`；`xcrun stapler validate` 校验应用与 DMG 的装订票据。保持 quarantine 属性，不删除、不就地改写应用内容。
+   - 校验通过后以 `open -a Finder <挂载点>` 打开 Finder 安装窗口；只有 Finder 打开成功才设置交接成功并退出桌面进程。挂载保持可用，用户把应用拖入 Applications 并在复制完成后自行推出磁盘映像。
+   - 用户取消、挂载失败、校验失败或 Finder 无法打开时，当前应用继续运行；失败时只卸载本次解析出的挂载设备并删除私有挂载目录，显示可重试错误或可信发布页。
+   - 交接后退出使用 GPUI 正常退出路径（包含菜单栏驻留模式），不会执行 `dshctl stop`，已运行的 DSH 网关、连接资料与工作区文件保持可用。同一应用实例同时只允许一个安装交接。
+4. 取消下载或丢弃已校验候选会删除候选文件与待安装记录；超过 24 小时的待安装候选和临时文件在启动/下次更新时清理。启动时若待安装版本已被当前安装版本达到，也会清理记录。
+
+### macOS 发布包（Developer ID、公证与构建号）
+
+`desktop/package-macos.sh` 保持 Universal 默认与 `DSH_MACOS_ARCH=arm64|x86_64` 单架构选项，并补齐：
+
+- `CFBundleVersion` 单调递增：`major * 1_000_000 + minor * 1_000 + patch`（例如 0.6.18 → 6018），不再固定为 1。
+- 先用 Developer ID 签名 `Contents/MacOS/dshctl` 与整个 `.app`（`--options runtime --timestamp` 启用 Hardened Runtime，由内向外嵌套签名），再 `codesign --verify --deep --strict`。
+- 发行环境变量：
+  - `DSH_CODE_SIGN_IDENTITY="Developer ID Application: …"`（不设置为 ad hoc，仅本地调试/旧包）。
+  - `DSH_NOTARY_PROFILE=<notarytool keychain profile>`；脚本先压缩 `.app` 提交公证并 staple/validate 应用与 `spctl` 评估，再生成 DMG 提交公证、staple、validate 与 `spctl --type open` 评估。Developer ID 签名但未提供 profile 且未设置 `DSH_SKIP_NOTARIZATION=1` 时脚本直接失败。
+- 最终核对：DMG 内完整 `.app` 存在、两架构二进制齐全、签名有效；生成 `.sha256` 后立即 `shasum -a 256 -c` 校验。
+- 当前公开仓库的已发布安装包仍是 ad hoc 签名、未公证；这类候选会被应用内校验拒绝并保留发布说明入口。旧 ad hoc 安装首次迁移需由用户手工安装一次 Developer ID 签名并公证的 DMG，之后应用内手工交接路径才可用。
+
+### Sparkle 2 评估（当前未启用）
+
+首期未内嵌 Sparkle 2 框架、没有签名 appcast 与 EdDSA 公钥，也没有可验证的 Developer ID 公证预发行包，因此应用始终走上面的手工 DMG + Finder 路径；`self_install::choose_install_path` 只有在框架已嵌入、Developer ID 签名、公证、HTTPS appcast、EdDSA 公钥、目标位置可替换且设备兼容全部满足时才选择 Sparkle。详细启用条件与待验证项见 [Sparkle 2 评估](sparkle-evaluation.md)。
+
+### 失败恢复
+
+- 下载/校验失败：删除候选与临时文件，保留当前应用与数据，可重试下载或打开发布页。
+- 挂载/身份/签名/Gatekeeper/Finder 失败：当前应用继续运行；挂载失败时按设备标识卸载本次挂载；身份/签名/公证失败会删除不可信候选，只能从可信发布页重新获取。
+- 交接成功后不自动删除挂载，用户完成拖入 Applications 后自行推出；替换与回退由 Finder/用户在 Applications 中完成，旧版本可从可信发布页重新下载安装，连接库与工作区不受安装影响。
+- 发布与实测（任务 4.1、4.3、4.4）需要真实 Developer ID 证书、公证账号与签名预发行包：在本机缺少这些发行凭据时只能验证脚本语法与纯逻辑单测，签名、公证、Gatekeeper 覆盖升级、菜单栏驻留退出与运行中网关回归需在发行环境完成。
+
+## Linux 桌面端
+
+保持手工安装：设置页只显示可信发布页与手工说明（下载 `DSH-Connect-<版本>-linux-<arch>.tar.gz`，校验 `.sha256` 后替换 `dsh-desktop`/`dshctl`），不提供应用内下载或替换。DSH 运行时更新与独立 CLI `dshctl self update` 继续使用各自入口。
+
+## 回归验证命令
+
+```sh
+cargo test --locked --manifest-path cli/Cargo.toml
+cargo test --locked --manifest-path desktop/Cargo.toml
+android/gradlew -p android :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
+(cd ios && xcodegen generate && xcodebuild -project DSHApp.xcodeproj -scheme DSHApp \
+  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:DSHAppTests test)
+```
+
+真机覆盖升级、Developer ID 公证产物、真实 DSH Docker 运行等需要对应设备或发行凭据的验收项，在 `openspec/changes/*/tasks.md` 中保留未勾并注明原因。

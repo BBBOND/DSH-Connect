@@ -52,7 +52,7 @@ Packages are published on [Releases](https://github.com/BBBOND/DSH-Connect/relea
 
 Each package has a matching `.sha256` checksum file. Desktop packages use ad hoc signing and are not Developer ID signed or notarized.
 
-Update checks are available in the apps: Settings → About DSH Connect on desktop, Settings → About → Version Update on Android, and `dshctl self check` in the CLI. Updates come from this repository's GitHub Releases. Desktop and Android open the download page; `dshctl self update` downloads the matching package, verifies its SHA-256 checksum, and replaces the binary. On iOS, Settings → About → Check for Updates shows the latest version and release notes. iOS updates must be rebuilt and signed; the app does not install them automatically.
+Update checks are available in the apps: Settings → About DSH Connect on desktop, Settings → About → Version Update on Android, and `dshctl self check` in the CLI. Updates come from this repository's GitHub Releases. The GitHub-release Android build and the macOS desktop app download and verify the installer in-app (SHA-256, package identity, signature and version) after the user asks, then hand it to the system installer (Android) or mount the DMG read-only and open Finder for the drag to Applications (macOS); incomplete or invalid assets keep the current version and only offer the release page. Linux keeps manual installation. On iOS, Settings → About → Check for Updates shows the latest version: source builds show release notes and re-signing instructions, while builds configured for App Store or TestFlight open their official entry; the app never installs an IPA itself. `dshctl self update` still replaces the CLI binary after verifying SHA-256. See [in-app updates and release channels](docs/app-updates.md).
 
 When the desktop runs a newer `dshctl` gateway with the remote update API, the Android / iOS home list shows a blue dot at the top-right of a connection's “More” button whenever that desktop has a DSH update. The menu then offers “Update desktop DSH to x.y.z”. After confirmation, the phone uses its device token to ask that computer's gateway to install the latest release in its current channel while the old service keeps running, briefly stop the gateway, switch and restart, with automatic rollback on startup failure; the phone keeps tracking the task across the gateway restart. Older gateways, plain DSH Web URLs and connections without a pairing token show no update entry. Phones cannot choose arbitrary versions or downgrade, and this does not update the DSH Connect desktop app itself. The gateway checks every 30 minutes; see the [CLI documentation](cli/README.md) for the API and task files.
 
@@ -102,6 +102,8 @@ DSH Connect uses the workspace and runtime provided by DeepSeek Harness. If you 
 - [Desktop installation and usage](desktop/README.md)
 - [Privacy and data storage](docs/PRIVACY.md)
 - [Source preparation, builds, and releases](docs/RELEASING.md)
+- [In-app updates and release channels](docs/app-updates.md)
+- [Docker / Compose deployment](docs/docker.md)
 - [Report a security issue](SECURITY.md)
 
 ## Getting started

@@ -10,7 +10,7 @@
 
 iOS 使用 SwiftUI + WKWebView，操作层采用 Liquid Glass（iOS 26+）；Android 使用 Kotlin + Jetpack Compose + WebView，连接列表、默认卡片和胶囊按钮与 iOS 保持一致的内容层级。
 
-Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发设备令牌和二维码，也可通过 [GPUI 桌面端](desktop/README.md) 启停服务、打开工作区和管理 DSH 版本。
+Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发设备令牌和二维码，也可通过 [GPUI 桌面端](desktop/README.md) 启停服务、打开工作区和管理 DSH 版本。Docker / Compose 固定版本镜像见 [Docker 部署说明](docs/docker.md)。
 
 | 组件 | 用途 |
 | --- | --- |
@@ -49,7 +49,7 @@ Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发�
 
 每个安装包旁都有同名 `.sha256` 校验文件。桌面端安装包使用暂存签名，不包含开发者 ID 签名与公证。
 
-应用内可以检查更新：桌面端在「设置 → 关于 DSH Connect」，Android 在「设置 → 关于 → 版本更新」，命令行用 `dshctl self check`。更新源是本仓库的 GitHub Release；发现新版本后桌面端与 Android 只负责打开下载页，`dshctl self update` 会下载对应平台包、校验 SHA-256 后原地替换二进制。iOS 在「设置 → 关于 → 检查更新」查看新版本及发布说明；不自动安装，安装包需要重新签名构建。
+应用内可以检查更新：桌面端在「设置 → 关于 DSH Connect」，Android 在「设置 → 关于 → 版本更新」，命令行用 `dshctl self check`。更新源是本仓库的 GitHub Release。Android GitHub 发行版与 macOS 桌面端在用户主动点击下载后，会在应用内下载并校验（SHA-256、包名/身份/签名/版本等），再交给系统安装器（Android）或只读挂载 DMG 打开 Finder 拖入 Applications（macOS）；校验失败或缺少完整资产时保留原版本并只提供发布页。Linux 桌面继续手工安装。iOS 在「设置 → 关于 → 检查更新」查看新版本：源码版显示发布说明与重新签名指引，配置了 App Store / TestFlight 的构建打开对应官方入口，不自行安装 IPA。`dshctl self update` 仍会下载对应平台包、校验 SHA-256 后原地替换 CLI 二进制。详见 [应用内更新与发行渠道](docs/app-updates.md)。
 
 当桌面端运行带远程更新接口的新版 `dshctl` 网关时，Android / iOS 首页会在对应连接有 DSH 更新时，于该行「更多」按钮右上角显示蓝色小点，菜单里出现「更新桌面端 DSH 至 x.y.z」。确认后手机会通过设备令牌触发那台电脑的网关，在旧服务运行时预装当前渠道最新版，再短暂停网关、切换并启动，失败会自动回滚；手机跨网关重启继续跟踪进度。旧版网关、普通 DSH Web 地址或没有配对令牌的连接不显示更新入口；手机不能选择任意版本或降级，也不远程更新 DSH Connect 桌面 App 本身。网关每 30 分钟检查一次更新，接口与任务文件细节见 [CLI 说明](cli/README.md#远程-dsh-更新)。
 
@@ -99,6 +99,8 @@ DSH Connect 使用 DeepSeek Harness 提供的工作区和运行时。已有 DSH 
 - [桌面端安装与使用](desktop/README.md)
 - [隐私与数据存放](docs/PRIVACY.md)
 - [开源前检查、构建与发布](docs/RELEASING.md)
+- [应用内更新与发行渠道](docs/app-updates.md)
+- [Docker / Compose 部署](docs/docker.md)
 - [报告安全问题](SECURITY.md)
 
 ## 使用
