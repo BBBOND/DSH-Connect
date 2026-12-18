@@ -1,6 +1,8 @@
 package com.bbbond.dshapp.store
 
 import com.bbbond.dshapp.R
+import com.bbbond.dshapp.remoteupdate.RemoteUpdateProfile
+import com.bbbond.dshapp.web.CleartextGate
 import com.bbbond.dshapp.localization.AppStrings
 
 import android.content.Context
@@ -55,7 +57,46 @@ class ProfileRepository private constructor(
     private val _state = MutableStateFlow(publishable())
     val state: StateFlow<ConnectionVault> = _state
 
+    /**
+     * 每次落盘提交（含只清除/替换密文、发布值 Equal 因而 [state] 不发射的提交）递增。
+     * 供首页发现凭据变化后丢弃远程更新蓝点；不包含任何凭据内容。
+     */
+    private val _vaultRevision = MutableStateFlow(0L)
+    val vaultRevision: StateFlow<Long> = _vaultRevision
+
+    // Only connection changes invalidate queued work. A revoke/regrant pair also
+    // advances the generation when StateFlow conflates both writes.
+    private var nextGeneration = 0L
+    @Volatile
+    private var targets = emptyMap<String, Pair<StoredProfile, RemoteUpdateProfile>>()
+
+    private fun publishTargets(vault: StoredVault?) {
+        targets = vault?.profiles.orEmpty().filter {
+            it.encryptedCredential != null && CleartextGate.allowed(it.baseUrl, it.allowPrivateHttp)
+        }.associate { stored ->
+            val previous = targets[stored.id]
+            val profile = previous?.takeIf { (old, _) ->
+                old.baseUrl == stored.baseUrl && old.allowPrivateHttp == stored.allowPrivateHttp &&
+                    old.encryptedCredential == stored.encryptedCredential
+            }?.second ?: RemoteUpdateProfile(
+                stored.id, stored.baseUrl, stored.allowPrivateHttp, ++nextGeneration,
+            )
+            stored.id to (stored to profile)
+        }
+    }
+
+    internal fun updateProfiles() = targets.values.map { it.second }
+
+    internal fun isCurrent(profile: RemoteUpdateProfile) = targets[profile.id]?.second == profile
+
+    internal fun updateToken(profile: RemoteUpdateProfile): String? {
+        val (stored, snapshot) = targets[profile.id] ?: return null
+        if (snapshot != profile || !CleartextGate.allowed(stored.baseUrl, stored.allowPrivateHttp)) return null
+        return cipher.openCredentialToken(stored)?.takeIf { isCurrent(snapshot) }
+    }
+
     init {
+        publishTargets(document)
         // 加载阶段可能已完成一次性旧库迁移，这里保留其非致命问题供 UI 展示。
         lastMigrationIssue = storage?.latestMigrationIssue()
     }
@@ -98,9 +139,11 @@ class ProfileRepository private constructor(
             lastWriteError = e
             return null
         }
+        publishTargets(next)
         document = next
         val published = next.toVault().normalizedForStorage()
         _state.value = published
+        _vaultRevision.value = _vaultRevision.value + 1
         return published
     }
 
@@ -250,6 +293,7 @@ class ProfileRepository private constructor(
     }
 
     /** 删除已保存 token（保留 Profile）。没有可删密文时也视为成功。 */
+    @Synchronized
     fun clearToken(id: String): Boolean {
         val current = document ?: return false
         if (current.profiles.none { it.id == id }) return false
@@ -316,6 +360,7 @@ class ProfileRepository private constructor(
      * 用户确认放弃本地数据（旧库损坏/解密失败后）：写入空库并删除旧 AES 文件。
      * 仅应在上层弹窗确认后调用；不是常规业务路径。
      */
+    @Synchronized
     fun resetVaultAfterUserConfirmed(): Boolean {
         try {
             storage?.save(StoredVault())
@@ -333,17 +378,22 @@ class ProfileRepository private constructor(
         TransientEntries.clear()
         lastLoadError = null
         lastMigrationIssue = storage?.latestMigrationIssue()
+        publishTargets(null)
         document = StoredVault()
         _state.value = ConnectionVault.empty
+        _vaultRevision.value = _vaultRevision.value + 1
         return true
     }
 
+    @Synchronized
     fun reload(): Boolean {
         lastLoadError = null
         val loaded = loadDocument()
         lastMigrationIssue = storage?.latestMigrationIssue()
+        publishTargets(loaded)
         document = loaded
         _state.value = publishable()
+        _vaultRevision.value = _vaultRevision.value + 1
         return lastLoadError == null
     }
 
