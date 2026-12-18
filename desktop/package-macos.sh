@@ -43,17 +43,25 @@ esac
 
 version="$(awk -F '"' '/^version[[:space:]]*=/ { print $2; exit }' "$root/desktop/Cargo.toml")"
 short_version="${version%%[-+]*}"
-if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
-  printf '%s\n' 'Could not read the desktop version from Cargo.toml.' >&2
+if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  printf 'Public macOS packages require a stable X.Y.Z desktop version (got %s).\n' "$version" >&2
   exit 1
 fi
 # 单调递增的 CFBundleVersion：major*1_000_000 + minor*1_000 + patch。
 IFS=. read -r major minor patch <<<"$short_version"
+if (( 10#$minor >= 1000 || 10#$patch >= 1000 )); then
+  printf 'CFBundleVersion encoding requires minor and patch < 1000 (got %s).\n' "$short_version" >&2
+  exit 1
+fi
 bundle_version=$((10#$major * 1000000 + 10#$minor * 1000 + 10#$patch))
 if (( bundle_version <= 0 || bundle_version > 4294967295 )); then
   printf 'Out-of-range CFBundleVersion derived from %s\n' "$version" >&2
   exit 1
 fi
+
+# 可选：把发行构建固定的 Developer ID Team 编译进应用，运行时用于校验候选与
+# 嵌套 dshctl 的签名身份（见 desktop/src/self_install.rs 的 DSH_EXPECTED_TEAM_ID）。
+expected_team="${DSH_EXPECTED_TEAM_ID:-}"
 
 installed_targets="$(rustup target list --installed)"
 for target in "${targets[@]}"; do
@@ -68,7 +76,7 @@ export LIBCLANG_PATH="$(dirname "$(xcrun --find clang)")/../lib"
 for target in "${targets[@]}"; do
   cargo build --locked --release --manifest-path "$root/cli/Cargo.toml" \
     --target "$target" --target-dir "$cli_target" "$@"
-  cargo build --locked --release --manifest-path "$root/desktop/Cargo.toml" \
+  DSH_EXPECTED_TEAM_ID="$expected_team" cargo build --locked --release --manifest-path "$root/desktop/Cargo.toml" \
     --target "$target" --target-dir "$desktop_target" "$@"
 done
 
@@ -176,10 +184,25 @@ if [[ "$identity" == - ]]; then
   sign_flags+=(--timestamp=none)
 else
   sign_flags+=(--options runtime --timestamp)
+  if [[ -z "$expected_team" ]]; then
+    printf '%s\n' 'DSH_EXPECTED_TEAM_ID is required when building with a Developer ID identity.' >&2
+    exit 1
+  fi
 fi
 codesign "${sign_flags[@]}" "$contents/MacOS/dshctl"
 codesign "${sign_flags[@]}" "$staging/$volume.app"
 codesign --verify --deep --strict "$staging/$volume.app"
+if [[ "$identity" != - ]]; then
+  actual_team="$(codesign -dv --verbose=4 "$staging/$volume.app" 2>&1 | awk -F= '/^TeamIdentifier=/{print $2; exit}')"
+  if [[ "$actual_team" != "$expected_team" ]]; then
+    printf 'Signed app team %s does not match DSH_EXPECTED_TEAM_ID=%s\n' "$actual_team" "$expected_team" >&2
+    exit 1
+  fi
+  if ! codesign -d -r- --verbose=2 "$staging/$volume.app" 2>&1 | grep -Fq "subject.OU] = \"$expected_team\""; then
+    printf '%s\n' 'Signed app designated requirement does not bind the expected team.' >&2
+    exit 1
+  fi
+fi
 
 notarized=0
 if [[ "$identity" != - ]]; then
@@ -242,6 +265,10 @@ for bin in "$verify_mount/$volume.app/Contents/MacOS/dsh-desktop" "$verify_mount
   fi
 done
 codesign --verify --deep --strict "$verify_mount/$volume.app"
+if [[ "$notarized" == 1 ]]; then
+  xcrun stapler validate "$verify_mount/$volume.app"
+  spctl --assess --type execute --verbose=2 "$verify_mount/$volume.app"
+fi
 hdiutil detach -quiet "$verify_mount"
 mounted=0
 trap 'rm -rf "$work"' EXIT

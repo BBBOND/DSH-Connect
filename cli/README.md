@@ -87,7 +87,7 @@ dshctl self update --check
 dshctl self update
 ```
 
-`self check` 报告当前版本与本仓库 GitHub Release 上的最新版本；`--json` 输出 `{"current","latest","available","release_url","assets"}`，桌面端的「关于 DSH Connect」就是用这条命令取数。
+`self check` 报告当前版本与本仓库 GitHub Release 上的最新版本；`--json` 输出 `{"current","latest","available","release_url","assets"}`，其中 `assets` 同时包含 CLI 包与桌面端 `DSH-Connect-<版本>-macos-universal.dmg` 及同名 `.sha256`，桌面端的「关于 DSH Connect」用这条命令取数并只在发现精确配对的 DMG 后提供应用内下载。
 
 `self update` 会下载当前平台对应的 `-cli-<平台>.tar.gz`，校验同目录 `.sha256` 后用「同目录临时文件 + 原子 rename」替换自身并沿用原权限；校验失败时原文件保持不变。位于 `.app` 包内的 `dshctl` 会被拒绝替换，请改用 DMG 更新。
 

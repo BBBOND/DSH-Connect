@@ -371,6 +371,19 @@ fn derived_assets(tag: &str) -> Vec<Asset> {
         return Vec::new();
     };
     let mut assets = Vec::new();
+    // 桌面应用更新资产：与 desktop 的包/校验契约一致，和 CLI 包一起出现在
+    // 网页跳转分支推导出的列表里；桌面端只需要名称，下载地址由桌面端按固定
+    // 仓库与 tag 重新构造并逐跳校验。
+    let dmg = format!("DSH-Connect-{version}-macos-universal.dmg");
+    let dmg_url = format!("{RELEASES_DOWNLOAD}/{tag}/{dmg}");
+    assets.push(Asset {
+        name: dmg.clone(),
+        url: dmg_url.clone(),
+    });
+    assets.push(Asset {
+        name: format!("{dmg}.sha256"),
+        url: format!("{dmg_url}.sha256"),
+    });
     for platform in ["macos-universal", "linux-x86_64", "linux-aarch64"] {
         let name = format!("DSH-Connect-{version}-cli-{platform}.tar.gz");
         let url = format!("{RELEASES_DOWNLOAD}/{tag}/{name}");
@@ -978,6 +991,49 @@ mod tests {
     }
 
     #[test]
+    fn derived_assets_include_macos_desktop_dmg_and_checksum() {
+        let assets = derived_assets("v0.6.14");
+        let names: Vec<&str> = assets.iter().map(|asset| asset.name.as_str()).collect();
+        for expected in [
+            "DSH-Connect-0.6.14-macos-universal.dmg",
+            "DSH-Connect-0.6.14-macos-universal.dmg.sha256",
+            PACKAGE,
+            "DSH-Connect-0.6.14-cli-macos-universal.tar.gz.sha256",
+        ] {
+            assert!(names.contains(&expected), "missing {expected}: {names:?}");
+        }
+        let dmg = assets
+            .iter()
+            .find(|asset| asset.name == "DSH-Connect-0.6.14-macos-universal.dmg")
+            .unwrap();
+        assert_eq!(
+            dmg.url,
+            "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.14/DSH-Connect-0.6.14-macos-universal.dmg"
+        );
+        let checksum = assets
+            .iter()
+            .find(|asset| asset.name == "DSH-Connect-0.6.14-macos-universal.dmg.sha256")
+            .unwrap();
+        assert_eq!(checksum.url, format!("{}.sha256", dmg.url));
+    }
+
+    /// 桌面端 `parse_response`/`select_macos_asset` 使用的黄金文件必须与 CLI
+    /// 网页跳转分支实际产生的 JSON 完全一致，避免桌面端手写 fixture 假阳性。
+    #[test]
+    fn self_check_json_matches_desktop_contract_fixture() {
+        let current = semver::Version::parse("0.6.13").unwrap();
+        let release = Release {
+            tag: "v0.6.14".into(),
+            assets: derived_assets("v0.6.14"),
+        };
+        let actual = serde_json::to_value(status(&current, &release)).unwrap();
+        let fixture: serde_json::Value =
+            serde_json::from_str(include_str!("../../desktop/tests/fixtures/self-check-v0.6.14.json"))
+                .unwrap();
+        assert_eq!(actual, fixture);
+    }
+
+    #[test]
     fn checksum_file_requires_matching_name() {
         let digest = "0123456789abcdef".repeat(4);
         assert_eq!(
@@ -1127,6 +1183,8 @@ mod tests {
         assert_eq!(
             names,
             [
+                "DSH-Connect-0.6.14-macos-universal.dmg",
+                "DSH-Connect-0.6.14-macos-universal.dmg.sha256",
                 "DSH-Connect-0.6.14-cli-macos-universal.tar.gz",
                 "DSH-Connect-0.6.14-cli-macos-universal.tar.gz.sha256",
                 "DSH-Connect-0.6.14-cli-linux-x86_64.tar.gz",
@@ -1137,9 +1195,13 @@ mod tests {
         );
         assert_eq!(
             release.assets[0].url,
-            "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.14/DSH-Connect-0.6.14-cli-macos-universal.tar.gz"
+            "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.14/DSH-Connect-0.6.14-macos-universal.dmg"
         );
-        assert_eq!(asset_url(&release, PACKAGE).unwrap(), release.assets[0].url);
+        assert_eq!(
+            asset_url(&release, "DSH-Connect-0.6.14-macos-universal.dmg.sha256").unwrap(),
+            release.assets[1].url
+        );
+        assert_eq!(asset_url(&release, PACKAGE).unwrap(), release.assets[2].url);
     }
 
     #[test]

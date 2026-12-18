@@ -311,6 +311,28 @@ fn install_panel(
                         )
                     )),
             ),
+        InstallStatus::Installed { version } => card
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(colors.success)
+                    .child(format!(
+                        "{}{version}",
+                        language.text(
+                            "DSH Connect updated and started successfully: ",
+                            "DSH Connect 已更新并成功启动："
+                        )
+                    )),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(colors.muted)
+                    .child(language.text(
+                        "The previous-version backup is kept so you can restore it manually if the new version has a problem.",
+                        "上一版本备份仍保留；如新版本异常，可在下方用 Finder 显示备份并手动恢复。",
+                    )),
+            ),
         InstallStatus::Cancelled { latest } => {
             card = card.child(
                 div()
@@ -410,6 +432,64 @@ fn install_panel(
     }
 }
 
+fn backup_panel(
+    colors: &Colors,
+    cx: &Context<Home>,
+    language: Language,
+    backup: &crate::self_install::BackupInfo,
+) -> Div {
+    let path = backup.path.to_string_lossy().into_owned();
+    let version = backup
+        .version
+        .clone()
+        .unwrap_or_else(|| language.text("previous version", "上一版本").to_owned());
+    panel(colors)
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_3()
+        .bg(colors.surface)
+        .child(
+            div()
+                .text_xs()
+                .text_color(colors.muted)
+                .child(format!(
+                    "{}{version}{}",
+                    language.text("Previous-version backup: ", "上一版本备份："),
+                    language.text(
+                        " (drag it back into Applications to restore if needed).",
+                        "（如新版本异常，可在 Finder 中拖回 Applications 恢复）。"
+                    )
+                )),
+        )
+        .child(div().text_xs().text_color(colors.muted).child(path))
+        .child(
+            button(
+                colors,
+                "reveal-app-backup",
+                language.text(
+                    "Show previous version in Finder",
+                    "在 Finder 中显示旧版备份",
+                ),
+                ButtonStyle::Secondary,
+                true,
+            )
+            .on_click(cx.listener(|home, _, _, cx| {
+                if let Err(error) = crate::self_install::reveal_backup_in_finder() {
+                    home.message = Some(format!(
+                        "{} {}",
+                        home.language.text(
+                            "Couldn’t show the previous-version backup.",
+                            "无法在 Finder 中显示上一版本备份。"
+                        ),
+                        error
+                    ));
+                }
+                cx.notify();
+            })),
+        )
+}
+
 fn panel(colors: &Colors) -> Div {
     div()
         .rounded(px(CARD_RADIUS))
@@ -482,6 +562,7 @@ impl Render for Home {
             Section::Updates => self.updates_page(&colors, cx),
             Section::Settings => self.settings_page(&colors, cx),
         };
+        let update_banner = self.update_ready_banner(&colors, cx);
         div()
             .size_full()
             .flex()
@@ -522,6 +603,7 @@ impl Render for Home {
                     .overflow_y_scroll()
                     .px_6()
                     .py_5()
+                    .when_some(update_banner, |body, banner| body.child(banner))
                     .child(page)
                     .when_some(
                         self.busy
@@ -544,6 +626,61 @@ impl Render for Home {
 }
 
 impl Home {
+    /// 下载完成/校验通过后即使用户已切到其他页面，也在内容区顶部显示入口，
+    /// 避免确认安装只在「设置 → 关于」里静默等待。
+    fn update_ready_banner(&self, colors: &Colors, cx: &Context<Self>) -> Option<Div> {
+        if self.section == Section::Settings {
+            return None;
+        }
+        let update = cx.global::<self_update::AppUpdate>();
+        let crate::self_update::InstallStatus::Ready { latest, .. } = update.install() else {
+            return None;
+        };
+        let language = self.language;
+        Some(
+            panel(colors)
+                .mb_4()
+                .p_3()
+                .bg(colors.surface)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_3()
+                        .child(
+                            div()
+                                .text_sm()
+                                .text_color(colors.success)
+                                .child(format!(
+                                    "{latest}{}",
+                                    language.text(
+                                        " is downloaded and verified. Review the confirmation to install.",
+                                        " 安装包已下载并通过校验，请前往设置确认安装。"
+                                    )
+                                )),
+                        )
+                        .child(
+                            button(
+                                colors,
+                                "review-app-install",
+                                language.text("Review and install", "查看并确认安装"),
+                                ButtonStyle::Primary,
+                                true,
+                            )
+                            .on_click(cx.listener(|home, _, _, cx| {
+                                home.section = Section::Settings;
+                                home.confirm = None;
+                                #[cfg(target_os = "macos")]
+                                home.refresh_login_startup(cx);
+                                self_update::maybe_check(cx);
+                                cx.notify();
+                            })),
+                        ),
+                ),
+        )
+    }
+
     fn sidebar(&self, colors: &Colors, cx: &Context<Self>) -> Div {
         let selected_bg = colors.selected;
         let hover_bg = colors.hover;
@@ -1078,6 +1215,9 @@ impl Home {
                 release_url.as_deref(),
             ));
         }
+        if let Some(backup) = update.backup() {
+            panel = panel.child(backup_panel(colors, cx, language, backup));
+        }
 
         panel = match status {
             Status::Idle => panel.child(div().text_sm().text_color(colors.muted).child(
@@ -1113,7 +1253,10 @@ impl Home {
                                 language.text("New version available: ", "发现新版本："),
                             )),
                     );
-                let row = if matches!(install, InstallStatus::Idle) {
+                let row = if matches!(
+                    install,
+                    InstallStatus::Idle | InstallStatus::Installed { .. }
+                ) {
                     match plan.clone() {
                         InstallerPlan::Candidate(_) => {
                             let _ = plan_candidate;
@@ -1156,7 +1299,7 @@ impl Home {
                 };
                 panel.child(row)
             }
-            Status::Failed { detail } => panel.child(
+            Status::Failed { kind, detail } => panel.child(
                 div()
                     .flex()
                     .flex_col()
@@ -1165,10 +1308,7 @@ impl Home {
                         div()
                             .text_sm()
                             .text_color(colors.error)
-                            .child(language.text(
-                                "Couldn’t check for updates. Try again.",
-                                "检查更新失败，请重试。",
-                            )),
+                            .child(kind.label(language)),
                     )
                     .child(
                         div()
@@ -1183,8 +1323,8 @@ impl Home {
                 .text_xs()
                 .text_color(colors.muted)
                 .child(language.text(
-                    "Updates are only downloaded after you click. On macOS the verified installer opens in Finder for the manual drag to Applications; Linux uses the release page.",
-                    "只有点击后才会下载安装包。macOS 校验通过后会在 Finder 中打开安装器，由你拖入 Applications；Linux 继续使用发布页手工安装。",
+                    "Updates are only downloaded after you click. On macOS the app backs up the current version, verifies the DMG, opens Finder for the manual drag to Applications, and checks the actual version on next launch; Linux uses the release page.",
+                    "只有点击后才会下载安装包。macOS 会先备份当前版本、校验 DMG、打开 Finder 由你拖入 Applications，并在下次启动按实际版本核对；Linux 继续使用发布页手工安装。",
                 )),
         )
     }

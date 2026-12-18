@@ -61,4 +61,4 @@ LIBCLANG_PATH="$(dirname "$(xcrun --find clang)")/../lib" \
 
 从改名前的版本升级时，先退出旧版并将旧 `.app` 移出「应用程序」，再拖入 `DSH Connect.app`。新版会沿用现有的网关、工作区和语言设置。
 
-构建默认使用临时签名（仅本地调试/旧包）。发行需要设置 `DSH_CODE_SIGN_IDENTITY` 为 Developer ID Application 身份并提供 `DSH_NOTARY_PROFILE`（notarytool keychain profile）完成应用与 DMG 的公证和装订；脚本会校验 DMG 内完整 `.app`、两架构与签名，并生成、校验 `.sha256`。`CFBundleVersion` 由版本号按 `major*1_000_000 + minor*1_000 + patch` 单调生成。详见 [应用内更新与发行渠道](../docs/app-updates.md)。
+构建默认使用临时签名（仅本地调试/旧包）。发行需要设置 `DSH_CODE_SIGN_IDENTITY` 为 Developer ID Application 身份、`DSH_EXPECTED_TEAM_ID` 为固定 Apple Team ID，并提供 `DSH_NOTARY_PROFILE`（notarytool keychain profile）完成应用与 DMG 的公证和装订；脚本会校验签名后的 Team/designated requirement、DMG 内完整 `.app`、两架构、签名及装订，并生成、校验 `.sha256`。`CFBundleVersion` 由稳定 `X.Y.Z` 版本号按 `major*1_000_000 + minor*1_000 + patch` 单调生成（拒绝预发布及 minor/patch ≥ 1000）。应用内更新当前只走手动确认后在 Finder 中拖入 Applications 的路径，不自动替换/重启；交接前会把旧版 `DSH Connect.app` 备份到 `~/Library/Application Support/DSH Desktop/updates/backup/`，新版启动核对实际版本并清理事务，设置页可在 Finder 中显示旧版备份用于手动恢复。详见 [应用内更新与发行渠道](../docs/app-updates.md)。

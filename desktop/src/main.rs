@@ -737,7 +737,7 @@ fn snapshot(error: Option<String>) -> Result<Change> {
     })
 }
 
-fn cli(arguments: &[&str]) -> Result<String> {
+pub(crate) fn cli_output(arguments: &[&str]) -> Result<std::process::Output> {
     let program = std::env::var_os("DSHCTL_BIN")
         .map(PathBuf::from)
         .unwrap_or_else(|| {
@@ -769,12 +769,16 @@ fn cli(arguments: &[&str]) -> Result<String> {
             });
         }
     }
-    let output = command.output().with_context(|| {
+    command.output().with_context(|| {
         format!(
             "Launch {}. Install dshctl or set DSHCTL_BIN.",
             program.display()
         )
-    })?;
+    })
+}
+
+fn cli(arguments: &[&str]) -> Result<String> {
+    let output = cli_output(arguments)?;
     if !output.status.success() {
         let error = String::from_utf8_lossy(&output.stderr);
         bail!("{}", error.trim().chars().take(400).collect::<String>());

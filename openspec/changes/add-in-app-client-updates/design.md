@@ -9,7 +9,7 @@
 ## Goals / Non-Goals
 
 - 统一应用本体更新的可观察状态和产物验证，保留各系统的确认与授权机制。
-- 手工 macOS 路径可以独立交付，自动路径由发行配置和安装位置决定。
+- 当前交付范围只提供可独立交付的 macOS 手工 Finder 路径；自动替换与重启（Sparkle 2）作为需要独立发行配置和实测的后续可选变更，不在本次启用。
 - 应用本体更新与 DSH 运行时更新、独立 CLI 更新、连接内网页下载各自保有独立状态和凭据边界。Apple 地区性替代分发、MDM 对接、应用商店上架配置及 Linux 自动替换留给各自的分发项目。
 
 ## Decisions
@@ -34,22 +34,25 @@
 
 源码版保持 GitHub 发布说明，明确用户需使用现有团队、Bundle ID、entitlements 和共享容器配置重签安装，无法保证不同安装身份之间保留原数据。若未来提供 App Store 或 TestFlight 版，从该构建中固定配置官方入口，保持 GitHub 源码 tag 与该渠道实际可获取版本的区别。只在有渠道证据时显示安装动作，TestFlight 资格、版本过期与 App Store 区域可用性由平台判断。渲染说明页和打开链接均不传工作区凭据。地区性替代分发有各自的资格、签名和系统流程，MDM 是受管设备部署，两个方案均不属于普通应用自装 IPA。 [Apple App Review Guidelines](https://developer.apple.com/app-store/review/guidelines/)、[TestFlight](https://developer.apple.com/testflight/)、[Apple 替代分发说明](https://support.apple.com/en-us/118110)。
 
-### 4. macOS 两条安装路径
+### 4. macOS 手工 Finder 安装路径（当前交付范围）
 
 | 条件 | 实现路径 |
 | --- | --- |
-| 具备可信自动更新配置，应用位于经验证可更新的位置 | 优先 Sparkle 2。让 Sparkle 接管该路径的下载安装，使用 HTTPS appcast、EdDSA 资产签名、Developer ID Application 签名与公证并校验应用身份。保留先下载、验证完再确认的交互，需要先验证 Sparkle 驱动能实现该顺序。确认后显示安装状态，安装器等旧 App 退出后替换并尝试启动新版。 |
-| 自动路径未启用、当前位置不可安全替换或框架不支持 | 应用负责下载已签名公证的 DMG 与校验文件。用户确认后显示加载安装器页，以插入私有挂载点的方式只读挂载，在交给 Finder 前完成包校验。Finder 打开成功才关闭应用进程，用户拖入 Applications，复制完成后自行推出。 |
-| 缺少可信安装资产或校验发现身份异常 | 保留发布说明或重试入口。校验失败的文件不得转成手工安装候选。 |
+| 正常发行资产与已安装应用可备份 | 应用下载并校验已签名公证的 DMG 与 `.sha256`，在确认前备份当前 `.app` 并登记安装事务，确认后以私有挂载点只读挂载、完成包校验并打开 Finder；Finder 打开成功才退出进程，由用户拖入 Applications 并自行推出，新版启动后核对实际版本并清理事务。 |
+| 缺少可信安装资产、校验失败或身份异常 | 保留发布说明或重试入口。校验失败的文件不得转成手工安装候选。 |
+| 未来具备完整 Sparkle 2 条件 | 需另立变更实现 Swift 桥接、嵌入并签名框架、HTTPS appcast、EdDSA 更新签名、公证和替换/首次启动失败恢复实测；无法满足恢复验收时不启用。当前代码不保留未接线的 Sparkle 条件门死代码。 |
 
-- 手工路径用系统工具的结构化结果获得本次挂载设备和目录，校验镜像内唯一预期 .app 的规范路径、Bundle ID、Developer ID Team/要求、嵌套可执行文件、版本、架构和最低系统版本，并让系统信任评估生效。保留 quarantine，按设备标识只清理本任务创建的挂载。用户已开始复制时交给 Finder 管理推出。忽略权限失败、删除 quarantine 或就地改写 .app 内容都不能作为降级策略。
-- 首期选择受维护的安装框架，避免在 GPUI 自写特权替换器。验证 Sparkle 版本支持最低 macOS、arm64/x86_64 和当前打包方式，计划使用签名的 Swift 桥接层与 GPUI 协调，嵌入层与内部 CLI 一同签名。跨版本使用单调递增的 `CFBundleVersion`，修正当前固定值。使用独立于应用启动的安装状态核验，在新版本真实启动后再清理待办。目标不可写时提供 Finder 操作，交由系统要求授权。
-- 应用退出采用现有窗口及进程退出路径，特别验证菜单栏驻留模式下真正退出，且已运行的 DSH 网关、连接资料与工作区文件保持可用。验证后再确定是否支持更新时有多个应用实例或多个安装位置。同一应用实例只允许一个安装交接。
-- 旧 ad hoc 安装通过首次手工安装可信签名公证版迁移。签名候选先运行 Gatekeeper 与覆盖升级实测，再启用框架自动路径。升级失败须可以恢复旧版。自动路径的替换失败保留原包或恢复资产，新版首次启动失败提供有签名的上一版和人工恢复步骤，并核对数据迁移是否可逆。若 Sparkle 的实测行为无法满足恢复验收，该配置只开放手工路径。 [Apple 公证](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)、[Sparkle 集成](https://sparkle-project.org/documentation/)、[Sparkle 发布](https://sparkle-project.org/documentation/publishing/)。
+- 手工路径用系统工具的结构化结果获得本次挂载设备和目录，校验镜像内唯一预期 .app 的规范路径、Bundle ID、Developer ID Team/designated requirement、嵌套 `dshctl`、版本、架构和最低系统版本，并让系统信任评估生效。候选和嵌套 `dshctl` 必须由 Developer ID Application 签名、启用 Hardened Runtime 并通过公证装订；发行构建通过 `DSH_EXPECTED_TEAM_ID` 固定期望 Team，未固定时只允许同 Team 升级，ad-hoc 旧安装跨 Team 迁移 fail-closed 并提示手工安装。按设备标识/挂载点只清理本任务创建的挂载；没有未验证的降级策略。
+- 发行构建通过编译期 `DSH_EXPECTED_TEAM_ID` 固定 Team；`desktop/package-macos.sh` 要求 Developer ID 构建同时提供该值并核对签名后 Team 与 designated requirement。跨版本继续使用单调 `CFBundleVersion`（`major*1_000_000 + minor*1_000 + patch`，并拒绝 minor/patch ≥ 1000 或预发布版本避免碰撞）。
+- 交接前把当前已安装 `.app` 复制到私有 `updates/backup/DSH Connect.app` 并校验 Bundle ID/版本与签名（当前应用签名有效时），写入 `install-transaction.json`（目标版本/构建号、上一版本/构建号、备份路径、挂载设备/挂载点）；备份失败时停止交接。设置页提供在 Finder 中显示旧版备份与恢复说明。
+- 新版启动时读取实际运行版本与事务目标核对：达到目标版本才显示已更新并清理待下载候选/事务；旧版备份保留到下一次升级覆盖或用户手动删除。未完成复制或新版异常时用户可重试打开安装器，或在 Finder 中显示备份并拖回 Applications 还原。清理过期候选与临时文件时若 DMG 仍被挂载则跳过删除，并清理未被挂载的空 `mount-*` 目录；外部命令均带超时，更新下载/交接用 `flock` 防止多实例并发。
+- 应用退出采用现有窗口及进程退出路径，验证菜单栏驻留模式下真正退出，且已运行的 DSH 网关、连接资料与工作区文件保持可用；同一应用实例只允许一个安装交接，跨实例通过更新锁串行化。
+- 应用通过 ureq 直接下载的 DMG 不会由浏览器附加 `com.apple.quarantine`，本流程不修改/删除任何 xattr；安全性由 SHA-256、Developer ID Team/designated requirement、Hardened Runtime、公证装订和 Gatekeeper 评估共同保证。`stapler` 等校验工具缺失时返回独立的工具缺失错误，不误报为未公证，且发布脚本在最终 DMG 挂载后复核挂载内 app 的 `stapler validate` 与 `spctl`。
+- 旧 ad-hoc 安装不进行应用内跨 Team 自动迁移：用户首次手工安装 Developer ID 签名并公证的 DMG；新版可在启用了固定 Team 的发行构建中继续应用内手工更新。 [Apple 公证](https://developer.apple.com/documentation/security/notarizing-macos-software-before-distribution)、[Sparkle 集成](https://sparkle-project.org/documentation/)、[Sparkle 发布](https://sparkle-project.org/documentation/publishing/)。
 
 ## Risks / Trade-offs
 
 - [同仓库资产和摘要可能同时被错配] → 独立使用平台签名身份和更新签名，验证标签、资产和已安装渠道的关联。
 - [系统停止进程或用户离开应用] → 记录最少量的安装事务信息，以下次实际安装版本核对，区分下载、安装器已打开和安装成功。
 - [安装包回退与数据回退不同步] → 安装不删除连接库。跨不可逆迁移时先保留可恢复副本，说明兼容范围；Android 走前向修复版本。
-- [当前发行资质不足] → Android GitHub 渠道先用现有正式签名覆盖实测。iOS 源码渠道只交接说明。macOS 在备齐 Developer ID、公证及自动更新签名之前保留可信发布说明入口。
+- [当前发行资质不足] → Android GitHub 渠道先用现有正式签名覆盖实测。iOS 源码渠道只交接说明。macOS 当前只启用手工 Finder 路径；Developer ID 签名/公证构建需配置 `DSH_EXPECTED_TEAM_ID`，未提供签名或公证条件时保留发布说明/手工入口，自动替换留待后续独立变更。

@@ -9,9 +9,12 @@
 //!   挂载并按设备标识卸载。
 
 use std::{
-    fs::{self, File},
+    fs::{self, File, OpenOptions},
     io::{Read, Write},
-    os::unix::fs::{MetadataExt, PermissionsExt},
+    os::unix::{
+        fs::{MetadataExt, PermissionsExt},
+        io::AsRawFd,
+    },
     path::{Path, PathBuf},
     sync::{
         Mutex,
@@ -50,6 +53,10 @@ const ALLOWED_ASSET_HOSTS: [&str; 4] = [
     "github-releases.githubusercontent.com",
 ];
 const PENDING_FILE: &str = "pending-update.json";
+const TRANSACTION_FILE: &str = "install-transaction.json";
+const UPDATE_LOCK_FILE: &str = ".update.lock";
+const BACKUP_DIR: &str = "backup";
+const BACKUP_APP_NAME: &str = "DSH Connect.app";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReleaseAssetCandidate {
@@ -75,6 +82,43 @@ impl Candidate {
     pub fn version(&self) -> &str {
         &self.asset.version
     }
+}
+
+/// 手工 Finder 交接前登记的安装事务。应用退出/重启后据此确认新版是否真的
+/// 启动，并保留旧版备份供用户手动恢复。
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+pub struct InstallTransaction {
+    pub target_version: String,
+    pub target_bundle_version: Option<u64>,
+    pub previous_version: Option<String>,
+    pub previous_bundle_version: Option<u64>,
+    pub backup_path: Option<PathBuf>,
+    pub mount_device: Option<String>,
+    pub mount_point: Option<PathBuf>,
+    pub handed_off_at: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BackupInfo {
+    pub version: Option<String>,
+    pub bundle_version: Option<u64>,
+    pub path: PathBuf,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct StartupState {
+    pub candidate: Option<Candidate>,
+    pub installed_version: Option<String>,
+    pub backup: Option<BackupInfo>,
+}
+
+/// 发行构建可在编译时通过 `DSH_EXPECTED_TEAM_ID` 固定期望的 Developer ID Team。
+/// 未固定时只允许从当前已安装的同 Team 应用升级；ad-hoc 旧安装转 Developer ID
+/// 必须人工安装一次带固定 Team 的新版，不能在应用内跨 Team 迁移（fail-closed）。
+pub fn expected_team_id() -> Option<&'static str> {
+    option_env!("DSH_EXPECTED_TEAM_ID")
+        .map(str::trim)
+        .filter(|team| !team.is_empty())
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +159,9 @@ pub enum InstallErrorKind {
     Signature,
     Gatekeeper,
     Finder,
+    Busy,
+    Backup,
+    Tooling,
     #[allow(dead_code)]
     Unsupported,
     Internal,
@@ -625,6 +672,31 @@ fn ensure_updates_dir() -> Result<PathBuf, InstallError> {
     Ok(dir)
 }
 
+/// 更新事务锁：同机多个桌面实例共享同一个 updates 目录时，只允许一个实例
+/// 下载、清理或执行安装交接。进程退出（包括崩溃）时内核自动释放 flock。
+pub struct UpdateLock {
+    _file: File,
+}
+
+fn try_lock_in(dir: &Path) -> Result<UpdateLock, InstallError> {
+    let path = dir.join(UPDATE_LOCK_FILE);
+    let file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&path)
+        .map_err(|error| io_error(error, "open update lock"))?;
+    // SAFETY: `file` 在调用期间保持打开，flock 只对该 fd 绑定的锁生效。
+    let result = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if result != 0 {
+        return Err(InstallError::new(
+            InstallErrorKind::Busy,
+            "another DSH Connect instance is downloading or installing an update",
+        ));
+    }
+    Ok(UpdateLock { _file: file })
+}
+
 #[derive(Default)]
 pub struct DownloadState {
     pub downloaded: u64,
@@ -649,6 +721,7 @@ pub fn download_candidate(
     cancel: &AtomicBool,
 ) -> Result<Candidate, InstallError> {
     let updates = ensure_updates_dir()?;
+    let _lock = try_lock_in(&updates)?;
     cleanup_stale(&updates);
     let agent = download_agent(CHECKSUM_TIMEOUT);
     let deadline = Instant::now() + CHECKSUM_TIMEOUT;
@@ -816,26 +889,62 @@ fn path_inside(dir: &Path, path: &Path) -> bool {
     path.parent() == Some(dir.as_path())
 }
 
-/// 启动或回前台时对账待安装记录：清理过期临时文件和已被当前版本取代的候选。
-pub fn load_pending(current_version: &str) -> Option<Candidate> {
-    let dir = updates_dir().ok()?;
-    if !dir.is_dir() {
-        return None;
+/// 删除 updates 目录内的候选文件：要求父目录就是 updates 目录本身、文件名安全，
+/// 且不是当前仍被 hdiutil 挂载的磁盘映像，避免被篡改的 pending 记录或清理逻辑
+/// 删除挂载中的 DMG 与目录外文件。
+fn remove_candidate_file(updates: &Path, path: &Path, mounts: &MountedSnapshot) -> bool {
+    let Ok(canonical_dir) = fs::canonicalize(updates) else {
+        return false;
+    };
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    if !safe_asset_name(name) {
+        return false;
     }
-    cleanup_stale(&dir);
-    let text = fs::read_to_string(dir.join(PENDING_FILE)).ok()?;
+    let Some(parent) = path.parent() else {
+        return false;
+    };
+    if fs::canonicalize(parent).ok().as_deref() != Some(canonical_dir.as_path()) {
+        return false;
+    }
+    let is_dmg = path
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("dmg"));
+    if is_dmg && (!mounts.available || mounts.contains_image(path)) {
+        return false;
+    }
+    fs::remove_file(path).is_ok()
+}
+
+fn remove_pending_record(updates: &Path, mounts: &MountedSnapshot) {
+    let pending = updates.join(PENDING_FILE);
+    if let Ok(text) = fs::read_to_string(&pending)
+        && let Ok(record) = serde_json::from_str::<PendingRecord>(&text)
+    {
+        let filename_matches = record.path.file_name().and_then(|name| name.to_str())
+            == Some(record.asset_name.as_str())
+            && safe_asset_name(&record.asset_name);
+        if filename_matches {
+            let _ = remove_candidate_file(updates, &record.path, mounts);
+        }
+    }
+    let _ = fs::remove_file(pending);
+}
+
+fn read_pending(updates: &Path, current_version: &str, mounts: &MountedSnapshot) -> Option<Candidate> {
+    let text = fs::read_to_string(updates.join(PENDING_FILE)).ok()?;
     let record: PendingRecord = serde_json::from_str(&text).ok()?;
     let record_version = parse_version(&record.version)?;
     let current = parse_version(current_version);
     let superseded = current.is_some_and(|current| record_version <= current);
     let expired = now_epoch().saturating_sub(record.created_at) > CANDIDATE_TTL.as_secs();
-    let valid_path = path_inside(&dir, &record.path)
+    let valid_path = path_inside(updates, &record.path)
         && record.path.file_name().and_then(|name| name.to_str()) == Some(record.asset_name.as_str())
         && safe_asset_name(&record.asset_name)
         && record.path.metadata().is_ok_and(|meta| meta.is_file() && meta.len() > 0);
     if superseded || expired || !valid_path {
-        let _ = fs::remove_file(&record.path);
-        let _ = fs::remove_file(dir.join(PENDING_FILE));
+        remove_pending_record(updates, mounts);
         return None;
     }
     Some(Candidate {
@@ -855,8 +964,9 @@ pub fn load_pending(current_version: &str) -> Option<Candidate> {
 }
 
 pub fn discard_candidate(candidate: &Candidate) {
-    let _ = fs::remove_file(&candidate.path);
     if let Ok(dir) = updates_dir() {
+        let mounts = current_mounts(&dir);
+        let _ = remove_candidate_file(&dir, &candidate.path, &mounts);
         let pending = dir.join(PENDING_FILE);
         if let Ok(text) = fs::read_to_string(&pending)
             && serde_json::from_str::<PendingRecord>(&text)
@@ -867,8 +977,113 @@ pub fn discard_candidate(candidate: &Candidate) {
     }
 }
 
-/// 清理超过保留期的临时下载文件、待安装记录与候选。不触碰正在挂载的目录。
+pub fn write_transaction(updates: &Path, transaction: &InstallTransaction) -> Result<(), InstallError> {
+    let mut file = tempfile::NamedTempFile::new_in(updates)
+        .map_err(|error| io_error(error, "create install transaction"))?;
+    serde_json::to_writer(file.as_file_mut(), transaction).map_err(|error| {
+        InstallError::new(
+            InstallErrorKind::Io,
+            format!("write install transaction: {error}"),
+        )
+    })?;
+    file.write_all(b"\n")
+        .map_err(|error| io_error(error, "write install transaction"))?;
+    file.as_file()
+        .sync_all()
+        .map_err(|error| io_error(error, "sync install transaction"))?;
+    file.persist(updates.join(TRANSACTION_FILE))
+        .map_err(|error| io_error(error.error, "save install transaction"))?;
+    Ok(())
+}
+
+pub fn load_transaction(updates: &Path) -> Option<InstallTransaction> {
+    let text = fs::read_to_string(updates.join(TRANSACTION_FILE)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+pub fn clear_transaction(updates: &Path) {
+    let _ = fs::remove_file(updates.join(TRANSACTION_FILE));
+}
+
+pub fn backup_info(updates: &Path) -> Option<BackupInfo> {
+    let path = updates.join(BACKUP_DIR).join(BACKUP_APP_NAME);
+    if !path.is_dir() {
+        return None;
+    }
+    let (version, bundle_version) = bundle_version_of(&path);
+    Some(BackupInfo {
+        version,
+        bundle_version,
+        path,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn bundle_version_of(app: &Path) -> (Option<String>, Option<u64>) {
+    macos::bundle_info_at(app)
+        .ok()
+        .map(|info| (Some(info.short_version), Some(info.bundle_version)))
+        .unwrap_or((None, None))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn bundle_version_of(_app: &Path) -> (Option<String>, Option<u64>) {
+    (None, None)
+}
+
+/// 启动对账：若存在安装事务且当前实际运行版本已达到目标版本，判定升级成功并
+/// 清理候选/事务记录；否则保留待安装候选与旧版备份。备份在下次升级覆盖或用户
+/// 手动删除前保留，供新版首次启动失败时恢复。
+pub fn version_reaches_transaction(current_version: &str, target_version: &str) -> bool {
+    match (parse_version(current_version), parse_version(target_version)) {
+        (Some(current), Some(target)) => current >= target,
+        _ => false,
+    }
+}
+
+pub fn reconcile_startup(current_version: &str) -> StartupState {
+    let Ok(dir) = updates_dir() else {
+        return StartupState::default();
+    };
+    if !dir.is_dir() {
+        return StartupState::default();
+    }
+    let Ok(_lock) = try_lock_in(&dir) else {
+        // 另一实例正在下载/安装：不清理它正在使用的文件。
+        return StartupState::default();
+    };
+    reconcile_startup_in(&dir, current_version)
+}
+
+fn reconcile_startup_in(dir: &Path, current_version: &str) -> StartupState {
+    let mounts = current_mounts(dir);
+    cleanup_stale_with_mounts(dir, &mounts);
+    let mut state = StartupState {
+        backup: backup_info(dir),
+        ..StartupState::default()
+    };
+    if let Some(transaction) = load_transaction(dir) {
+        if version_reaches_transaction(current_version, &transaction.target_version) {
+            state.installed_version = Some(transaction.target_version.clone());
+            remove_pending_record(dir, &mounts);
+            clear_transaction(dir);
+            state.backup = backup_info(dir);
+        }
+    }
+    if state.installed_version.is_none() {
+        state.candidate = read_pending(dir, current_version, &mounts);
+    }
+    state
+}
+
+/// 清理超过保留期的临时下载文件、待安装记录与候选。不删除正在挂载的 DMG，
+/// 也不删除未知目录内的文件。
 pub fn cleanup_stale(updates: &Path) {
+    let mounts = current_mounts(updates);
+    cleanup_stale_with_mounts(updates, &mounts);
+}
+
+fn cleanup_stale_with_mounts(updates: &Path, mounts: &MountedSnapshot) {
     let Ok(entries) = fs::read_dir(updates) else {
         return;
     };
@@ -876,11 +1091,24 @@ pub fn cleanup_stale(updates: &Path) {
     for entry in entries.flatten() {
         let name = entry.file_name().to_string_lossy().into_owned();
         let path = entry.path();
-        let metadata = match entry.metadata() {
+        let metadata = match fs::symlink_metadata(&path) {
             Ok(metadata) => metadata,
             Err(_) => continue,
         };
-        if !metadata.is_file() {
+        if metadata.file_type().is_dir() {
+            // 只清理已不再挂载的空 mount-* 目录；挂载中的目录保留给 Finder 使用。
+            if name.starts_with("mount-")
+                && mounts.available
+                && !mounts.contains_mount_point(&path)
+            {
+                let _ = fs::remove_dir(&path);
+            }
+            continue;
+        }
+        if !metadata.file_type().is_file() {
+            continue;
+        }
+        if name == PENDING_FILE {
             continue;
         }
         let age = metadata
@@ -890,13 +1118,18 @@ pub fn cleanup_stale(updates: &Path) {
             .unwrap_or_default();
         let stale = if name.starts_with(".dsh-update-") {
             age >= Duration::from_secs(60 * 60)
-        } else if name == PENDING_FILE || name.ends_with(".dmg") {
+        } else if name.ends_with(".dmg") {
             age >= CANDIDATE_TTL
         } else {
             false
         };
-        if stale {
-            let _ = fs::remove_file(path);
+        let may_delete = if name.ends_with(".dmg") {
+            mounts.available && !mounts.contains_image(&path)
+        } else {
+            true
+        };
+        if stale && may_delete {
+            let _ = fs::remove_file(&path);
         }
     }
     let pending = updates.join(PENDING_FILE);
@@ -904,8 +1137,7 @@ pub fn cleanup_stale(updates: &Path) {
         && let Ok(record) = serde_json::from_str::<PendingRecord>(&text)
         && now_epoch().saturating_sub(record.created_at) > CANDIDATE_TTL.as_secs()
     {
-        let _ = fs::remove_file(&record.path);
-        let _ = fs::remove_file(pending);
+        remove_pending_record(updates, mounts);
     }
 }
 
@@ -939,6 +1171,88 @@ pub fn verify_file_digest(path: &Path, expected: &str) -> Result<(), InstallErro
         ));
     }
     Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MountedSnapshot {
+    /// 是否能可靠读取当前挂载表；macOS 上 `hdiutil info` 失败时为 false，此时
+    /// 保守地不删除任何 DMG 或挂载目录。
+    pub available: bool,
+    pub images: Vec<PathBuf>,
+    pub mount_points: Vec<PathBuf>,
+}
+
+impl Default for MountedSnapshot {
+    fn default() -> Self {
+        Self {
+            available: true,
+            images: Vec::new(),
+            mount_points: Vec::new(),
+        }
+    }
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    left == right
+        || match (fs::canonicalize(left), fs::canonicalize(right)) {
+            (Ok(left), Ok(right)) => left == right,
+            _ => false,
+        }
+}
+
+impl MountedSnapshot {
+    pub fn contains_image(&self, path: &Path) -> bool {
+        self.images.iter().any(|image| same_path(image, path))
+    }
+
+    pub fn contains_mount_point(&self, path: &Path) -> bool {
+        self.mount_points.iter().any(|mount| same_path(mount, path))
+    }
+}
+
+fn collect_plist_paths(value: &serde_json::Value, key: &str, output: &mut Vec<PathBuf>) {
+    match value {
+        serde_json::Value::Object(map) => {
+            if let Some(path) = map.get(key).and_then(|value| value.as_str())
+                && !path.trim().is_empty()
+            {
+                output.push(PathBuf::from(path));
+            }
+            for value in map.values() {
+                collect_plist_paths(value, key, output);
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for value in items {
+                collect_plist_paths(value, key, output);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 解析 `hdiutil info -plist` 的 JSON 表示，提取本次挂载的镜像路径与挂载点。
+pub fn parse_hdiutil_info(json: &serde_json::Value) -> MountedSnapshot {
+    let mut snapshot = MountedSnapshot::default();
+    collect_plist_paths(json, "image-path", &mut snapshot.images);
+    collect_plist_paths(json, "mount-point", &mut snapshot.mount_points);
+    snapshot
+}
+
+#[cfg(target_os = "macos")]
+fn current_mounts(updates: &Path) -> MountedSnapshot {
+    match macos::hdiutil_info(updates) {
+        Some(json) => parse_hdiutil_info(&json),
+        None => MountedSnapshot {
+            available: false,
+            ..MountedSnapshot::default()
+        },
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn current_mounts(_updates: &Path) -> MountedSnapshot {
+    MountedSnapshot::default()
 }
 
 // ------------------------------------------------------------------ 纯解析与校验逻辑
@@ -1055,7 +1369,12 @@ pub fn validate_bundle_info(info: &BundleInfo, expected: &ExpectedApp<'_>) -> Re
             ),
         ));
     }
-    let previous = expected.current_bundle_version.unwrap_or(0);
+    let previous = expected.current_bundle_version.ok_or_else(|| {
+        InstallError::new(
+            InstallErrorKind::BundleIdentity,
+            "cannot determine the installed app bundle build",
+        )
+    })?;
     if info.bundle_version <= previous {
         return Err(InstallError::new(
             InstallErrorKind::BundleIdentity,
@@ -1135,11 +1454,23 @@ pub fn parse_codesign_details(output: &str) -> CodeSignDetails {
     details
 }
 
-/// 候选应用必须是 Developer ID 签名、启用 Hardened Runtime；当前安装若是同一
-/// Developer ID 签名则要求 Team 一致，ad hoc 旧安装允许迁移到可信签名版。
+/// 候选应用必须是 Developer ID 签名、启用 Hardened Runtime 且 Team 一致。
+///
+/// `expected_team` 来自发行构建固定的 `DSH_EXPECTED_TEAM_ID`：
+/// - 已固定：候选必须属于该 Team；当前安装已有 Team 时也必须与之相同；
+/// - 未固定：只允许当前安装与候选同 Team 的升级；ad-hoc 旧安装没有 Team，
+///   fail-closed 要求用户手工安装一次带固定 Team 的新版，禁止应用内跨 Team 迁移。
 pub fn validate_candidate_identity(
     candidate: &CodeSignDetails,
     current: Option<&CodeSignDetails>,
+) -> Result<(), InstallError> {
+    validate_candidate_identity_with_expected(candidate, current, expected_team_id())
+}
+
+pub fn validate_candidate_identity_with_expected(
+    candidate: &CodeSignDetails,
+    current: Option<&CodeSignDetails>,
+    expected_team: Option<&str>,
 ) -> Result<(), InstallError> {
     if !candidate.is_developer_id() {
         return Err(InstallError::new(
@@ -1159,21 +1490,70 @@ pub fn validate_candidate_identity(
             "installer signature has no Developer ID team",
         )
     })?;
+    let authority_matches_team = candidate.authorities.iter().any(|authority| {
+        authority.starts_with("Developer ID Application:")
+            && authority.trim_end().ends_with(&format!("({team})"))
+    });
+    if !authority_matches_team {
+        return Err(InstallError::new(
+            InstallErrorKind::Signature,
+            "installer Developer ID certificate does not match its team identifier",
+        ));
+    }
     if !candidate.hardened_runtime {
         return Err(InstallError::new(
             InstallErrorKind::Signature,
             "installer does not enable the Hardened Runtime",
         ));
     }
-    if let Some(current_team) = current.and_then(CodeSignDetails::team)
-        && current_team != team
-    {
+    if let Some(expected) = expected_team {
+        if team != expected {
+            return Err(InstallError::new(
+                InstallErrorKind::Signature,
+                format!(
+                    "installer Developer ID team {team} does not match the expected published team {expected}"
+                ),
+            ));
+        }
+        if let Some(current_team) = current.and_then(CodeSignDetails::team)
+            && current_team != expected
+        {
+            return Err(InstallError::new(
+                InstallErrorKind::Signature,
+                format!(
+                    "installed app Developer ID team {current_team} does not match the expected published team {expected}"
+                ),
+            ));
+        }
+    } else if let Some(current_team) = current.and_then(CodeSignDetails::team) {
+        if current_team != team {
+            return Err(InstallError::new(
+                InstallErrorKind::Signature,
+                "installer Developer ID team does not match the installed app",
+            ));
+        }
+    } else {
         return Err(InstallError::new(
             InstallErrorKind::Signature,
-            "installer Developer ID team does not match the installed app",
+            "this build does not pin a Developer ID team; install the signed release manually",
         ));
     }
     Ok(())
+}
+
+/// 校验 codesign 输出的 designated requirement 绑定到固定 Team 与 Bundle ID。
+pub fn requirement_matches_identity(output: &str, identifier: Option<&str>, team: &str) -> bool {
+    if !output.contains("designated =>") || !output.contains("anchor apple generic") {
+        return false;
+    }
+    if let Some(identifier) = identifier
+        && !output.contains(&format!("identifier \"{identifier}\""))
+    {
+        return false;
+    }
+    let quoted = format!("subject.OU] = \"{team}\"");
+    let bare = format!("subject.OU] = {team}");
+    output.contains(&quoted) || output.contains(&bare)
 }
 
 pub fn gatekeeper_accepted(success: bool, output: &str) -> bool {
@@ -1206,68 +1586,107 @@ pub fn arches_satisfied(actual: &[String], expected: &[&str]) -> bool {
             .all(|wanted| actual.iter().any(|arch| arch == wanted))
 }
 
-/// Sparkle 2 自动替换路径的启用条件。首期未内嵌 Sparkle 框架与签名 appcast，
-/// 因此实际运行始终落到手工 DMG 路径；条件全部满足后才会启用自动路径。
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct SparkleConfig {
-    pub framework_embedded: bool,
-    pub developer_id_signed: bool,
-    pub notarized: bool,
-    pub appcast_https: bool,
-    pub edsa_public_key: bool,
-    pub app_location_replaceable: bool,
-    pub compatible_device: bool,
-}
-
-#[allow(dead_code)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InstallPath {
-    Sparkle,
-    ManualDmg,
-}
-
-#[allow(dead_code)]
-pub fn choose_install_path(config: &SparkleConfig) -> InstallPath {
-    if config.framework_embedded
-        && config.developer_id_signed
-        && config.notarized
-        && config.appcast_https
-        && config.edsa_public_key
-        && config.app_location_replaceable
-        && config.compatible_device
-    {
-        InstallPath::Sparkle
-    } else {
-        InstallPath::ManualDmg
-    }
-}
-
 // ------------------------------------------------------------------ macOS 系统交接
 
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
-    use std::process::Command;
+    use std::{
+        process::{Command, Stdio},
+        thread,
+    };
 
-    fn command_output(program: &str, args: &[&str]) -> Result<(bool, String), InstallError> {
-        let output = Command::new(program)
+    const COMMAND_TIMEOUT: Duration = Duration::from_secs(30);
+    const BACKUP_TIMEOUT: Duration = Duration::from_secs(180);
+
+    pub(super) fn command_output(
+        program: &str,
+        args: &[&str],
+    ) -> Result<(bool, String), InstallError> {
+        command_output_timeout(program, args, COMMAND_TIMEOUT)
+    }
+
+    /// 运行外部系统命令并设置超时，避免 hdiutil/codesign/spctl 卡住时 UI 永久停在
+    /// “正在安装”。超时或无法启动工具会返回可读分类错误，而不是静默挂起。
+    pub(super) fn command_output_timeout(
+        program: &str,
+        args: &[&str],
+        timeout: Duration,
+    ) -> Result<(bool, String), InstallError> {
+        let mut child = Command::new(program)
             .args(args)
-            .output()
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
             .map_err(|error| {
-                InstallError::new(
-                    InstallErrorKind::Internal,
-                    format!("run {program}: {}", error.kind()),
-                )
+                let kind = if error.kind() == std::io::ErrorKind::NotFound {
+                    InstallErrorKind::Tooling
+                } else {
+                    InstallErrorKind::Internal
+                };
+                InstallError::new(kind, format!("run {program}: {}", error.kind()))
             })?;
-        let mut text = String::from_utf8_lossy(&output.stdout).into_owned();
-        if !output.stderr.is_empty() {
+        let stdout_pipe = child.stdout.take();
+        let stderr_pipe = child.stderr.take();
+        let stdout_thread = stdout_pipe.map(|mut pipe| {
+            thread::spawn(move || {
+                let mut buffer = Vec::new();
+                let _ = pipe.read_to_end(&mut buffer);
+                buffer
+            })
+        });
+        let stderr_thread = stderr_pipe.map(|mut pipe| {
+            thread::spawn(move || {
+                let mut buffer = Vec::new();
+                let _ = pipe.read_to_end(&mut buffer);
+                buffer
+            })
+        });
+        let deadline = Instant::now() + timeout;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {
+                    if Instant::now() >= deadline {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                        if let Some(thread) = stdout_thread {
+                            let _ = thread.join();
+                        }
+                        if let Some(thread) = stderr_thread {
+                            let _ = thread.join();
+                        }
+                        return Err(InstallError::new(
+                            InstallErrorKind::Timeout,
+                            format!("{program} did not finish within {}s", timeout.as_secs()),
+                        ));
+                    }
+                    thread::sleep(Duration::from_millis(20));
+                }
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(InstallError::new(
+                        InstallErrorKind::Internal,
+                        format!("wait for {program}: {}", error.kind()),
+                    ));
+                }
+            }
+        };
+        let stdout = stdout_thread
+            .and_then(|thread| thread.join().ok())
+            .unwrap_or_default();
+        let stderr = stderr_thread
+            .and_then(|thread| thread.join().ok())
+            .unwrap_or_default();
+        let mut text = String::from_utf8_lossy(&stdout).into_owned();
+        if !stderr.is_empty() {
             if !text.is_empty() && !text.ends_with('\n') {
                 text.push('\n');
             }
-            text.push_str(&String::from_utf8_lossy(&output.stderr));
+            text.push_str(&String::from_utf8_lossy(&stderr));
         }
-        Ok((output.status.success(), text))
+        Ok((status.success(), text))
     }
 
     fn plist_json(path: &Path) -> Result<serde_json::Value, InstallError> {
@@ -1301,13 +1720,41 @@ mod macos {
             .map(Path::to_path_buf)
     }
 
+    pub(super) fn bundle_info_at(app: &Path) -> Result<BundleInfo, InstallError> {
+        let info_path = app.join("Contents/Info.plist");
+        let metadata = fs::symlink_metadata(&info_path).map_err(|_| {
+            InstallError::new(
+                InstallErrorKind::BundleIdentity,
+                "installer is missing Contents/Info.plist",
+            )
+        })?;
+        if !metadata.file_type().is_file() {
+            return Err(InstallError::new(
+                InstallErrorKind::BundleIdentity,
+                "Contents/Info.plist is not a regular file",
+            ));
+        }
+        let canonical_app =
+            fs::canonicalize(app).map_err(|error| io_error(error, "resolve app bundle"))?;
+        let canonical_info =
+            fs::canonicalize(&info_path).map_err(|error| io_error(error, "resolve Info.plist"))?;
+        let contents = canonical_app.join("Contents");
+        if canonical_info.parent() != Some(contents.as_path()) {
+            return Err(InstallError::new(
+                InstallErrorKind::BundleIdentity,
+                "Contents/Info.plist resolves outside the app bundle",
+            ));
+        }
+        let json = plist_json(&canonical_info)?;
+        parse_bundle_info(&json)
+    }
+
     fn current_bundle_info() -> (Option<u64>, Option<CodeSignDetails>) {
         let Some(bundle) = current_app_bundle() else {
             return (None, None);
         };
-        let version = plist_json(&bundle.join("Contents/Info.plist"))
+        let version = bundle_info_at(&bundle)
             .ok()
-            .and_then(|json| parse_bundle_info(&json).ok())
             .map(|info| info.bundle_version);
         let identity = command_output(
             "/usr/bin/codesign",
@@ -1316,6 +1763,171 @@ mod macos {
         .ok()
         .map(|(_, text)| parse_codesign_details(&text));
         (version, identity)
+    }
+
+    struct CurrentApp {
+        bundle: PathBuf,
+        info: BundleInfo,
+    }
+
+    fn current_app_snapshot() -> Result<Option<CurrentApp>, InstallError> {
+        let Some(bundle) = current_app_bundle() else {
+            return Ok(None);
+        };
+        let info = bundle_info_at(&bundle).map_err(|error| {
+            InstallError::new(
+                InstallErrorKind::Backup,
+                format!("cannot read the installed app before backup: {}", error.detail),
+            )
+        })?;
+        Ok(Some(CurrentApp { bundle, info }))
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct FileIdentity {
+        dev: u64,
+        ino: u64,
+        len: u64,
+        mtime: i64,
+        mtime_nsec: i64,
+    }
+
+    fn file_identity(path: &Path) -> Result<FileIdentity, InstallError> {
+        let metadata = fs::metadata(path).map_err(|error| io_error(error, "inspect installer"))?;
+        Ok(FileIdentity {
+            dev: metadata.dev(),
+            ino: metadata.ino(),
+            len: metadata.len(),
+            mtime: metadata.mtime(),
+            mtime_nsec: metadata.mtime_nsec(),
+        })
+    }
+
+    pub(super) fn hdiutil_info(scratch: &Path) -> Option<serde_json::Value> {
+        let (success, text) = command_output("/usr/bin/hdiutil", &["info", "-plist"]).ok()?;
+        if !success {
+            return None;
+        }
+        let mut file = tempfile::Builder::new()
+            .prefix(".hdiutil-info-")
+            .tempfile_in(scratch)
+            .ok()?;
+        std::io::Write::write_all(file.as_file_mut(), text.as_bytes()).ok()?;
+        let path_text = file.path().to_string_lossy().into_owned();
+        let (converted, json_text) =
+            command_output("/usr/bin/plutil", &["-convert", "json", "-o", "-", &path_text]).ok()?;
+        if !converted {
+            return None;
+        }
+        serde_json::from_str(&json_text).ok()
+    }
+
+    fn stapler_validate(path: &Path) -> Result<bool, InstallError> {
+        let path_text = path.to_string_lossy().into_owned();
+        if let Some(program) = [
+            "/usr/bin/stapler",
+            "/Library/Developer/CommandLineTools/usr/bin/stapler",
+        ]
+        .into_iter()
+        .find(|candidate| Path::new(candidate).is_file())
+        {
+            let (success, _) = command_output(program, &["validate", "-v", &path_text])?;
+            return Ok(success);
+        }
+        if Path::new("/usr/bin/xcrun").is_file() {
+            let (success, output) =
+                command_output("/usr/bin/xcrun", &["stapler", "validate", "-v", &path_text])?;
+            if !success
+                && (output.contains("unable to find utility")
+                    || output.contains("developer tools")
+                    || output.contains("SDK"))
+            {
+                return Err(InstallError::new(
+                    InstallErrorKind::Tooling,
+                    "stapler validation tool is unavailable; install the Xcode Command Line Tools",
+                ));
+            }
+            return Ok(success);
+        }
+        Err(InstallError::new(
+            InstallErrorKind::Tooling,
+            "stapler validation tool is unavailable; install the Xcode Command Line Tools",
+        ))
+    }
+
+    fn create_backup(updates: &Path, current: &CurrentApp) -> Result<BackupInfo, InstallError> {
+        let dir = updates.join(BACKUP_DIR);
+        fs::create_dir_all(&dir).map_err(|error| io_error(error, "create backup directory"))?;
+        fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))
+            .map_err(|error| io_error(error, "restrict backup directory"))?;
+        let dest = dir.join(BACKUP_APP_NAME);
+        if let Ok(existing) = bundle_info_at(&dest)
+            && existing.bundle_id == current.info.bundle_id
+            && existing.short_version == current.info.short_version
+            && existing.bundle_version == current.info.bundle_version
+        {
+            return Ok(BackupInfo {
+                version: Some(existing.short_version),
+                bundle_version: Some(existing.bundle_version),
+                path: dest,
+            });
+        }
+        if dest.exists() {
+            fs::remove_dir_all(&dest).map_err(|error| io_error(error, "replace old backup"))?;
+        }
+        let source_text = current.bundle.to_string_lossy().into_owned();
+        let dest_text = dest.to_string_lossy().into_owned();
+        let (ok, output) = command_output_timeout(
+            "/usr/bin/ditto",
+            &[&source_text, &dest_text],
+            BACKUP_TIMEOUT,
+        )?;
+        if !ok {
+            let _ = fs::remove_dir_all(&dest);
+            return Err(InstallError::new(
+                InstallErrorKind::Backup,
+                format!(
+                    "could not back up the installed app: {}",
+                    output.trim().chars().take(160).collect::<String>()
+                ),
+            ));
+        }
+        let copied = match bundle_info_at(&dest) {
+            Ok(info)
+                if info.bundle_id == current.info.bundle_id
+                    && info.short_version == current.info.short_version
+                    && info.bundle_version == current.info.bundle_version =>
+            {
+                info
+            }
+            _ => {
+                let _ = fs::remove_dir_all(&dest);
+                return Err(InstallError::new(
+                    InstallErrorKind::Backup,
+                    "the previous-version backup did not preserve the app identity",
+                ));
+            }
+        };
+        let source_text = source_text.as_str();
+        let dest_text = dest_text.as_str();
+        if let Ok((true, _)) =
+            command_output("/usr/bin/codesign", &["--verify", "--deep", "--strict", source_text])
+            && !matches!(
+                command_output("/usr/bin/codesign", &["--verify", "--deep", "--strict", dest_text]),
+                Ok((true, _))
+            )
+        {
+            let _ = fs::remove_dir_all(&dest);
+            return Err(InstallError::new(
+                InstallErrorKind::Backup,
+                "the previous-version backup signature verification failed",
+            ));
+        }
+        Ok(BackupInfo {
+            version: Some(copied.short_version),
+            bundle_version: Some(copied.bundle_version),
+            path: dest,
+        })
     }
 
     fn current_macos_version() -> Option<(u64, u64, u64)> {
@@ -1388,11 +2000,81 @@ mod macos {
         Ok(())
     }
 
-    /// 校验挂载镜像内的唯一预期 `.app`；只读挂载，不修改内容也不移除 quarantine。
+    fn validate_macos_directory(app: &Path) -> Result<(), InstallError> {
+        let directory = app.join("Contents/MacOS");
+        let entries = fs::read_dir(&directory)
+            .map_err(|error| io_error(error, "list app executables"))?;
+        let expected = [EXPECTED_EXECUTABLE, EXPECTED_CLI];
+        let mut seen = Vec::new();
+        for entry in entries {
+            let entry = entry.map_err(|error| io_error(error, "read app executable entry"))?;
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name == ".DS_Store" {
+                continue;
+            }
+            let metadata = fs::symlink_metadata(entry.path())
+                .map_err(|error| io_error(error, "inspect app executable"))?;
+            if !metadata.file_type().is_file() {
+                return Err(InstallError::new(
+                    InstallErrorKind::BundleIdentity,
+                    format!("Contents/MacOS/{name} is not a regular file"),
+                ));
+            }
+            if !expected.contains(&name.as_str()) {
+                return Err(InstallError::new(
+                    InstallErrorKind::BundleIdentity,
+                    format!("unexpected executable Contents/MacOS/{name}"),
+                ));
+            }
+            seen.push(name);
+        }
+        for name in expected {
+            if !seen.iter().any(|item| item == name) {
+                return Err(InstallError::new(
+                    InstallErrorKind::BundleIdentity,
+                    format!("installer is missing Contents/MacOS/{name}"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn validate_nested_cli_identity(app: &Path, team: &str) -> Result<(), InstallError> {
+        let path = app.join("Contents/MacOS").join(EXPECTED_CLI);
+        let path_text = path.to_string_lossy().into_owned();
+        let (_, details_output) =
+            command_output("/usr/bin/codesign", &["-dv", "--verbose=4", &path_text])?;
+        let details = parse_codesign_details(&details_output);
+        if !details.is_developer_id()
+            || !details.hardened_runtime
+            || details.team() != Some(team)
+        {
+            return Err(InstallError::new(
+                InstallErrorKind::Signature,
+                "nested dshctl signature, Hardened Runtime or team does not match the app",
+            ));
+        }
+        let (_, requirement_output) =
+            command_output("/usr/bin/codesign", &["-d", "-r-", "--verbose=2", &path_text])?;
+        if !requirement_matches_identity(&requirement_output, None, team) {
+            return Err(InstallError::new(
+                InstallErrorKind::Signature,
+                "nested dshctl designated requirement is not bound to the expected team",
+            ));
+        }
+        Ok(())
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    struct VerifiedApp {
+        bundle_version: u64,
+    }
+
+    /// 校验挂载镜像内的唯一预期 `.app`；只读挂载，不修改内容或 xattr。
     fn verify_mounted_app(
         mount_point: &Path,
         candidate: &Candidate,
-    ) -> Result<(), InstallError> {
+    ) -> Result<VerifiedApp, InstallError> {
         let canonical_mount =
             fs::canonicalize(mount_point).map_err(|error| io_error(error, "resolve mount point"))?;
         let entries: Vec<_> = fs::read_dir(&canonical_mount)
@@ -1423,8 +2105,8 @@ mod macos {
                 "app bundle resolves outside the mounted disk image",
             ));
         }
-        let info_json = plist_json(&app_path.join("Contents/Info.plist"))?;
-        let info = parse_bundle_info(&info_json)?;
+        let info = bundle_info_at(&app_path)?;
+        let bundle_version = info.bundle_version;
         let (current_bundle_version, current_identity) = current_bundle_info();
         validate_bundle_info(
             &info,
@@ -1437,6 +2119,7 @@ mod macos {
         let expected = expected_arches(&candidate.asset.arch);
         validate_nested_binary(&app_path, EXPECTED_EXECUTABLE, &expected)?;
         validate_nested_binary(&app_path, EXPECTED_CLI, &expected)?;
+        validate_macos_directory(&app_path)?;
 
         let app_text = app_path.to_string_lossy();
         let (signed, verify_output) = command_output(
@@ -1455,6 +2138,28 @@ mod macos {
         )?;
         let candidate_identity = parse_codesign_details(&details_output);
         validate_candidate_identity(&candidate_identity, current_identity.as_ref())?;
+        let candidate_team = candidate_identity
+            .team()
+            .ok_or_else(|| {
+                InstallError::new(
+                    InstallErrorKind::Signature,
+                    "installer signature has no Developer ID team",
+                )
+            })?
+            .to_owned();
+        let (_, requirement_output) =
+            command_output("/usr/bin/codesign", &["-d", "-r-", "--verbose=2", &app_text])?;
+        if !requirement_matches_identity(
+            &requirement_output,
+            Some(APP_BUNDLE_ID),
+            &candidate_team,
+        ) {
+            return Err(InstallError::new(
+                InstallErrorKind::Signature,
+                "installer designated requirement is not bound to the app identity and team",
+            ));
+        }
+        validate_nested_cli_identity(&app_path, &candidate_team)?;
 
         let (gatekeeper_ok, gatekeeper_output) =
             command_output("/usr/sbin/spctl", &["-a", "-vv", "-t", "exec", &app_text])?;
@@ -1465,11 +2170,7 @@ mod macos {
             ));
         }
         for path in [&app_path, &candidate.path] {
-            let text = path.to_string_lossy();
-            let (stapled, _) = command_output(
-                "/usr/bin/xcrun",
-                &["stapler", "validate", "-v", &text],
-            )?;
+            let stapled = stapler_validate(path)?;
             if !stapled {
                 return Err(InstallError::new(
                     InstallErrorKind::Gatekeeper,
@@ -1477,7 +2178,7 @@ mod macos {
                 ));
             }
         }
-        Ok(())
+        Ok(VerifiedApp { bundle_version })
     }
 
     fn find_device_for_mount(value: &serde_json::Value, mount: &str) -> Option<String> {
@@ -1501,25 +2202,7 @@ mod macos {
     /// 无法从 attach 结果解析设备时，从 `hdiutil info -plist` 中按本次私有挂载点
     /// 反查设备标识，只卸载该设备。
     fn detach_mount_point(mount_path: &Path, scratch: &Path) {
-        let Ok((true, text)) = command_output("/usr/bin/hdiutil", &["info", "-plist"]) else {
-            return;
-        };
-        let Ok(mut file) = tempfile::Builder::new()
-            .prefix(".hdiutil-info-")
-            .tempfile_in(scratch)
-        else {
-            return;
-        };
-        if std::io::Write::write_all(file.as_file_mut(), text.as_bytes()).is_err() {
-            return;
-        }
-        let path_text = file.path().to_string_lossy().into_owned();
-        let Ok((true, json_text)) =
-            command_output("/usr/bin/plutil", &["-convert", "json", "-o", "-", &path_text])
-        else {
-            return;
-        };
-        let Ok(json) = serde_json::from_str::<serde_json::Value>(&json_text) else {
+        let Some(json) = hdiutil_info(scratch) else {
             return;
         };
         let mount = mount_path.to_string_lossy();
@@ -1528,15 +2211,23 @@ mod macos {
         }
     }
 
-    fn mount_read_only(candidate: &Candidate, updates: &Path) -> Result<MountGuard, InstallError> {
+    fn mount_read_only(
+        candidate: &Candidate,
+        updates: &Path,
+    ) -> Result<(MountGuard, VerifiedApp), InstallError> {
         let mount_dir = tempfile::Builder::new()
             .prefix("mount-")
             .tempdir_in(updates)
             .map_err(|error| io_error(error, "create private mount point"))?;
         // 成功后保持挂载与目录，直到用户推出映像；失败时由 guard 清理。
         let mount_path = mount_dir.keep();
-        let mount_path = fs::canonicalize(&mount_path)
-            .map_err(|error| io_error(error, "resolve private mount point"))?;
+        let mount_path = match fs::canonicalize(&mount_path) {
+            Ok(path) => path,
+            Err(error) => {
+                let _ = fs::remove_dir(&mount_path);
+                return Err(io_error(error, "resolve private mount point"));
+            }
+        };
         let plutil_file = tempfile::Builder::new()
             .prefix(".hdiutil-plist-")
             .tempfile_in(updates)
@@ -1619,32 +2310,73 @@ mod macos {
             mount_point: PathBuf::from(image.mount_point),
             keep: false,
         };
-        if let Err(error) = verify_mounted_app(&guard.mount_point, candidate) {
-            drop(guard);
-            return Err(error);
-        }
-        Ok(guard)
+        let verified = match verify_mounted_app(&guard.mount_point, candidate) {
+            Ok(verified) => verified,
+            Err(error) => {
+                drop(guard);
+                return Err(error);
+            }
+        };
+        Ok((guard, verified))
     }
 
     pub fn install_with_finder(candidate: &Candidate) -> Result<(), InstallError> {
-        verify_file_digest(&candidate.path, &candidate.sha256)?;
         let updates = ensure_updates_dir()?;
-        let mut guard = mount_read_only(candidate, &updates)?;
-        let mount_text = guard.mount_point.to_string_lossy().into_owned();
-        let (success, output) = command_output("/usr/bin/open", &["-a", "Finder", &mount_text])?;
-        if !success {
+        let _lock = try_lock_in(&updates)?;
+        let identity_before = file_identity(&candidate.path)?;
+        verify_file_digest(&candidate.path, &candidate.sha256)?;
+        let current = current_app_snapshot()?;
+        let backup = match &current {
+            Some(app) => Some(create_backup(&updates, app)?),
+            None => None,
+        };
+        let (mut guard, verified) = mount_read_only(candidate, &updates)?;
+        let identity_after = file_identity(&candidate.path)?;
+        if identity_before != identity_after {
             drop(guard);
             return Err(InstallError::new(
-                InstallErrorKind::Finder,
-                format!(
-                    "Finder could not open the installer window: {}",
-                    output.trim().chars().take(160).collect::<String>()
-                ),
+                InstallErrorKind::Checksum,
+                "installer file changed while mounting",
             ));
         }
-        // Finder 已打开：保持挂载由用户完成复制并推出。
-        guard.keep = true;
-        Ok(())
+        let transaction = InstallTransaction {
+            target_version: candidate.version().to_owned(),
+            target_bundle_version: Some(verified.bundle_version),
+            previous_version: current.as_ref().map(|app| app.info.short_version.clone()),
+            previous_bundle_version: current.as_ref().map(|app| app.info.bundle_version),
+            backup_path: backup.as_ref().map(|info| info.path.clone()),
+            mount_device: Some(guard.device.clone()),
+            mount_point: Some(guard.mount_point.clone()),
+            handed_off_at: now_epoch(),
+        };
+        if let Err(error) = write_transaction(&updates, &transaction) {
+            drop(guard);
+            return Err(error);
+        }
+        let mount_text = guard.mount_point.to_string_lossy().into_owned();
+        match command_output("/usr/bin/open", &["-a", "Finder", &mount_text]) {
+            Ok((true, _)) => {
+                // Finder 已打开：保持挂载由用户完成复制并推出。
+                guard.keep = true;
+                Ok(())
+            }
+            Ok((false, output)) => {
+                clear_transaction(&updates);
+                drop(guard);
+                Err(InstallError::new(
+                    InstallErrorKind::Finder,
+                    format!(
+                        "Finder could not open the installer window: {}",
+                        output.trim().chars().take(160).collect::<String>()
+                    ),
+                ))
+            }
+            Err(error) => {
+                clear_transaction(&updates);
+                drop(guard);
+                Err(error)
+            }
+        }
     }
 }
 
@@ -1658,6 +2390,44 @@ pub fn install_with_finder(_candidate: &Candidate) -> Result<(), InstallError> {
     Err(InstallError::new(
         InstallErrorKind::Unsupported,
         "in-app installer handoff is only available on macOS",
+    ))
+}
+
+/// 在 Finder 中显示上一版本备份，用户可手动拖回 Applications 恢复旧版。
+#[cfg(target_os = "macos")]
+pub fn reveal_backup_in_finder() -> Result<(), InstallError> {
+    let dir = updates_dir().map_err(|error| {
+        InstallError::new(
+            InstallErrorKind::Io,
+            format!("locate updates directory: {error:#}"),
+        )
+    })?;
+    let Some(backup) = backup_info(&dir) else {
+        return Err(InstallError::new(
+            InstallErrorKind::Io,
+            "no previous-version backup is available",
+        ));
+    };
+    let path_text = backup.path.to_string_lossy().into_owned();
+    let (success, output) =
+        macos::command_output("/usr/bin/open", &["-R", &path_text])?;
+    if !success {
+        return Err(InstallError::new(
+            InstallErrorKind::Finder,
+            format!(
+                "could not reveal the backup in Finder: {}",
+                output.trim().chars().take(160).collect::<String>()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn reveal_backup_in_finder() -> Result<(), InstallError> {
+    Err(InstallError::new(
+        InstallErrorKind::Unsupported,
+        "previous-version backup is only available on macOS",
     ))
 }
 
@@ -1905,6 +2675,15 @@ mod tests {
             macos_version: Some((14, 5, 0)),
         };
         assert!(validate_bundle_info(&info, &ok).is_ok());
+        assert!(validate_bundle_info(
+            &info,
+            &ExpectedApp {
+                version: "0.6.19",
+                current_bundle_version: None,
+                macos_version: Some((14, 0, 0)),
+            }
+        )
+        .is_err());
 
         assert!(validate_bundle_info(
             &info,
@@ -1948,24 +2727,96 @@ mod tests {
         assert!(candidate.is_developer_id());
         assert_eq!(candidate.team(), Some("TEAM123456"));
         assert!(candidate.hardened_runtime);
-        assert!(validate_candidate_identity(&candidate, None).is_ok());
-        assert!(validate_candidate_identity(&candidate, Some(&candidate)).is_ok());
+        let expected = Some("TEAM123456");
+        assert!(validate_candidate_identity_with_expected(&candidate, None, expected).is_ok());
+        assert!(validate_candidate_identity_with_expected(
+            &candidate,
+            Some(&candidate),
+            expected
+        )
+        .is_ok());
+        // 未固定 Team 时，同 Team 的已有安装仍可升级；没有当前 Team 的 ad-hoc
+        // 或无当前安装身份必须 fail-closed，不能跨 Team 迁移。
+        assert!(validate_candidate_identity_with_expected(
+            &candidate,
+            Some(&candidate),
+            None
+        )
+        .is_ok());
+        assert!(validate_candidate_identity_with_expected(&candidate, None, None).is_err());
+        assert!(validate_candidate_identity_with_expected(
+            &candidate,
+            None,
+            Some("OTHERTEAM1")
+        )
+        .is_err());
 
         let mut other_team = parse_codesign_details(&output.replace("TEAM123456", "OTHERTEAM1"));
         other_team.authorities[0] = "Developer ID Application: Example (OTHERTEAM1)".into();
-        assert!(validate_candidate_identity(&other_team, Some(&candidate)).is_err());
+        assert!(validate_candidate_identity_with_expected(
+            &other_team,
+            Some(&candidate),
+            expected
+        )
+        .is_err());
+        assert!(validate_candidate_identity_with_expected(
+            &other_team,
+            Some(&other_team),
+            Some("TEAM123456")
+        )
+        .is_err());
+
+        let mut mismatched_authority = candidate.clone();
+        mismatched_authority.authorities[0] =
+            "Developer ID Application: Example (OTHERTEAM1)".into();
+        assert!(validate_candidate_identity_with_expected(
+            &mismatched_authority,
+            None,
+            expected
+        )
+        .is_err());
 
         let ad_hoc = parse_codesign_details(
             "Identifier=com.bbbond.dsh-desktop\nTeamIdentifier=not set\nSignature=adhoc\n",
         );
         assert!(!ad_hoc.is_developer_id());
-        assert!(validate_candidate_identity(&ad_hoc, None).is_err());
+        assert!(validate_candidate_identity_with_expected(&ad_hoc, None, expected).is_err());
 
         let no_runtime = parse_codesign_details(
             "Identifier=com.bbbond.dsh-desktop\nTeamIdentifier=TEAM123456\nAuthority=Developer ID Application: Example (TEAM123456)\nflags=0x0\n",
         );
         assert!(!no_runtime.hardened_runtime);
-        assert!(validate_candidate_identity(&no_runtime, None).is_err());
+        assert!(validate_candidate_identity_with_expected(&no_runtime, None, expected).is_err());
+    }
+
+    #[test]
+    fn designated_requirement_must_bind_team_and_identifier() {
+        let req = "Executable=/tmp/DSH Connect.app/Contents/MacOS/dsh-desktop\n\
+designated => identifier \"com.bbbond.dsh-desktop\" and anchor apple generic \
+and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ \
+and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ \
+and certificate leaf[subject.OU] = \"TEAM123456\"\n";
+        assert!(requirement_matches_identity(
+            req,
+            Some(APP_BUNDLE_ID),
+            "TEAM123456"
+        ));
+        assert!(requirement_matches_identity(req, None, "TEAM123456"));
+        assert!(!requirement_matches_identity(
+            req,
+            Some(APP_BUNDLE_ID),
+            "OTHERTEAM1"
+        ));
+        assert!(!requirement_matches_identity(
+            req,
+            Some("com.example.other"),
+            "TEAM123456"
+        ));
+        assert!(!requirement_matches_identity(
+            "designated => identifier \"com.bbbond.dsh-desktop\" and anchor apple",
+            Some(APP_BUNDLE_ID),
+            "TEAM123456"
+        ));
     }
 
     #[test]
@@ -1994,33 +2845,6 @@ mod tests {
         assert!(arches_satisfied(&arm_only, &expected_arches("arm64")));
         assert!(!arches_satisfied(&arm_only, &expected_arches("x86_64")));
         assert!(!arches_satisfied(&arm_only, &expected_arches("universal")));
-    }
-
-    #[test]
-    fn sparkle_requires_every_signed_and_replaceable_condition() {
-        let full = SparkleConfig {
-            framework_embedded: true,
-            developer_id_signed: true,
-            notarized: true,
-            appcast_https: true,
-            edsa_public_key: true,
-            app_location_replaceable: true,
-            compatible_device: true,
-        };
-        assert_eq!(choose_install_path(&full), InstallPath::Sparkle);
-        for missing in 0..7 {
-            let mut config = full;
-            match missing {
-                0 => config.framework_embedded = false,
-                1 => config.developer_id_signed = false,
-                2 => config.notarized = false,
-                3 => config.appcast_https = false,
-                4 => config.edsa_public_key = false,
-                5 => config.app_location_replaceable = false,
-                _ => config.compatible_device = false,
-            }
-            assert_eq!(choose_install_path(&config), InstallPath::ManualDmg);
-        }
     }
 
     #[test]
@@ -2053,5 +2877,238 @@ mod tests {
         // created_at 过期 → 候选与记录一并清理。
         assert!(!path.exists());
         assert!(!dir.path().join(PENDING_FILE).exists());
+    }
+
+    fn pending_record(path: &Path, created_at: u64) -> PendingRecord {
+        PendingRecord {
+            version: "0.6.19".into(),
+            tag: "v0.6.19".into(),
+            asset_name: path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .unwrap_or("candidate.dmg")
+                .into(),
+            checksum_name: SHA_NAME.into(),
+            download_url: "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.19/x.dmg"
+                .into(),
+            checksum_url:
+                "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.19/x.dmg.sha256".into(),
+            arch: "universal".into(),
+            sha256: "0".repeat(64),
+            path: path.to_path_buf(),
+            release_url: RELEASE_PAGE.into(),
+            created_at,
+        }
+    }
+
+    #[test]
+    fn hdiutil_info_extracts_mounted_images_and_mount_points() {
+        let json = json!({
+            "images": [{
+                "image-path": "/Users/example/Library/Application Support/DSH Desktop/updates/a.dmg",
+                "system-entities": [
+                    {"dev-entry": "/dev/disk4", "mount-point": ""},
+                    {"dev-entry": "/dev/disk4s1", "mount-point": "/Users/example/Library/Application Support/DSH Desktop/updates/mount-1"}
+                ]
+            }]
+        });
+        let snapshot = parse_hdiutil_info(&json);
+        assert!(snapshot.available);
+        assert!(snapshot.contains_image(Path::new(
+            "/Users/example/Library/Application Support/DSH Desktop/updates/a.dmg"
+        )));
+        assert!(snapshot.contains_mount_point(Path::new(
+            "/Users/example/Library/Application Support/DSH Desktop/updates/mount-1"
+        )));
+        assert!(!snapshot.contains_image(Path::new("/tmp/other.dmg")));
+    }
+
+    #[test]
+    fn cleanup_preserves_mounted_dmg_and_mount_directory() {
+        let dir = tempfile::Builder::new()
+            .prefix("dsh-updates-test-")
+            .tempdir()
+            .unwrap();
+        let dmg = dir.path().join("mounted.dmg");
+        fs::write(&dmg, b"dmg").unwrap();
+        let mount_dir = dir.path().join("mount-active");
+        fs::create_dir(&mount_dir).unwrap();
+        fs::write(
+            dir.path().join(PENDING_FILE),
+            serde_json::to_vec(&pending_record(&dmg, 1)).unwrap(),
+        )
+        .unwrap();
+        let snapshot = MountedSnapshot {
+            available: true,
+            images: vec![dmg.clone()],
+            mount_points: vec![mount_dir.clone()],
+        };
+        cleanup_stale_with_mounts(dir.path(), &snapshot);
+        assert!(dmg.exists(), "mounted disk image must not be deleted");
+        assert!(mount_dir.exists(), "active mount point directory must stay");
+        assert!(!dir.path().join(PENDING_FILE).exists());
+
+        // 不再挂载后，下一轮清理删除过期 DMG 与空 mount 目录。
+        fs::write(
+            dir.path().join(PENDING_FILE),
+            serde_json::to_vec(&pending_record(&dmg, 1)).unwrap(),
+        )
+        .unwrap();
+        cleanup_stale_with_mounts(dir.path(), &MountedSnapshot::default());
+        assert!(!dmg.exists());
+        assert!(!mount_dir.exists());
+    }
+
+    #[test]
+    fn cleanup_keeps_dmg_when_mount_table_is_unavailable() {
+        let dir = tempfile::Builder::new()
+            .prefix("dsh-updates-test-")
+            .tempdir()
+            .unwrap();
+        let dmg = dir.path().join("candidate.dmg");
+        fs::write(&dmg, b"dmg").unwrap();
+        fs::write(
+            dir.path().join(PENDING_FILE),
+            serde_json::to_vec(&pending_record(&dmg, 1)).unwrap(),
+        )
+        .unwrap();
+        let snapshot = MountedSnapshot {
+            available: false,
+            ..MountedSnapshot::default()
+        };
+        cleanup_stale_with_mounts(dir.path(), &snapshot);
+        assert!(dmg.exists(), "unknown mount state must not delete DMG files");
+    }
+
+    #[test]
+    fn candidate_deletion_is_confined_to_updates_directory() {
+        let dir = tempfile::Builder::new()
+            .prefix("dsh-updates-test-")
+            .tempdir()
+            .unwrap();
+        let outside_dir = tempfile::Builder::new()
+            .prefix("dsh-outside-")
+            .tempdir()
+            .unwrap();
+        let inside = dir.path().join("candidate.dmg");
+        let outside = outside_dir.path().join("keep.dmg");
+        fs::write(&inside, b"dmg").unwrap();
+        fs::write(&outside, b"keep").unwrap();
+        let mounts = MountedSnapshot::default();
+        assert!(!remove_candidate_file(dir.path(), &outside, &mounts));
+        assert!(outside.exists());
+        assert!(remove_candidate_file(dir.path(), &inside, &mounts));
+        assert!(!inside.exists());
+    }
+
+    #[test]
+    fn version_reaches_transaction_target_only_when_installed_version_is_at_least_target() {
+        assert!(!version_reaches_transaction("0.6.18", "0.6.19"));
+        assert!(version_reaches_transaction("0.6.19", "0.6.19"));
+        assert!(version_reaches_transaction("v0.6.20", "0.6.19"));
+        assert!(!version_reaches_transaction("not-a-version", "0.6.19"));
+    }
+
+    #[test]
+    fn update_lock_is_exclusive_until_released() {
+        let dir = tempfile::Builder::new()
+            .prefix("dsh-update-lock-")
+            .tempdir()
+            .unwrap();
+        let first = try_lock_in(dir.path()).expect("first lock");
+        assert!(matches!(
+            try_lock_in(dir.path()),
+            Err(InstallError {
+                kind: InstallErrorKind::Busy,
+                ..
+            })
+        ));
+        drop(first);
+        assert!(try_lock_in(dir.path()).is_ok());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn command_output_times_out_and_kills_child() {
+        let error = macos::command_output_timeout(
+            "/bin/sh",
+            &["-c", "sleep 5"],
+            Duration::from_millis(80),
+        )
+        .unwrap_err();
+        assert_eq!(error.kind, InstallErrorKind::Timeout);
+    }
+
+    #[test]
+    fn install_transaction_roundtrips_and_is_cleared() {
+        let dir = tempfile::Builder::new()
+            .prefix("dsh-txn-test-")
+            .tempdir()
+            .unwrap();
+        let transaction = InstallTransaction {
+            target_version: "0.6.19".into(),
+            target_bundle_version: Some(6019),
+            previous_version: Some("0.6.18".into()),
+            previous_bundle_version: Some(6018),
+            backup_path: Some(dir.path().join("backup/DSH Connect.app")),
+            mount_device: Some("/dev/disk9s1".into()),
+            mount_point: Some(dir.path().join("mount-1")),
+            handed_off_at: 123,
+        };
+        write_transaction(dir.path(), &transaction).unwrap();
+        assert_eq!(load_transaction(dir.path()), Some(transaction));
+        clear_transaction(dir.path());
+        assert_eq!(load_transaction(dir.path()), None);
+    }
+
+    #[test]
+    fn startup_reconcile_keeps_candidate_until_new_version_really_runs() {
+        let dir = tempfile::Builder::new()
+            .prefix("dsh-reconcile-test-")
+            .tempdir()
+            .unwrap();
+        let candidate = dir.path().join("DSH-Connect-0.6.19-macos-universal.dmg");
+        fs::write(&candidate, b"dmg").unwrap();
+        let mut record = pending_record(&candidate, now_epoch());
+        record.version = "0.6.19".into();
+        record.asset_name = "DSH-Connect-0.6.19-macos-universal.dmg".into();
+        fs::write(
+            dir.path().join(PENDING_FILE),
+            serde_json::to_vec(&record).unwrap(),
+        )
+        .unwrap();
+        let backup_dir = dir.path().join(BACKUP_DIR).join(BACKUP_APP_NAME);
+        fs::create_dir_all(&backup_dir).unwrap();
+        write_transaction(
+            dir.path(),
+            &InstallTransaction {
+                target_version: "0.6.19".into(),
+                target_bundle_version: Some(6019),
+                previous_version: Some("0.6.18".into()),
+                previous_bundle_version: Some(6018),
+                backup_path: Some(backup_dir.clone()),
+                mount_device: None,
+                mount_point: None,
+                handed_off_at: now_epoch(),
+            },
+        )
+        .unwrap();
+
+        // 旧版本仍在运行：候选、备份与事务都保留，等待用户完成拖入。
+        let before = reconcile_startup_in(dir.path(), "0.6.18");
+        assert!(before.installed_version.is_none());
+        assert!(before.candidate.is_some());
+        assert!(before.backup.is_some());
+        assert!(candidate.exists());
+        assert!(load_transaction(dir.path()).is_some());
+
+        // 新版本真正启动后：确认已更新、清理候选与事务，旧版备份继续保留。
+        let after = reconcile_startup_in(dir.path(), "0.6.19");
+        assert_eq!(after.installed_version.as_deref(), Some("0.6.19"));
+        assert!(after.candidate.is_none());
+        assert!(after.backup.is_some());
+        assert!(!candidate.exists());
+        assert!(load_transaction(dir.path()).is_none());
+        assert!(backup_dir.exists());
     }
 }

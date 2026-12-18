@@ -101,40 +101,47 @@ iOS 不能由应用自行下载 IPA 并覆盖已安装应用。应用只根据�
 
 ### 下载、确认与 Finder 交接
 
-1. 检查通过 `dshctl self check --json`，结果字段与 30 分钟自动检查节流保持不变。只有严格更高版本、可信发布页和匹配的 macOS 资产时显示下载入口；Linux 显示手工安装说明。
-2. 点击「下载并安装」后：独立受限客户端下载 `.sha256` 与 DMG → 校验 SHA-256 → 在应用私有目录（`~/Library/Application Support/DSH Desktop/updates/`）登记待安装记录并进入确认状态。状态包括进度、取消、校验完成确认、加载安装器、交接成功、取消与分类失败。
-3. 用户在确认界面点「立即安装」后进入「正在加载安装器」视图：
-   - 重新核对 DMG 文件 SHA-256。
+1. 检查通过 `dshctl self check --json`，结果字段与 30 分钟自动检查节流保持不变。网页跳转分支的 `derived_assets` 同时推导 `DSH-Connect-<版本>-macos-universal.dmg` 与同名 `.sha256`（与 CLI 包列表一起返回），CLI 单测和 `desktop/tests/fixtures/self-check-v0.6.14.json` 黄金契约测试确保 CLI 输出与桌面端解析/资产选择一致。只有严格更高版本、可信发布页和匹配的 macOS 资产时显示下载入口；Linux 显示手工安装说明。
+2. 点击「下载并安装」后：独立受限客户端下载 `.sha256` 与 DMG → 校验 SHA-256 → 在应用私有目录（`~/Library/Application Support/DSH Desktop/updates/`）登记待安装记录并进入确认状态。状态包括进度、取消、校验完成确认、加载安装器、交接成功、已更新、取消与分类失败。
+3. 下载/校验完成时如果用户已切到其他页面，内容区顶部会显示「安装包已下载并通过校验」入口，可一键回到设置页确认安装；确认仍是设置页内联卡片，不会自动安装或替换。
+4. 用户在确认界面点「立即安装」后进入「正在加载安装器」视图：
+   - 获取更新目录的 `flock` 锁，防止多个桌面实例并发下载/清理/安装交接。
+   - 重新核对 DMG 文件 SHA-256，并记录文件身份（dev/ino/len/mtime），挂载后再核对一次以缩小替换窗口。
+   - 在挂载/打开 Finder 前备份当前已安装的 `DSH Connect.app` 到 `updates/backup/DSH Connect.app`（`ditto` 保留内容/权限；校验 Bundle ID/版本与当前应用一致；当前应用签名有效时也校验备份的 `codesign --verify --deep --strict`）。备份失败则停止交接，当前应用不变。
    - 以 `hdiutil attach -readonly -nobrowse -noautoopen -plist -mountpoint <私有挂载点>` 只读挂载，解析结构化 plist 结果获得本次挂载的设备与目录，不按名称猜测或卸载其他挂载。
-   - 校验镜像内唯一预期 `DSH Connect.app`（规范路径位于挂载根目录且只有一个 `.app`）、`CFBundleIdentifier`、`CFBundleShortVersionString` 与发布版本一致、`CFBundleVersion` 严格大于当前安装、`LSMinimumSystemVersion` 不高于当前 macOS、主可执行文件为 `dsh-desktop`、嵌套可执行文件 `dsh-desktop` 与 `dshctl` 都是签名覆盖范围内的普通可执行文件且架构与资产匹配（Universal 同时含 arm64 与 x86_64，单架构只含对应架构）。
-   - `codesign --verify --deep --strict`；`codesign -dv` 必须为 Developer ID Application 签名、启用 Hardened Runtime、Team 与当前安装一致（旧 ad hoc 安装可迁移到可信 Developer ID 安装，但仍要求候选具备 Developer ID 与公证）。
-   - `spctl -a -vv -t exec` 必须为 `Notarized Developer ID`；`xcrun stapler validate` 校验应用与 DMG 的装订票据。保持 quarantine 属性，不删除、不就地改写应用内容。
-   - 校验通过后以 `open -a Finder <挂载点>` 打开 Finder 安装窗口；只有 Finder 打开成功才设置交接成功并退出桌面进程。挂载保持可用，用户把应用拖入 Applications 并在复制完成后自行推出磁盘映像。
-   - 用户取消、挂载失败、校验失败或 Finder 无法打开时，当前应用继续运行；失败时只卸载本次解析出的挂载设备并删除私有挂载目录，显示可重试错误或可信发布页。
-   - 交接后退出使用 GPUI 正常退出路径（包含菜单栏驻留模式），不会执行 `dshctl stop`，已运行的 DSH 网关、连接资料与工作区文件保持可用。同一应用实例同时只允许一个安装交接。
-4. 取消下载或丢弃已校验候选会删除候选文件与待安装记录；超过 24 小时的待安装候选和临时文件在启动/下次更新时清理。启动时若待安装版本已被当前安装版本达到，也会清理记录。
+   - 校验镜像内唯一预期 `DSH Connect.app`（规范路径位于挂载根目录且只有一个 `.app`）、`Contents/Info.plist` 为普通文件（不跟随符号链接）、`CFBundleIdentifier`、`CFBundleShortVersionString` 与发布版本一致、`CFBundleVersion` 严格大于当前安装（无法读取当前 build 时 fail-closed）、`LSMinimumSystemVersion` 不高于当前 macOS、主可执行文件为 `dsh-desktop`、`Contents/MacOS` 仅包含 `dsh-desktop` 与 `dshctl` 两个普通可执行文件且架构与资产匹配（Universal 同时含 arm64 与 x86_64，单架构只含对应架构）。
+   - `codesign --verify --deep --strict`；`codesign -dv` 必须为 Developer ID Application 签名、启用 Hardened Runtime、authority 中的团队与 `TeamIdentifier` 一致。发行构建通过编译期 `DSH_EXPECTED_TEAM_ID` 固定期望 Team：候选、当前已安装应用（若已有 Team）与嵌套 `dshctl` 的 Team 都必须等于该值；未固定 Team 时只允许当前同 Team 升级，ad-hoc 旧安装跨 Team 迁移 fail-closed 并提示手工安装。应用与嵌套 `dshctl` 的 designated requirement（`codesign -d -r-`）都必须含 `anchor apple generic`、应用 Bundle ID（应用自身）和固定 Team 的 `subject.OU`。
+   - `spctl -a -vv -t exec` 必须为 `Notarized Developer ID`；调用 `/usr/bin/stapler`（缺失时回退 `xcrun stapler`）校验应用与 DMG 的装订票据；工具缺失归类为“缺少校验工具（需安装 Xcode Command Line Tools）”，不会误报为未公证。不修改/删除 xattr；内部 ureq 下载不会附加浏览器 quarantine 属性，安全性由 SHA-256、签名/Team/designated requirement、Hardened Runtime、公证装订与 Gatekeeper 共同保证。
+   - 写入 `updates/install-transaction.json`（目标版本/构建号、上一版本/构建号、备份路径、挂载设备/挂载点、交接时间）后再以 `open -a Finder <挂载点>` 打开 Finder 安装窗口；只有 Finder 打开成功才设置交接成功并退出桌面进程，失败时清理事务并按设备标识卸载本次挂载。挂载保持可用，用户把应用拖入 Applications 并在复制完成后自行推出磁盘映像。
+   - 外部系统命令（`hdiutil`/`codesign`/`plutil`/`lipo`/`spctl`/`open`/`stapler`）有超时（30s；备份 `ditto` 180s），超时/工具缺失/失败都有分类提示，避免 UI 永久停在加载状态。
+   - 用户取消、备份失败、挂载失败、校验失败或 Finder 无法打开时，当前应用继续运行；失败时只卸载本次解析出的挂载设备并删除私有挂载目录，显示可重试错误或可信发布页。
+   - 交接后退出使用 GPUI 正常退出路径（包含菜单栏驻留模式），不会执行 `dshctl stop`，已运行的 DSH 网关、连接资料与工作区文件保持可用。同一应用实例同时只允许一个安装交接，跨实例通过更新目录 `flock` 串行化。
+5. 取消下载或丢弃已校验候选会删除候选文件与待安装记录；超过 24 小时的待安装候选和临时文件在启动/下次更新时清理，但清理只允许删除 updates 目录内通过文件名/父目录校验的文件，跳过仍被 `hdiutil` 挂载的 DMG，并清理未挂载的空 `mount-*` 目录。启动时 `reconcile_startup` 读取安装事务与当前实际版本：达到目标版本才显示「已更新并成功启动」并清理待安装候选与事务；未达到时保留候选与旧版备份供重试。旧版备份保留到下一次升级覆盖或用户手动删除，设置页提供「在 Finder 中显示旧版备份」。
 
 ### macOS 发布包（Developer ID、公证与构建号）
 
 `desktop/package-macos.sh` 保持 Universal 默认与 `DSH_MACOS_ARCH=arm64|x86_64` 单架构选项，并补齐：
 
-- `CFBundleVersion` 单调递增：`major * 1_000_000 + minor * 1_000 + patch`（例如 0.6.18 → 6018），不再固定为 1。
+- `CFBundleVersion` 单调递增：`major * 1_000_000 + minor * 1_000 + patch`（例如 0.6.18 → 6018），不再固定为 1；脚本拒绝预发布版本以及 `minor`/`patch >= 1000`，避免 `0.6.1000` 与 `0.7.0` 或 `0.6.18-rc.1` 与 `0.6.18` 碰撞。
 - 先用 Developer ID 签名 `Contents/MacOS/dshctl` 与整个 `.app`（`--options runtime --timestamp` 启用 Hardened Runtime，由内向外嵌套签名），再 `codesign --verify --deep --strict`。
 - 发行环境变量：
   - `DSH_CODE_SIGN_IDENTITY="Developer ID Application: …"`（不设置为 ad hoc，仅本地调试/旧包）。
+  - `DSH_EXPECTED_TEAM_ID=<10 位 Apple Team ID>`：Developer ID 构建必须设置，脚本把它作为编译期环境变量传给 `cargo build`，并在签名后核对应用实际 `TeamIdentifier` 与 designated requirement 的 `subject.OU` 均等于该值。
   - `DSH_NOTARY_PROFILE=<notarytool keychain profile>`；脚本先压缩 `.app` 提交公证并 staple/validate 应用与 `spctl` 评估，再生成 DMG 提交公证、staple、validate 与 `spctl --type open` 评估。Developer ID 签名但未提供 profile 且未设置 `DSH_SKIP_NOTARIZATION=1` 时脚本直接失败。
-- 最终核对：DMG 内完整 `.app` 存在、两架构二进制齐全、签名有效；生成 `.sha256` 后立即 `shasum -a 256 -c` 校验。
+- 最终核对：DMG 内完整 `.app` 存在、两架构二进制齐全、签名有效；公证构建还对挂载内 `.app` 执行 `stapler validate` 与 `spctl --assess --type execute`（与运行时检查一致）；生成 `.sha256` 后立即 `shasum -a 256 -c` 校验。
 - 当前公开仓库的已发布安装包仍是 ad hoc 签名、未公证；这类候选会被应用内校验拒绝并保留发布说明入口。旧 ad hoc 安装首次迁移需由用户手工安装一次 Developer ID 签名并公证的 DMG，之后应用内手工交接路径才可用。
 
 ### Sparkle 2 评估（当前未启用）
 
-首期未内嵌 Sparkle 2 框架、没有签名 appcast 与 EdDSA 公钥，也没有可验证的 Developer ID 公证预发行包，因此应用始终走上面的手工 DMG + Finder 路径；`self_install::choose_install_path` 只有在框架已嵌入、Developer ID 签名、公证、HTTPS appcast、EdDSA 公钥、目标位置可替换且设备兼容全部满足时才选择 Sparkle。详细启用条件与待验证项见 [Sparkle 2 评估](sparkle-evaluation.md)。
+首期未内嵌 Sparkle 2 框架、没有签名 appcast 与 EdDSA 公钥，也没有可验证的 Developer ID 公证预发行包，因此应用始终走上面的手工 DMG + Finder 路径，代码中不再保留未接线的 Sparkle 条件门死代码。详细启用条件与待验证项见 [Sparkle 2 评估](sparkle-evaluation.md)。
 
 ### 失败恢复
 
 - 下载/校验失败：删除候选与临时文件，保留当前应用与数据，可重试下载或打开发布页。
-- 挂载/身份/签名/Gatekeeper/Finder 失败：当前应用继续运行；挂载失败时按设备标识卸载本次挂载；身份/签名/公证失败会删除不可信候选，只能从可信发布页重新获取。
-- 交接成功后不自动删除挂载，用户完成拖入 Applications 后自行推出；替换与回退由 Finder/用户在 Applications 中完成，旧版本可从可信发布页重新下载安装，连接库与工作区不受安装影响。
+- 备份失败/挂载/身份/签名/Gatekeeper/工具缺失/Finder 失败：当前应用继续运行；挂载失败时按设备标识卸载本次挂载；身份/签名/公证失败会删除不可信候选，只能从可信发布页重新获取；备份失败时不进入挂载/交接。
+- 交接成功后不自动删除挂载，用户完成拖入 Applications 后自行推出；新版启动后核对事务目标版本。旧版备份保存在 `~/Library/Application Support/DSH Desktop/updates/backup/DSH Connect.app`，设置页「在 Finder 中显示旧版备份」可定位。
+- **手动恢复上一版本步骤**：退出（或强制退出）异常的新版应用 → 在设置页点击「在 Finder 中显示旧版备份」，或在 Finder 中打开上述备份路径 → 把 `DSH Connect.app` 拖入 `/Applications` 并选择替换 → 打开旧版确认可用；若备份不可用，从 GitHub Release 发布页重新下载旧版本 DMG 并校验 `.sha256` 后手工安装。连接库、凭据与工作区文件位于应用数据目录，不随应用包替换删除，但降级后新版本写入的不兼容数据可能无法被旧版读取。
+- 若已交接但用户尚未完成拖入复制：重启旧版时仍会看到待安装候选与备份，可再次点「立即安装」重新打开 Finder 或放弃候选。
 - 发布与实测（任务 4.1、4.3、4.4）需要真实 Developer ID 证书、公证账号与签名预发行包：在本机缺少这些发行凭据时只能验证脚本语法与纯逻辑单测，签名、公证、Gatekeeper 覆盖升级、菜单栏驻留退出与运行中网关回归需在发行环境完成。
 
 ## Linux 桌面端
