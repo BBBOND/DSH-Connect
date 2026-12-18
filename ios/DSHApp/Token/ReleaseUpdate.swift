@@ -27,6 +27,37 @@ struct ReleaseUpdate: Equatable {
         return ReleaseUpdate(tag: response.tag_name, page: response.html_url)
     }
 
+    static func validateOfficialURL(_ url: URL, channel: OfficialReleaseChannel) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == channel.host,
+              url.user == nil, url.password == nil,
+              url.port == nil || url.port == 443,
+              url.fragment == nil,
+              !url.path.isEmpty, url.path != "/" else { return false }
+        return true
+    }
+
+    /// 按当前安装版本与构建渠道决定更新动作；源码版只给发布说明与重新签名指引。
+    static func action(current: String, release: ReleaseUpdate, distribution: ReleaseDistribution) -> ReleaseUpdateAction {
+        guard isNewer(release.tag, than: current) else { return .upToDate }
+        switch distribution {
+        case .source:
+            return .sourceInstructions(tag: release.tag, page: release.page)
+        case .appStore(let url):
+            if let url, validateOfficialURL(url, channel: .appStore) {
+                return .openChannel(channel: .appStore, url: url)
+            }
+            return .channelUnavailable(channel: .appStore)
+        case .testFlight(let url):
+            if let url, validateOfficialURL(url, channel: .testFlight) {
+                return .openChannel(channel: .testFlight, url: url)
+            }
+            return .channelUnavailable(channel: .testFlight)
+        case .unavailable:
+            return .channelUnavailable(channel: nil)
+        }
+    }
+
     static func latest(configuration: URLSessionConfiguration? = nil) async throws -> ReleaseUpdate {
         let config = configuration ?? URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil; config.urlCredentialStorage = nil
@@ -46,6 +77,61 @@ struct ReleaseUpdate: Equatable {
         }
         return try parse(data)
     }
+}
+
+
+enum OfficialReleaseChannel: Equatable {
+    case appStore
+    case testFlight
+
+    var host: String {
+        switch self {
+        case .appStore: return "apps.apple.com"
+        case .testFlight: return "testflight.apple.com"
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .appStore: return "App Store"
+        case .testFlight: return "TestFlight"
+        }
+    }
+}
+
+/// 构建固定的发行渠道配置（来自 Info.plist `DSHUpdateChannel` / `DSHUpdateChannelURL`）。
+enum ReleaseDistribution: Equatable {
+    case source
+    case appStore(URL?)
+    case testFlight(URL?)
+    case unavailable
+
+    static func current(info: [String: Any] = Bundle.main.infoDictionary ?? [:]) -> ReleaseDistribution {
+        let raw = (info["DSHUpdateChannel"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased() ?? ""
+        if raw.isEmpty || raw == "source" { return .source }
+        let urlText = (info["DSHUpdateChannelURL"] as? String)?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let candidate = URL(string: urlText)
+        switch raw {
+        case "appstore", "app-store", "app_store":
+            let url = candidate.flatMap { ReleaseUpdate.validateOfficialURL($0, channel: .appStore) ? $0 : nil }
+            return .appStore(url)
+        case "testflight", "test-flight", "test_flight":
+            let url = candidate.flatMap { ReleaseUpdate.validateOfficialURL($0, channel: .testFlight) ? $0 : nil }
+            return .testFlight(url)
+        default:
+            return .unavailable
+        }
+    }
+}
+
+enum ReleaseUpdateAction: Equatable {
+    case upToDate
+    case sourceInstructions(tag: String, page: URL)
+    case openChannel(channel: OfficialReleaseChannel, url: URL)
+    case channelUnavailable(channel: OfficialReleaseChannel?)
 }
 
 private final class ReleaseDelegate: NSObject, URLSessionTaskDelegate {

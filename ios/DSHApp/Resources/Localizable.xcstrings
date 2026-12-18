@@ -5474,6 +5474,193 @@
           }
         }
       }
+    },
+    "发现新版本 %@，可查看源码发布说明及重新签名安装指引。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %@ is available. See the source release notes and re-signing instructions."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发现新版本 %@，可查看源码发布说明及重新签名安装指引。"
+          }
+        }
+      }
+    },
+    "发现新版本 %@，请通过 %@ 更新。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %@ is available. Update through %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发现新版本 %@，请通过 %@ 更新。"
+          }
+        }
+      }
+    },
+    "发现新版本 %@，但当前构建的更新渠道不可用，请查看发布说明。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version %@ is available, but this build's update channel is unavailable. See the release notes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发现新版本 %@，但当前构建的更新渠道不可用，请查看发布说明。"
+          }
+        }
+      }
+    },
+    "当前构建未配置可用的 %@ 入口，请查看发布说明。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build has no usable %@ entry configured. See the release notes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前构建未配置可用的 %@ 入口，请查看发布说明。"
+          }
+        }
+      }
+    },
+    "前往 %@": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往 %@"
+          }
+        }
+      }
+    },
+    "源码版重新签名安装说明": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Re-signing and installing a source build"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源码版重新签名安装说明"
+          }
+        }
+      }
+    },
+    "源码版不提供应用内 IPA 安装。请使用与当前安装相同的 Apple Team、Bundle ID（com.bbbond.dshapp）、App Group、Keychain 访问组、entitlements 以及 Share Extension、PacketTunnel 配置重新签名并安装新版本；从另一身份重签不会保留原有连接数据与凭据，需要重新绑定。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source builds do not install IPAs in the app. Re-sign the new build with the same Apple Team, Bundle ID (com.bbbond.dshapp), App Group, Keychain access group, entitlements, Share Extension and PacketTunnel configuration as the installed app. Re-signing with a different identity does not preserve saved connections or credentials; you will need to bind again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源码版不提供应用内 IPA 安装。请使用与当前安装相同的 Apple Team、Bundle ID（com.bbbond.dshapp）、App Group、Keychain 访问组、entitlements 以及 Share Extension、PacketTunnel 配置重新签名并安装新版本；从另一身份重签不会保留原有连接数据与凭据，需要重新绑定。"
+          }
+        }
+      }
+    },
+    "iOS 源码版更新需要重新签名安装。深浅及着色图标跟随系统主屏幕设置。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source-build iOS updates require re-signing and reinstalling. Light, dark and tinted icons follow the Home Screen setting."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "iOS 源码版更新需要重新签名安装。深浅及着色图标跟随系统主屏幕设置。"
+          }
+        }
+      }
+    },
+    "此构建通过 %@ 提供更新。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Updates for this build are provided through %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此构建通过 %@ 提供更新。"
+          }
+        }
+      }
+    },
+    "源码": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "源码"
+          }
+        }
+      }
+    },
+    "未知渠道": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unknown channel"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未知渠道"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

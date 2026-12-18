@@ -31,6 +31,85 @@ struct ReleaseUpdateTests {
         #expect(throws: (any Error).self) { try ReleaseUpdate.parse(json("https://evil.example/BBBOND/DSH-Connect/releases/tag/v1.0.0")) }
         #expect(throws: (any Error).self) { try ReleaseUpdate.parse(json("https://github.com/other/repo/releases/tag/v1.0.0")) }
     }
+    @Test func sourceBuildOnlyOffersReleaseNotesAndResignHelp() {
+        let release = ReleaseUpdate(tag: "v0.6.19", page: URL(string: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.19")!)
+        let current = ReleaseUpdateAction.sourceInstructions(tag: "v0.6.19", page: release.page)
+        #expect(ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .source) == current)
+        #expect(ReleaseUpdate.action(current: "0.6.19", release: release, distribution: .source) == .upToDate)
+        #expect(ReleaseUpdate.action(current: "0.7.0", release: release, distribution: .source) == .upToDate)
+
+        let info: [String: Any] = [:]
+        #expect(ReleaseDistribution.current(info: info) == .source)
+        #expect(ReleaseDistribution.current(info: ["DSHUpdateChannel": "source"]) == .source)
+    }
+
+    @Test func configuredOfficialChannelsOpenTheirStoreEntry() {
+        let release = ReleaseUpdate(tag: "v0.6.19", page: URL(string: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.19")!)
+        let appStore = URL(string: "https://apps.apple.com/app/id1234567890")!
+        #expect(ReleaseUpdate.validateOfficialURL(appStore, channel: .appStore))
+        #expect(
+            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .appStore(appStore))
+                == .openChannel(channel: .appStore, url: appStore)
+        )
+        let testFlight = URL(string: "https://testflight.apple.com/join/abcdef")!
+        #expect(ReleaseUpdate.validateOfficialURL(testFlight, channel: .testFlight))
+        #expect(
+            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .testFlight(testFlight))
+                == .openChannel(channel: .testFlight, url: testFlight)
+        )
+        // 返回或重启后已安装版本达到发布版本即视为已更新。
+        #expect(ReleaseUpdate.action(current: "0.6.19", release: release, distribution: .appStore(appStore)) == .upToDate)
+    }
+
+    @Test func invalidChannelURLsAreUnavailableAndNeverOpen() {
+        let release = ReleaseUpdate(tag: "v0.6.19", page: URL(string: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.19")!)
+        for url in [
+            "http://apps.apple.com/app/id123",
+            "https://evil.example/app/id123",
+            "https://apps.apple.com:8443/app/id123",
+            "https://user@apps.apple.com/app/id123",
+            "https://apps.apple.com/",
+            "https://apps.apple.com/app/id123#tab",
+        ] {
+            let parsed = URL(string: url)!
+            #expect(!ReleaseUpdate.validateOfficialURL(parsed, channel: .appStore), "\(url)")
+        }
+        #expect(!ReleaseUpdate.validateOfficialURL(URL(string: "https://apps.apple.com/app/id1")!, channel: .testFlight))
+        #expect(!ReleaseUpdate.validateOfficialURL(URL(string: "https://testflight.apple.com/join/x")!, channel: .appStore))
+        #expect(
+            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .appStore(nil))
+                == .channelUnavailable(channel: .appStore)
+        )
+        #expect(
+            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .testFlight(nil))
+                == .channelUnavailable(channel: .testFlight)
+        )
+        #expect(
+            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .unavailable)
+                == .channelUnavailable(channel: nil)
+        )
+        // Info.plist 配置解析：有效官方入口、缺失/非法入口与未知渠道。
+        #expect(
+            ReleaseDistribution.current(info: [
+                "DSHUpdateChannel": "appstore",
+                "DSHUpdateChannelURL": "https://apps.apple.com/app/id1",
+            ]) == .appStore(URL(string: "https://apps.apple.com/app/id1")!)
+        )
+        #expect(
+            ReleaseDistribution.current(info: [
+                "DSHUpdateChannel": "appstore",
+                "DSHUpdateChannelURL": "https://evil.example/app",
+            ]) == .appStore(nil)
+        )
+        #expect(
+            ReleaseDistribution.current(info: [
+                "DSHUpdateChannel": "testflight",
+                "DSHUpdateChannelURL": "https://testflight.apple.com/join/abc",
+            ]) == .testFlight(URL(string: "https://testflight.apple.com/join/abc")!)
+        )
+        #expect(ReleaseDistribution.current(info: ["DSHUpdateChannel": "unknown"]) == .unavailable)
+    }
+
     @Test func diagnosticsContainNoConnectionDataInputs() {
         let report = AppDiagnostics.report(version: "1", system: "27", device: "iPhone", network: "Wi-Fi", count: 2)
         #expect(report.contains("已保存连接数：2") || report.contains("Saved connections: 2"))

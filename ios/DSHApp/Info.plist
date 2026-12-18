@@ -25,6 +25,10 @@
 	<string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>DSHUpdateChannel</key>
+	<string>$(DSH_UPDATE_CHANNEL)</string>
+	<key>DSHUpdateChannelURL</key>
+	<string>$(DSH_UPDATE_CHANNEL_URL)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<false/>
 	<key>NSAppTransportSecurity</key>

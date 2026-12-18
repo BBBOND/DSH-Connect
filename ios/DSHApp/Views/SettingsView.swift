@@ -17,7 +17,8 @@ struct SettingsView: View {
     @State private var diagnosticNotice: String?
     @State private var checkingUpdate = false
     @State private var updateMessage: String?
-    @State private var releasePage: URL?
+    @State private var release: ReleaseUpdate?
+    @State private var updateAction: ReleaseUpdateAction?
     @State private var repository = ProfileRepository.shared
     @State private var errorText: String?
     @State private var confirmClearAll = false
@@ -121,9 +122,41 @@ struct SettingsView: View {
                 Button(checkingUpdate ? String(localized: "正在检查…") : String(localized: "检查更新")) { checkUpdate() }
                     .disabled(checkingUpdate).accessibilityIdentifier("checkUpdate")
                 if let updateMessage { Text(updateMessage).font(.footnote).foregroundStyle(.secondary) }
-                if let releasePage { Link(String(localized: "查看发布说明"), destination: releasePage) }
-                Text(String(localized: "iOS 更新需要重新签名安装。深浅及着色图标跟随系统主屏幕设置。"))
-                    .font(.footnote).foregroundStyle(.secondary)
+                if let release {
+                    switch updateAction {
+                    case .sourceInstructions(_, let page):
+                        Link(String(localized: "查看发布说明"), destination: page)
+                            .accessibilityIdentifier("releasePageLink")
+                    case .openChannel(let channel, let url):
+                        Button(String(localized: "前往 \(channel.displayName)")) {
+                            UIApplication.shared.open(url)
+                        }
+                        .accessibilityIdentifier("openUpdateChannel")
+                    case .channelUnavailable(let channel):
+                        if let channel {
+                            Text(String(localized: "当前构建未配置可用的 \(channel.displayName) 入口，请查看发布说明。"))
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+                        Link(String(localized: "查看发布说明"), destination: release.page)
+                            .accessibilityIdentifier("releasePageLink")
+                    default:
+                        EmptyView()
+                    }
+                }
+                if case .source = ReleaseDistribution.current() {
+                    DisclosureGroup(String(localized: "源码版重新签名安装说明")) {
+                        Text(String(localized: "源码版不提供应用内 IPA 安装。请使用与当前安装相同的 Apple Team、Bundle ID（com.bbbond.dshapp）、App Group、Keychain 访问组、entitlements 以及 Share Extension、PacketTunnel 配置重新签名并安装新版本；从另一身份重签不会保留原有连接数据与凭据，需要重新绑定。"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                    .accessibilityIdentifier("sourceInstallHelp")
+                    Text(String(localized: "iOS 源码版更新需要重新签名安装。深浅及着色图标跟随系统主屏幕设置。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    Text(String(localized: "此构建通过 \(distributionName) 提供更新。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
             }
 
             if let errorText {
@@ -137,7 +170,13 @@ struct SettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await refreshUsage() }
         .task { for await status in AppDiagnostics.networkUpdates() { network = status } }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { permissionEpoch += 1 } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                permissionEpoch += 1
+                // 返回应用或重启后按实际安装版本重新判断更新结果。
+                refreshInstalledVersion()
+            }
+        }
         .confirmationDialog(String(localized: "清理全部网页数据？"), isPresented: $confirmClearAll, titleVisibility: .visible) {
             Button(String(localized: "清理"), role: .destructive) { clearAll() }
             Button(String(localized: "取消"), role: .cancel) {}
@@ -150,18 +189,50 @@ struct SettingsView: View {
         "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "-") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "-"))"
     }
 
+    private var distributionName: String {
+        switch ReleaseDistribution.current() {
+        case .source: return String(localized: "源码")
+        case .appStore: return "App Store"
+        case .testFlight: return "TestFlight"
+        case .unavailable: return String(localized: "未知渠道")
+        }
+    }
+
+    private func present(release: ReleaseUpdate) {
+        let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
+        let action = ReleaseUpdate.action(current: current, release: release, distribution: ReleaseDistribution.current())
+        self.release = release
+        updateAction = action
+        switch action {
+        case .upToDate:
+            updateMessage = String(localized: "当前未发现更新的稳定版本。")
+        case .sourceInstructions(let tag, _):
+            updateMessage = String(localized: "发现新版本 \(tag)，可查看源码发布说明及重新签名安装指引。")
+        case .openChannel(let channel, _):
+            updateMessage = String(localized: "发现新版本 \(release.tag)，请通过 \(channel.displayName) 更新。")
+        case .channelUnavailable:
+            updateMessage = String(localized: "发现新版本 \(release.tag)，但当前构建的更新渠道不可用，请查看发布说明。")
+        }
+    }
+
+    private func refreshInstalledVersion() {
+        guard let release else { return }
+        present(release: release)
+    }
+
     private func checkUpdate() {
         guard !checkingUpdate else { return }
-        checkingUpdate = true; releasePage = nil
+        checkingUpdate = true
         Task { @MainActor in
             defer { checkingUpdate = false }
             do {
-                let release = try await ReleaseUpdate.latest()
-                let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
-                let newer = ReleaseUpdate.isNewer(release.tag, than: current)
-                updateMessage = newer ? String(localized: "发现新版本 \(String(describing: release.tag))，可查看源码发布说明。") : String(localized: "当前未发现更新的稳定版本。")
-                releasePage = release.page
-            } catch { updateMessage = String(localized: "检查失败，请确认网络后重试。") }
+                let latest = try await ReleaseUpdate.latest()
+                present(release: latest)
+            } catch {
+                release = nil
+                updateAction = nil
+                updateMessage = String(localized: "检查失败，请确认网络后重试。")
+            }
         }
     }
 

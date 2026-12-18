@@ -19,6 +19,8 @@ settings:
     VPN_KEYCHAIN_GROUP: $(AppIdentifierPrefix)com.bbbond.dshapp.vpn
     MARKETING_VERSION: "0.6.18"
     CURRENT_PROJECT_VERSION: "18"
+    DSH_UPDATE_CHANNEL: source
+    DSH_UPDATE_CHANNEL_URL: ""
 targets:
   DSHApp:
     type: application
@@ -56,6 +58,8 @@ targets:
         CFBundleLocalizations: [en, zh-Hans]
         SharedKeychainGroup: $(SHARED_KEYCHAIN_GROUP)
         VPNKeychainGroup: $(VPN_KEYCHAIN_GROUP)
+        DSHUpdateChannel: $(DSH_UPDATE_CHANNEL)
+        DSHUpdateChannelURL: $(DSH_UPDATE_CHANNEL_URL)
         NSLocalNetworkUsageDescription: 连接你配置的本地 DSH Web 服务。
         NSCameraUsageDescription: 扫描启动二维码，或允许可信 DSH 网页使用摄像头。
         NSMicrophoneUsageDescription: 允许当前连接的可信 DSH 网页使用麦克风。
