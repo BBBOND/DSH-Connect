@@ -33,6 +33,8 @@ jobs:
         run: cargo build --locked --manifest-path cli/Cargo.toml
       - name: Test staged DSH update
         run: python3 cli/tests/update_runtime.py cli/target/debug/dshctl
+      - name: Test remote DSH update gateway
+        run: python3 cli/tests/update_gateway.py cli/target/debug/dshctl
       - name: Test desktop input guard
         run: node desktop/tests/input_guard.test.mjs
       - name: Install Xcode libclang (macOS desktop bindgen)
