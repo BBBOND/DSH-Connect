@@ -4,7 +4,8 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['.github/workflows/desktop-linux.yml']
+    tags: ['desktop-v*']
+    paths: ['.github/workflows/desktop-linux.yml', 'scripts/verify-release.py']
 
 jobs:
   package:
@@ -25,6 +26,14 @@ jobs:
           git fetch --no-tags --depth=1 "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_SHA"
           git checkout --detach FETCH_HEAD
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Verify component tag version
+        if: startsWith(github.ref, 'refs/tags/desktop-v')
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="${GITHUB_REF_NAME#desktop-v}"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Desktop tag must be desktop-vX.Y.Z (got ${GITHUB_REF_NAME})" >&2; exit 1; }
+          python3 scripts/verify-release.py --component desktop --tag "${GITHUB_REF_NAME}" --version "${version}" --repo . --commit "${GITHUB_SHA}" --source-only
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
@@ -45,6 +54,11 @@ jobs:
         run: |
           set -euo pipefail
           version="$(awk -F '"' '/^version[[:space:]]*=/ { print $2; exit }' desktop/Cargo.toml)"
+          cli_version="$(awk -F '"' '/^version[[:space:]]*=/ { print $2; exit }' cli/Cargo.toml)"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            test "${GITHUB_REF_NAME}" = "desktop-v${version}"
+          fi
+          test "$(cli/target/release/dshctl --version)" = "dshctl ${cli_version}"
           name="DSH-Connect-${version}-linux-${ARCH}"
           mkdir -p "dist/${name}"
           install -m 755 cli/target/release/dshctl "dist/${name}/dshctl"
@@ -53,7 +67,10 @@ jobs:
           cp cli/README.md "dist/${name}/README-cli.md"
           cp THIRD_PARTY_NOTICES.md LICENSE "dist/${name}/"
           tar -C dist -czf "dist/${name}.tar.gz" "${name}"
-          (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256")
+          expected_members="$(printf '%s\n' "${name}" "${name}/dshctl" "${name}/dsh-desktop" "${name}/LICENSE" "${name}/README-cli.md" "${name}/README-desktop.md" "${name}/THIRD_PARTY_NOTICES.md" | sort)"
+          actual_members="$(tar -tzf "dist/${name}.tar.gz" | sed 's#/$##' | sort -u)"
+          test "${actual_members}" = "${expected_members}"
+          (cd dist && sha256sum "${name}.tar.gz" > "${name}.tar.gz.sha256" && sha256sum -c "${name}.tar.gz.sha256")
           ls -l dist
         env:
           ARCH: ${{ matrix.arch }}

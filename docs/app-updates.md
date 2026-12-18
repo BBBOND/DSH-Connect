@@ -2,17 +2,35 @@
 
 本文记录 Android、iOS 与桌面端（macOS / Linux）的应用本体更新规则、发行资产约定和手工恢复说明。版本检查只读取发布元数据；**只有用户主动点击下载后才会产生安装候选**，校验失败保留原版本与用户数据。
 
-## 发行资产约定
+## 组件发布与版本发现（0.7.0 起）
 
-所有客户端更新资产来自固定仓库 `BBBOND/DSH-Connect` 的 GitHub Release。`dshctl self check --json` 的字段保持兼容：`current`、`latest`、`available`、`release_url`、`assets`。
+从 0.7.0 起，DSH Connect 在同一仓库按组件分别发布 tag 与 GitHub Release，四个组件本次均为稳定版 `0.7.0`：
+
+| 组件 | 0.7.0 Tag / Release | 版本/构建号 | 发布资产（均需同名 `.sha256`） |
+| --- | --- | --- | --- |
+| CLI | `cli-v0.7.0` | `0.7.0` | `DSH-Connect-0.7.0-cli-macos-universal.tar.gz`、`DSH-Connect-0.7.0-cli-linux-x86_64.tar.gz`、`DSH-Connect-0.7.0-cli-linux-aarch64.tar.gz` |
+| Desktop | `desktop-v0.7.0` | `0.7.0`；macOS `CFBundleVersion=7000` | `DSH-Connect-0.7.0-macos-universal.dmg`、`DSH-Connect-0.7.0-linux-x86_64.tar.gz`、`DSH-Connect-0.7.0-linux-aarch64.tar.gz` |
+| Android | `android-v0.7.0` | `versionName=0.7.0` / `versionCode=26` | `DSH-Connect-0.7.0-android-release.apk` |
+| iOS（源码渠道） | `ios-v0.7.0` | `MARKETING_VERSION=0.7.0` / `CURRENT_PROJECT_VERSION=19` | 无二进制资产（不提供 IPA/预编译包） |
+| 旧版迁移 | `v0.7.0`（最后创建） | `0.7.0` | 无二进制资产（仅迁移说明，见 `docs/releases/v0.7.0-migration.md`） |
+
+### 更新发现规则
+
+- 每个组件只查询固定仓库 `BBBOND/DSH-Connect` 的 GitHub Releases API（分页读取），按本组件 tag 前缀筛选：CLI `cli-v`、Desktop `desktop-v`、Android `android-v`、iOS `ios-v`。跳过 draft、prerelease、带 `-rc`/`-beta` 等预发布标识、错误前缀、版本不合法或缺失精确资产的 Release。
+- 取本组件前缀稳定版中 SemVer 最大的版本；比较与显示使用去掉前缀的版本号，Release 页面与下载 URL 使用真实组件 tag（例如 `releases/tag/cli-v0.7.0`、`releases/download/desktop-v0.7.0/...`）。查询失败、分页不完整或资产缺失/重复时保持原版本并显示可重试错误或可信发布页，不降级、不从错 tag/错前缀猜测资产。
+- **旧版迁移 Release `v0.7.0` 与白名单**：0.6.18 及以前客户端仍使用仓库 `releases/latest` / `vX.Y.Z` 路径，只接受旧 tag 白名单 `v0.7.0`（本次迁移卡）与 `v0.6.18`（最后历史稳定版）。四个组件 Release 完成后最后创建非 draft、非 prerelease 的 `v0.7.0` 迁移 Release；它**不携带二进制资产**，旧客户端看到迁移说明与发布页链接后由用户手工安装对应组件包。新版组件发现逻辑按前缀过滤，忽略 `v0.7.0` 迁移卡与其它组件 Release；0.7.0 之后不再发布新的 `v*` 资产 Release。
+- CLI 的 `dshctl self check --json` 仍保留 `current`、`latest`、`available`、`release_url`、`assets` 字段；桌面端直接查询 `desktop-v` 组件 Release；Android 查询 `android-v`，`ReleaseRedirect` 仅作为旧版手工兼容入口；iOS 查询 `ios-v` 并保持源码渠道行为。
+
+### 发行资产命名与校验
 
 | 平台 | 资产文件名 | 校验文件 |
 | --- | --- | --- |
 | Android GitHub 版 | `DSH-Connect-<版本>-android-release.apk` | 同名 `.sha256` |
 | macOS（优先） | `DSH-Connect-<版本>-macos-universal.dmg` | 同名 `.sha256` |
 | macOS（仅当前架构回退） | `DSH-Connect-<版本>-macos-arm64.dmg` / `-macos-x86_64.dmg` | 同名 `.sha256` |
-| Linux 桌面 | 无应用内资产，使用 `-linux-<arch>.tar.gz` 手工安装 | 同名 `.sha256` |
-| CLI | `DSH-Connect-<版本>-cli-<平台>.tar.gz`（保持不变） | 同名 `.sha256` |
+| Linux 桌面 | `DSH-Connect-<版本>-linux-<arch>.tar.gz`（无应用内资产，手工安装） | 同名 `.sha256` |
+| CLI | `DSH-Connect-<版本>-cli-<平台>.tar.gz` | 同名 `.sha256` |
+| iOS | 无二进制资产（源码 Release） | — |
 
 规则：
 
@@ -20,8 +38,9 @@
 - APK 与 DMG 都必须同时存在同名 `.sha256`。缺少校验文件、资产或校验文件重复（同名出现多次）、只有其他平台资产时，只提供可信发布页/手工安装指引。
 - macOS 优先 Universal；只有 Universal 完全不存在时才回退到与当前进程架构一致的精确单架构名称（`arm64` 或 `x86_64`）。
 - `.sha256` 格式为 `<64 位十六进制摘要>  <文件名>`（`shasum -a 256` 默认输出；也接受 `*<文件名>`），文件名必须精确匹配所选资产。
-- 发布页必须是 `https://github.com/BBBOND/DSH-Connect/releases/tag/<tag>`（无凭据、查询串或片段）；资产下载起始地址必须是 `https://github.com/BBBOND/DSH-Connect/releases/download/<tag>/<精确资产名>`。
-- 资产列表必须来自 GitHub Release 真实元数据（Android 以 REST API `releases/latest` 为主；API 失败时退回 HTML 302 只取得 tag 与发布页，不根据 tag 伪造 APK/`.sha256`，只提供发布页手工安装）。元数据中精确资产与同名校验文件必须各出现且仅出现一次，浏览器下载 URL 也必须匹配固定仓库与 tag 路径；缺失、重复、错平台、预发行或不匹配时只给发布页。
+- 发布页必须是 `https://github.com/BBBOND/DSH-Connect/releases/tag/<组件 tag>`（无凭据、查询串或片段）；资产下载起始地址必须是 `https://github.com/BBBOND/DSH-Connect/releases/download/<组件 tag>/<精确资产名>`。
+- 资产列表必须来自 GitHub Release 真实元数据（Android 以 REST API Releases 分页列表为主；旧版回退 HTML 302/`releases/latest` 只取白名单 tag 与发布页，不根据 tag 伪造 APK/`.sha256`，只提供发布页手工安装）。元数据中精确资产与同名校验文件必须各出现且仅出现一次，浏览器下载 URL 也必须匹配固定仓库与 tag 路径；缺失、重复、错平台、预发行或不匹配时只给发布页。
+- 发布前用 `scripts/verify-release.py` 校验组件 tag、提交、源码版本/构建号、资产文件清单、架构/包内版本/SHA-256 与发布说明占位（用法见 [RELEASING.md](RELEASING.md) 与 `docs/releases/`）。
 
 ## 下载安全边界
 
@@ -82,6 +101,7 @@ iOS 不能由应用自行下载 IPA 并覆盖已安装应用。应用只根据�
   - `testflight`：配合官方 TestFlight 入口（仅接受 `https://testflight.apple.com/...`）并同样要求商店安装凭据。
   - 其他未知值：渠道不可用，只显示发布说明。
 - 渠道不可用时区分原因并提示：缺少商店安装凭据（`missingStoreReceipt`）、URL 缺失/非法/非官方主机（`invalidURL`）或未知渠道配置（`unknownChannel`），均保留发布说明页，不会打开不可信地址。
+- 更新发现通过 GitHub Releases API 分页筛选 `ios-v` 前缀稳定 Release（跳过 draft/prerelease/`-rc`/错误前缀；真实组件 tag 用于官方 Release 链接）；旧版兼容保留 `vX.Y.Z` tag 白名单 `v0.7.0`、`v0.6.18` 与历史 `+构建号` 比较。0.7.0 只走源码渠道（`ios-v0.7.0`，不提供 IPA）。
 - 版本比较：先比较 `CFBundleShortVersionString` 与 release tag 的营销版本（三段数字，预发行 tag 不视为更新）；若 release tag 带 `+构建号`（例如 `v0.6.19+27`），同一营销版本下再比较当前 `CFBundleVersion`，只有更大的构建号才提示更新；不带构建号的同版本重建不会提示更新。应用在返回前台、重启后以实际安装的 `CFBundleShortVersionString`/`CFBundleVersion` 重新判断是否已更新。
 - 通过 App Store / TestFlight 更新由系统核验资格与版本；版本检查、发布说明页与打开渠道链接均不携带工作区凭据（`ReleaseUpdate` 使用无 Cookie、无凭据的临时会话）。
 
@@ -101,7 +121,7 @@ iOS 不能由应用自行下载 IPA 并覆盖已安装应用。应用只根据�
 
 ### 下载、确认与 Finder 交接
 
-1. 检查通过 `dshctl self check --json`，结果字段与 30 分钟自动检查节流保持不变。网页跳转分支的 `derived_assets` 同时推导 `DSH-Connect-<版本>-macos-universal.dmg` 与同名 `.sha256`（与 CLI 包列表一起返回），CLI 单测和 `desktop/tests/fixtures/self-check-v0.6.14.json` 黄金契约测试确保 CLI 输出与桌面端解析/资产选择一致。只有严格更高版本、可信发布页和匹配的 macOS 资产时显示下载入口；Linux 显示手工安装说明。
+1. 桌面端在自己的检查任务中直接通过 GitHub Releases API 分页查询 `desktop-v` 前缀的组件 Release（比较 `desktop` Cargo 版本，保留原始组件 tag 用于发布页/下载 URL）；不再依赖外部 `dshctl self check` 来发现桌面版本。只有严格更高稳定版本、可信组件发布页和匹配的 macOS 资产（`DSH-Connect-<版本>-macos-universal.dmg` 与同名 `.sha256`，或明确允许的单架构回退）时显示下载入口；Linux 显示手工安装说明。CLI 更新资产与桌面端资产分别属于各自组件 Release。
 2. 点击「下载并安装」后：独立受限客户端下载 `.sha256` 与 DMG → 校验 SHA-256 → 在应用私有目录（`~/Library/Application Support/DSH Desktop/updates/`）登记待安装记录并进入确认状态。状态包括进度、取消、校验完成确认、加载安装器、交接成功、已更新、取消与分类失败。
 3. 下载/校验完成时如果用户已切到其他页面，内容区顶部会显示「安装包已下载并通过校验」入口，可一键回到设置页确认安装；确认仍是设置页内联卡片，不会自动安装或替换。
 4. 用户在确认界面点「立即安装」后进入「正在加载安装器」视图：
@@ -147,6 +167,14 @@ iOS 不能由应用自行下载 IPA 并覆盖已安装应用。应用只根据�
 ## Linux 桌面端
 
 保持手工安装：设置页只显示可信发布页与手工说明（下载 `DSH-Connect-<版本>-linux-<arch>.tar.gz`，校验 `.sha256` 后替换 `dsh-desktop`/`dshctl`），不提供应用内下载或替换。DSH 运行时更新与独立 CLI `dshctl self update` 继续使用各自入口。
+
+## 0.7.0 已知限制与未验证项
+
+- **Docker**：0.7.0 只调研并保留本地 `Dockerfile`/`compose.yaml`/文档，不发布 GHCR 或其它镜像制品；真实 Linux amd64/arm64 构建、Compose 端口/卷/健康检查与容器内 DSH 启动未在本机 Docker 环境验证。
+- **Android 真机**：未在最低 API 26 或当前真机执行同签名覆盖安装、安装授权拒绝/取消、策略阻止、进程替换对账；instrumented fixture 测试只编译未在设备运行。
+- **macOS 发行**：Developer ID 证书、Hardened Runtime、公证/装订、Gatekeeper、真实 DMG 挂载+Finder 拖入、旧版备份恢复与菜单栏驻留退出未在发行环境验证；没有发行凭据时只能生成临时签名/本地调试包。
+- **iOS / Apple 渠道**：未在真实 App Store/TestFlight 签名设备验证渠道跳转、收据证据、安装后版本对账与扩展权限；0.7.0 只提供源码渠道，无预编译 IPA。
+- **旧版迁移**：`v0.7.0` 只作为旧客户端白名单迁移卡且不含二进制资产；旧客户端需要用户按发布页手工安装组件包，不会自动跨组件升级。
 
 ## 回归验证命令
 

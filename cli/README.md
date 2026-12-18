@@ -76,7 +76,7 @@ docker compose exec gateway dshctl token create "手机" --qr
 docker compose exec gateway dshctl health
 ```
 
-镜像内 CLI 以 `container` feature 编译：只使用镜像固定运行时 `/opt/dsh/bin/dsh`（忽略状态卷遗留的 `runtime.json` 与 `gateway-address.json`），拒绝 `dsh install/update`、更新 worker、`self update`、`start/stop` 与 `gateway address`；对外地址只来自 `DSHCTL_PUBLIC_URL`/`--public-url`，`self check`、`dsh version`、令牌与状态命令可用。网关不启动周期 npm 检查，远程更新 GET 返回 `supported:false`、`updateAvailable:false`、`job:null` 与镜像升级提示，POST 返回 `400 unsupported`。`dshctl health` 是无外部令牌的本机就绪探针。完整部署、持久化、权限、TLS、备份与升级说明见 [Docker 文档](../docs/docker.md)。
+镜像内 CLI 以 `container` feature 编译：只使用镜像固定运行时 `/opt/dsh/bin/dsh`（忽略状态卷遗留的 `runtime.json` 与 `gateway-address.json`），拒绝 `dsh install/update`、更新 worker、`self update`、`start/stop` 与 `gateway address`；对外地址只来自 `DSHCTL_PUBLIC_URL`/`--public-url`，`self check`、`dsh version`、令牌与状态命令可用。网关不启动周期 npm 检查，远程更新 GET 返回 `supported:false`、`updateAvailable:false`、`job:null` 与镜像升级提示，POST 返回 `400 unsupported`。`dshctl health` 是无外部令牌的本机就绪探针。完整部署、持久化、权限、TLS、备份与升级说明见 [Docker 文档](../docs/docker.md)。0.7.0 只调研并保留本地 Docker 部署说明，**不发布 GHCR 或其它镜像制品**；真实多架构 `docker build` 仍需 Docker 环境验证。
 
 ## 检查与更新
 
@@ -88,6 +88,8 @@ dshctl self update
 ```
 
 从 0.7.0 起，`self check` 通过 GitHub Releases API 逐页检查 `BBBOND/DSH-Connect`，只比较 `cli-vX.Y.Z` 稳定版，跳过草稿、预发布和其他组件，按语义化版本取最大值。仅当完整列表中没有 CLI 稳定版时，才依次尝试旧客户端迁移标签 `v0.7.0` 和 `v0.6.18`。
+
+`--json` 成功时向 stdout 输出 `current`、`latest`、`available`、`release_url` 和 `assets`。版本号不带标签前缀，发布页与资产 URL 保留真实组件 tag，`assets` 列出该 CLI Release 实际提供的文件名。只有新版本严格高于本机版本时 `available` 才为 `true`。检查成功一律退出 0。查询失败、限流、分页不完整或没有可用稳定版时，向 stderr 输出含 `error` 的 JSON 并退出 1，请稍后重试。桌面端不再依赖 `dshctl self check` 发现更新，而是直接查询 `desktop-v` 组件 Release。
 
 `--json` 成功时向 stdout 输出 `current`、`latest`、`available`、`release_url` 和 `assets`。版本号不带标签前缀，发布页保留原始标签，`assets` 只列出该 Release 实际提供的文件名。只有新版本严格高于本机版本时 `available` 才为 `true`。检查成功一律退出 0。查询失败、限流、分页不完整或没有可用稳定版时，向 stderr 输出含 `error` 的 JSON 并退出 1，请稍后重试。
 

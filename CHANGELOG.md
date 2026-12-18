@@ -2,6 +2,27 @@
 
 本项目的用户可见变更记录在此；格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [0.7.0] - 2026-12-19
+
+### 分组件发布
+- CLI、桌面端、Android、iOS 改为独立组件 tag/Release：`cli-v0.7.0`、`desktop-v0.7.0`、`android-v0.7.0`、`ios-v0.7.0`；四个组件本版均为稳定版 `0.7.0`，资产命名与 `.sha256` 校验规则保持
+- 新增旧版迁移 Release `v0.7.0`：旧 tag 白名单为 `v0.7.0` 与 `v0.6.18`，迁移卡不携带二进制资产，旧客户端看到迁移说明后手动到组件 Release 安装
+- 各端更新发现改为通过 GitHub Releases API 分页按本组件前缀筛选最新稳定 Release，跳过 draft、预发布、`-rc`/`-beta` 与错误前缀；比较/显示去掉组件前缀，发布页与下载 URL 保留真实组件 tag
+- 新增 `scripts/verify-release.py`：校验组件 tag/提交/源码版本与构建号/资产清单/架构/包内版本/SHA-256/发布说明占位，失败返回非零；新增 `docs/releases/` 四个组件与迁移卡发布说明模板
+- CI 的 `cli-package.yml`、`desktop-linux.yml`、`android.yml`、`ios.yml` 增加 `cli-v*`/`desktop-v*`/`android-v*`/`ios-v*` tag 触发、严格版本断言与资产命名/文件清单校验，保留原有 main push/PR 行为；不新增镜像发布工作流
+
+### 应用内更新与部署
+- Android、iOS、macOS 桌面端与 CLI 实现受校验的应用内更新/手工交接路径：Android 系统 `PackageInstaller` 与 APK 预检、macOS 只读挂载 DMG + Finder 拖入/旧版备份恢复、iOS 按渠道显示发布说明或官方入口（0.7.0 默认源码渠道）、`dshctl self update` 保持 SHA-256 校验与 `.app` 保护
+- 完成远程 DSH 更新接口与状态机、Docker 多阶段构建/Compose 配置与部署文档（Docker 仅调研与本地部署说明，不发布 GHCR 或其他镜像）
+- 更新 README、`docs/RELEASING.md`、`docs/app-updates.md`、CLI/桌面端说明与发布检查流程
+
+### 已知限制（0.7.0）
+- Docker 真实多架构 `docker build`、`docker compose` 与容器内真实 DSH 启动/卷权限/健康探针/升级回退未在本机 Docker 环境验证；不发布镜像制品
+- Android 真机覆盖安装、安装授权拒绝/取消、策略阻止与进程替换对账未验证；instrumented fixture 测试仅编译未在设备运行
+- macOS Developer ID 签名、Hardened Runtime、公证/装订、Gatekeeper 与真实 DMG 挂载/Finder 交接未在发行凭据环境验证
+- iOS 真实 App Store/TestFlight 渠道、签名真机跳转与扩展权限未验证；0.7.0 仅提供源码发布，无 IPA/预编译包
+- 旧版迁移卡 `v0.7.0` 不含二进制资产，旧客户端需要手工按链接安装对应组件包
+
 ## [0.6.18] - 2026-12-18
 
 ### 隐私

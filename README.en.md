@@ -39,24 +39,26 @@ The video shows the Chinese UI. Download the English subtitles for the [full vid
 
 ## Download and install
 
-Packages are published on [Releases](https://github.com/BBBOND/DSH-Connect/releases), using the naming pattern `DSH-Connect-<version>-<platform>-<architecture>`:
+Starting with 0.7.0, components have separate GitHub Releases (all four components are stable `0.7.0`): CLI uses `cli-v0.7.0`, Desktop uses `desktop-v0.7.0`, Android uses `android-v0.7.0`, and iOS source uses `ios-v0.7.0`. A `v0.7.0` migration Release is kept last for legacy clients and contains migration notes only (no binary assets). Packages keep the `DSH-Connect-<version>-<platform>-<architecture>` naming; release note templates are in [docs/releases/](docs/releases/):
 
-| Platform | Architecture | Package suffix | Notes |
+| Component / platform | Architecture | Release / package | Notes |
 | --- | --- | --- | --- |
-| Android 8.0+ | arm64-v8a, armeabi-v7a, x86, x86_64 | `-android-release.apk` | One universal APK contains all four ABIs; minSdk 26 / targetSdk 36. Builds signed with the same key can upgrade an existing installation. |
-| macOS 11+ | Universal: arm64 + x86_64 | `-macos-universal.dmg` | Includes `DSH Connect.app` and `dshctl` for Apple Silicon and Intel. Uses ad hoc signing; on first launch, right-click the app in Finder and choose Open. |
-| Linux | x86_64 | `-linux-x86_64.tar.gz` | Includes `dsh-desktop` and `dshctl`. Requires GTK 3, WebKitGTK 4.1, AppIndicator, and xdotool. |
-| Linux | aarch64 | `-linux-aarch64.tar.gz` | The same components for ARM64 Linux desktops, including Asahi Linux and Raspberry Pi desktop environments. |
-| macOS / Linux | Universal, x86_64, aarch64 | `-cli-<platform>.tar.gz` | Standalone command-line package containing only `dshctl`, `LICENSE`, and third-party notices. No GTK or WebKit dependency. |
-| iOS 17+ | arm64 | No prebuilt package | Requires Apple developer signing, including the share extension and Packet Tunnel capabilities. Follow the [iOS build instructions](#build-ios). |
+| Android 8.0+ | arm64-v8a, armeabi-v7a, x86, x86_64 | `android-v0.7.0`: `-android-release.apk` | One universal APK contains all four ABIs; minSdk 26 / targetSdk 36. Builds signed with the same key can upgrade an existing installation. |
+| macOS 11+ | Universal: arm64 + x86_64 | `desktop-v0.7.0`: `-macos-universal.dmg` | Includes `DSH Connect.app` and `dshctl` for Apple Silicon and Intel. Developer ID signing/notarization is not verified in the current public repository environment; ad hoc packages require right-click Open on first launch. |
+| Linux | x86_64 | `desktop-v0.7.0`: `-linux-x86_64.tar.gz` | Includes `dsh-desktop` and `dshctl`. Requires GTK 3, WebKitGTK 4.1, AppIndicator, and xdotool. |
+| Linux | aarch64 | `desktop-v0.7.0`: `-linux-aarch64.tar.gz` | The same components for ARM64 Linux desktops, including Asahi Linux and Raspberry Pi desktop environments. |
+| macOS / Linux | Universal, x86_64, aarch64 | `cli-v0.7.0`: `-cli-<platform>.tar.gz` | Standalone command-line package containing only `dshctl`, `LICENSE`, and third-party notices. No GTK or WebKit dependency. |
+| iOS 17+ | arm64 | `ios-v0.7.0`: source only | No IPA/prebuilt package. Requires Apple developer signing, including the share extension and Packet Tunnel capabilities. Follow the [iOS build instructions](#build-ios). |
 
-Each package has a matching `.sha256` checksum file. Desktop packages use ad hoc signing and are not Developer ID signed or notarized.
+Each binary package has a matching `.sha256` checksum file. Desktop packages use ad hoc signing and are not Developer ID signed or notarized (a credential-bearing environment is still required to verify signing/notarization before the 0.7.0 public distribution).
 
-Update checks are available in the apps: Settings → About DSH Connect on desktop, Settings → About → Version Update on Android, and `dshctl self check` in the CLI. Updates come from this repository's GitHub Releases. The GitHub-release Android build and the macOS desktop app download and verify the installer in-app (SHA-256, package identity, signature and version) after the user asks, then hand it to the system installer (Android) or mount the DMG read-only and open Finder for the drag to Applications (macOS); incomplete or invalid assets keep the current version and only offer the release page. Linux keeps manual installation. On iOS, Settings → About → Check for Updates shows the latest version: source builds show release notes and re-signing instructions, while builds configured for App Store or TestFlight open their official entry; the app never installs an IPA itself. `dshctl self update` still replaces the CLI binary after verifying SHA-256. See [in-app updates and release channels](docs/app-updates.md).
+Update checks are available in the apps: Settings → About DSH Connect on desktop, Settings → About → Version Update on Android, and `dshctl self check` in the CLI. Starting with 0.7.0, each client discovers the latest stable release matching its own component prefix (`cli-v` / `desktop-v` / `android-v` / `ios-v`) through paginated GitHub Releases API results, skipping other components, prereleases and drafts. Legacy clients only accept the `v0.7.0` and `v0.6.18` legacy tag whitelist; they see the `v0.7.0` migration notes and install from the linked component Releases manually. The GitHub-release Android build and the macOS desktop app download and verify the installer in-app after the user asks (SHA-256, package identity, signature and version), then hand it to the system installer (Android) or mount the DMG read-only and open Finder for the drag to Applications (macOS); incomplete or invalid assets keep the current version and only offer the release page. Linux keeps manual installation. On iOS, Settings → About → Check for Updates shows the latest version: 0.7.0 uses the source channel with release notes and re-signing instructions, while builds configured for App Store or TestFlight open their official entry; the app never installs an IPA itself. `dshctl self update` still replaces the CLI binary after verifying SHA-256. See [in-app updates and release channels](docs/app-updates.md) and [component release notes](docs/RELEASING.md).
 
 When the desktop runs a newer `dshctl` gateway with the remote update API, the Android / iOS home list shows a blue dot at the top-right of a connection's “More” button whenever that desktop has a DSH update. The menu then offers “Update desktop DSH to x.y.z”. After confirmation, the phone uses its device token to ask that computer's gateway to install the latest release in its current channel while the old service keeps running, briefly stop the gateway, switch and restart, with automatic rollback on startup failure; the phone keeps tracking the task across the gateway restart. Older gateways, plain DSH Web URLs and connections without a pairing token show no update entry. Phones cannot choose arbitrary versions or downgrade, and this does not update the DSH Connect desktop app itself. The gateway checks every 30 minutes; see the [CLI documentation](cli/README.md) for the API and task files.
 
 The desktop app currently has macOS (Cocoa / WKWebView) and Linux (GTK / WebKitGTK) backends. Windows is not supported.
+
+**Known 0.7.0 limitations:** Docker images are researched/documented for local deployment only and are **not published to GHCR or any registry**; real multi-arch Docker builds, Android device upgrade testing, macOS Developer ID signing/notarization, and real App Store/TestFlight channels have not been verified in the corresponding environments; iOS 0.7.0 is source-only.
 
 ## Interface preview
 
@@ -102,6 +104,7 @@ DSH Connect uses the workspace and runtime provided by DeepSeek Harness. If you 
 - [Desktop installation and usage](desktop/README.md)
 - [Privacy and data storage](docs/PRIVACY.md)
 - [Source preparation, builds, and releases](docs/RELEASING.md)
+- [0.7.0 component release note templates](docs/releases/)
 - [In-app updates and release channels](docs/app-updates.md)
 - [Docker / Compose deployment](docs/docker.md)
 - [Report a security issue](SECURITY.md)

@@ -36,24 +36,26 @@ Linux 和 macOS 可用 [Rust CLI](cli/README.md) 启动本机 DSH Web、签发�
 
 ## 下载安装
 
-安装包随 [Releases](https://github.com/BBBOND/DSH-Connect/releases) 发布，文件名为 `DSH-Connect-<版本>-<平台>-<架构>`：
+从 0.7.0 起按组件分别发布 GitHub Release（四个组件均为 `0.7.0` 稳定版）：CLI 用 `cli-v0.7.0`、桌面端用 `desktop-v0.7.0`、Android 用 `android-v0.7.0`、iOS 源码用 `ios-v0.7.0`，另保留 `v0.7.0` 迁移 Release 供旧版客户端看到人工迁移说明（不含二进制资产）。所有组件包仍使用 `DSH-Connect-<版本>-<平台>-<架构>` 命名，发布说明模板见 [docs/releases/](docs/releases/)：
 
-| 平台 | 架构 | 安装包 | 说明 |
+| 组件 / 平台 | 架构 | Release / 安装包 | 说明 |
 | --- | --- | --- | --- |
-| Android 8.0+ | arm64-v8a、armeabi-v7a、x86、x86_64 | `-android-release.apk` | 单个通用包已含四套 ABI；minSdk 26 / targetSdk 36，同一签名可覆盖升级 |
-| macOS 11+ | Universal（arm64 + x86_64） | `-macos-universal.dmg` | 内含 `DSH Connect.app` 与 `dshctl`，Apple Silicon 与 Intel 通用。暂存签名，首次打开需在访达中右键「打开」 |
-| Linux | x86_64 | `-linux-x86_64.tar.gz` | 内含 `dsh-desktop` 与 `dshctl`，依赖 GTK 3、WebKitGTK 4.1、AppIndicator 与 xdotool |
-| Linux | aarch64 | `-linux-aarch64.tar.gz` | 同上，用于 ARM 服务器、Asahi/树莓派类 ARM Linux 桌面 |
-| macOS / Linux | Universal、x86_64、aarch64 | `-cli-<平台>.tar.gz` | 只要命令行工具时用这个：包内只有 `dshctl`、`LICENSE` 与第三方声明，不依赖 GTK/WebKit |
-| iOS 17+ | arm64 | 不提供预编译包 | 需要 Apple 开发者签名（含分享扩展与 Packet Tunnel 能力），请按下方「构建」自行编译 |
+| Android 8.0+ | arm64-v8a、armeabi-v7a、x86、x86_64 | `android-v0.7.0`：`-android-release.apk` | 单个通用包已含四套 ABI；minSdk 26 / targetSdk 36，同一签名可覆盖升级 |
+| macOS 11+ | Universal（arm64 + x86_64） | `desktop-v0.7.0`：`-macos-universal.dmg` | 内含 `DSH Connect.app` 与 `dshctl`，Apple Silicon 与 Intel 通用。当前公开仓库环境未验证 Developer ID/公证，临时签名包首次打开需在访达中右键「打开」 |
+| Linux | x86_64 | `desktop-v0.7.0`：`-linux-x86_64.tar.gz` | 内含 `dsh-desktop` 与 `dshctl`，依赖 GTK 3、WebKitGTK 4.1、AppIndicator 与 xdotool |
+| Linux | aarch64 | `desktop-v0.7.0`：`-linux-aarch64.tar.gz` | 同上，用于 ARM 服务器、Asahi/树莓派类 ARM Linux 桌面 |
+| macOS / Linux | Universal、x86_64、aarch64 | `cli-v0.7.0`：`-cli-<平台>.tar.gz` | 只要命令行工具时用这个：包内只有 `dshctl`、`LICENSE` 与第三方声明，不依赖 GTK/WebKit |
+| iOS 17+ | arm64 | `ios-v0.7.0`：仅源码发布 | 不提供 IPA/预编译包；需要 Apple 开发者签名（含分享扩展与 Packet Tunnel 能力），请按下方「构建」自行编译 |
 
-每个安装包旁都有同名 `.sha256` 校验文件。桌面端安装包使用暂存签名，不包含开发者 ID 签名与公证。
+每个二进制安装包旁都有同名 `.sha256` 校验文件。桌面端安装包使用暂存签名，不包含开发者 ID 签名与公证（0.7.0 发行前仍需在带证书/公证凭据的环境完成签名与公证验证）。
 
-应用内可以检查更新：桌面端在「设置 → 关于 DSH Connect」，Android 在「设置 → 关于 → 版本更新」，命令行用 `dshctl self check`。更新源是本仓库的 GitHub Release。Android GitHub 发行版与 macOS 桌面端在用户主动点击下载后，会在应用内下载并校验（SHA-256、包名/身份/签名/版本等），再交给系统安装器（Android）或只读挂载 DMG 打开 Finder 拖入 Applications（macOS）；校验失败或缺少完整资产时保留原版本并只提供发布页。Linux 桌面继续手工安装。iOS 在「设置 → 关于 → 检查更新」查看新版本：源码版显示发布说明与重新签名指引，配置了 App Store / TestFlight 的构建打开对应官方入口，不自行安装 IPA。`dshctl self update` 仍会下载对应平台包、校验 SHA-256 后原地替换 CLI 二进制。详见 [应用内更新与发行渠道](docs/app-updates.md)。
+应用内可以检查更新：桌面端在「设置 → 关于 DSH Connect」，Android 在「设置 → 关于 → 版本更新」，命令行用 `dshctl self check`。从 0.7.0 起各端通过 GitHub Releases API 分页筛选本组件前缀（`cli-v` / `desktop-v` / `android-v` / `ios-v`）的最新稳定 Release，跳过其它组件、预发布与 draft；旧版客户端只接受 `v0.7.0`、`v0.6.18` 旧 tag 白名单，看到 `v0.7.0` 迁移说明后按链接到组件 Release 手工安装。Android GitHub 发行版与 macOS 桌面端在用户主动点击下载后，会在应用内下载并校验（SHA-256、包名/身份/签名/版本等），再交给系统安装器（Android）或只读挂载 DMG 打开 Finder 拖入 Applications（macOS）；校验失败或缺少完整资产时保留原版本并只提供发布页。Linux 桌面继续手工安装。iOS 在「设置 → 关于 → 检查更新」查看新版本：0.7.0 为源码渠道，显示发布说明与重新签名指引，配置了 App Store / TestFlight 的构建打开对应官方入口，不自行安装 IPA。`dshctl self update` 仍会下载对应平台包、校验 SHA-256 后原地替换 CLI 二进制。详见 [应用内更新与发行渠道](docs/app-updates.md) 与 [分组件发布说明](docs/RELEASING.md)。
 
 当桌面端运行带远程更新接口的新版 `dshctl` 网关时，Android / iOS 首页会在对应连接有 DSH 更新时，于该行「更多」按钮右上角显示蓝色小点，菜单里出现「更新桌面端 DSH 至 x.y.z」。确认后手机会通过设备令牌触发那台电脑的网关，在旧服务运行时预装当前渠道最新版，再短暂停网关、切换并启动，失败会自动回滚；手机跨网关重启继续跟踪进度。旧版网关、普通 DSH Web 地址或没有配对令牌的连接不显示更新入口；手机不能选择任意版本或降级，也不远程更新 DSH Connect 桌面 App 本身。网关每 30 分钟检查一次更新，接口与任务文件细节见 [CLI 说明](cli/README.md#远程-dsh-更新)。
 
 桌面端目前只实现 macOS（Cocoa / WKWebView）与 Linux（GTK / WebKitGTK）两套后端，暂不支持 Windows。
+
+**0.7.0 已知限制**：Docker 镜像仅完成本地 Dockerfile/Compose/文档与调研，**不发布 GHCR 或其它镜像**；真实 Docker 多架构构建、Android 真机覆盖安装、macOS Developer ID 签名/公证、Apple 商店/TestFlight 真机渠道尚未在相应环境验证；iOS 0.7.0 只提供源码渠道。
 
 ## 运行效果
 
@@ -99,6 +101,7 @@ DSH Connect 使用 DeepSeek Harness 提供的工作区和运行时。已有 DSH 
 - [桌面端安装与使用](desktop/README.md)
 - [隐私与数据存放](docs/PRIVACY.md)
 - [开源前检查、构建与发布](docs/RELEASING.md)
+- [0.7.0 分组件发布说明模板](docs/releases/)
 - [应用内更新与发行渠道](docs/app-updates.md)
 - [Docker / Compose 部署](docs/docker.md)
 - [报告安全问题](SECURITY.md)

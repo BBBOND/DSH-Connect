@@ -28,6 +28,8 @@ GPUI 桌面端通过同一个 dshctl 管理本机 DSH。窗口可启动、查看
 
 点击下载后，应用校验 SHA-256 并弹出确认。确认后，应用备份当前版本、只读挂载 DMG，检查应用身份、签名、Team ID、公证、版本与架构。验证通过后打开 Finder 并退出，需将应用拖入 Applications 并推出磁盘映像。取消、挂载或校验失败时当前应用继续运行，校验失败的文件不会交给 Finder。下次启动时应用会核对实际版本，并保留备份供手工恢复。Sparkle 自动替换路径尚未启用。
 
+0.7.0 已知限制：当前仓库环境未验证 Developer ID 签名、公证/装订与真实 DMG 挂载/Finder 交接；没有发行凭据时只能构建临时签名包。资产发布与校验流程见 [应用内更新与发行渠道](../docs/app-updates.md) 与 [分组件发布说明](../docs/RELEASING.md)。
+
 ```sh
 cargo install --locked --path cli
 cargo run --locked --release --manifest-path desktop/Cargo.toml
@@ -69,4 +71,4 @@ LIBCLANG_PATH="$(dirname "$(xcrun --find clang)")/../lib" \
 
 从改名前的版本升级时，先退出旧版并将旧 `.app` 移出「应用程序」，再拖入 `DSH Connect.app`。新版会沿用现有的网关、工作区和语言设置。
 
-构建默认使用临时签名（仅本地调试/旧包）。发行需要设置 `DSH_CODE_SIGN_IDENTITY` 为 Developer ID Application 身份、`DSH_EXPECTED_TEAM_ID` 为固定 Apple Team ID，并提供 `DSH_NOTARY_PROFILE`（notarytool keychain profile）完成应用与 DMG 的公证和装订；脚本会校验签名后的 Team/designated requirement、DMG 内完整 `.app`、两架构、签名及装订，并生成、校验 `.sha256`。`CFBundleVersion` 由稳定 `X.Y.Z` 版本号按 `major*1_000_000 + minor*1_000 + patch` 单调生成（拒绝预发布及 minor/patch ≥ 1000）。应用内更新当前只走手动确认后在 Finder 中拖入 Applications 的路径，不自动替换/重启；交接前会把旧版 `DSH Connect.app` 备份到 `~/Library/Application Support/DSH Desktop/updates/backup/`，新版启动核对实际版本并清理事务，设置页可在 Finder 中显示旧版备份用于手动恢复。详见 [应用内更新与发行渠道](../docs/app-updates.md)。
+构建默认使用临时签名（仅本地调试/旧包）。发行需要设置 `DSH_CODE_SIGN_IDENTITY` 为 Developer ID Application 身份、`DSH_EXPECTED_TEAM_ID` 为固定 Apple Team ID，并提供 `DSH_NOTARY_PROFILE`（notarytool keychain profile）完成应用与 DMG 的公证和装订；脚本会校验签名后的 Team/designated requirement、DMG 内完整 `.app`、两架构、签名及装订，并生成、校验 `.sha256`。`CFBundleVersion` 由稳定 `X.Y.Z` 版本号按 `major*1_000_000 + minor*1_000 + patch` 单调生成（0.7.0 为 `7000`，拒绝预发布及 minor/patch ≥ 1000）。0.7.0 的桌面资产属于 `desktop-v0.7.0` Release，macOS 产物为 `DSH-Connect-0.7.0-macos-universal.dmg`（Linux 另由 `desktop-v0.7.0` workflow 产出两个 tar.gz）；发布前用 `scripts/verify-release.py` 校验。应用内更新当前只走手动确认后在 Finder 中拖入 Applications 的路径，不自动替换/重启；交接前会把旧版 `DSH Connect.app` 备份到 `~/Library/Application Support/DSH Desktop/updates/backup/`，新版启动核对实际版本并清理事务，设置页可在 Finder 中显示旧版备份用于手动恢复。详见 [应用内更新与发行渠道](../docs/app-updates.md) 与 [发布说明](../docs/RELEASING.md)。
