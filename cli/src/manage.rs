@@ -346,26 +346,56 @@ mod tests {
     fn explicit_binary_wins_over_the_selected_runtime() {
         let state = state();
         let binary = runtime_binary(&state, "0.3.0-rc.3");
-        select_runtime(&state, &Version::parse("0.3.0-rc.3").unwrap(), &binary).unwrap();
-        assert_eq!(
-            effective_dsh_bin(None, &state).unwrap(),
-            binary,
-            "selected runtime is the default"
-        );
-        assert_eq!(
-            effective_dsh_bin(Some(Path::new("/custom/dsh")), &state).unwrap(),
-            PathBuf::from("/custom/dsh"),
-            "--dsh-bin must win"
-        );
+        if cfg!(feature = "container") {
+            // 镜像管理模式忽略状态卷里的宿主运行时选择。
+            state
+                .save_active_dsh(Some(&ActiveDsh {
+                    version: "0.3.0-rc.3".into(),
+                    binary: binary.clone(),
+                }))
+                .unwrap();
+            let fixed = crate::container::dsh_bin(None).unwrap();
+            assert_eq!(effective_dsh_bin(None, &state).unwrap(), fixed);
+            assert!(
+                effective_dsh_bin(Some(Path::new("/custom/dsh")), &state).is_err(),
+                "container mode rejects host paths"
+            );
+            let image_path = fixed.parent().unwrap().join("dsh-alt");
+            assert_eq!(
+                effective_dsh_bin(Some(&image_path), &state).unwrap(),
+                image_path,
+                "paths inside the image runtime root are allowed"
+            );
+            assert!(select_runtime(&state, &Version::parse("0.3.0-rc.3").unwrap(), &binary).is_err());
+        } else {
+            select_runtime(&state, &Version::parse("0.3.0-rc.3").unwrap(), &binary).unwrap();
+            assert_eq!(
+                effective_dsh_bin(None, &state).unwrap(),
+                binary,
+                "selected runtime is the default"
+            );
+            assert_eq!(
+                effective_dsh_bin(Some(Path::new("/custom/dsh")), &state).unwrap(),
+                PathBuf::from("/custom/dsh"),
+                "--dsh-bin must win"
+            );
+        }
     }
 
     #[test]
     fn without_a_selected_runtime_falls_back_to_path_dsh() {
         let state = state();
-        assert_eq!(
-            effective_dsh_bin(None, &state).unwrap(),
-            PathBuf::from("dsh")
-        );
+        if cfg!(feature = "container") {
+            assert_eq!(
+                effective_dsh_bin(None, &state).unwrap(),
+                crate::container::dsh_bin(None).unwrap()
+            );
+        } else {
+            assert_eq!(
+                effective_dsh_bin(None, &state).unwrap(),
+                PathBuf::from("dsh")
+            );
+        }
     }
 
     #[test]

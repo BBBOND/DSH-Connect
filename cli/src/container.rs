@@ -39,8 +39,9 @@ pub fn enabled() -> bool {
 /// 未显式指定时返回镜像固定路径。显式指定（`--dsh-bin` 或 `DSHCTL_DSH_BIN`）
 /// 只允许指向镜像内的 `/opt/dsh` 前缀，不能借此切回宿主或可写卷里的路径。
 ///
-/// 非 `container` feature 构建可用 `DSHCTL_CONTAINER_DSH_ROOT` 指定隔离测试根目录；
-/// 发行镜像编译时打开 feature，始终使用 `/opt/dsh`。
+/// debug 构建（单元/集成测试与本地开发）可用 `DSHCTL_CONTAINER_DSH_ROOT` 指定
+/// 隔离测试根目录；发行镜像以 `--release --features container` 构建，
+/// `debug_assertions` 关闭，始终使用固定的 `/opt/dsh`。
 pub fn dsh_bin(explicit: Option<&Path>) -> Result<PathBuf> {
     let root = dsh_root();
     let fixed = root.join("bin/dsh");
@@ -77,7 +78,7 @@ pub fn dsh_bin(explicit: Option<&Path>) -> Result<PathBuf> {
 }
 
 fn dsh_root() -> PathBuf {
-    if !cfg!(feature = "container")
+    if cfg!(debug_assertions)
         && let Some(root) = std::env::var_os("DSHCTL_CONTAINER_DSH_ROOT")
             .map(PathBuf::from)
             .filter(|root| root.is_absolute())

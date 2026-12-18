@@ -38,11 +38,21 @@ RUN groupadd --gid 10001 --system dsh \
 COPY docker/package.json docker/package-lock.json /opt/dsh/
 
 # 只用锁文件安装（npm ci 校验每个包的 integrity），不依赖首次启动时在线安装。
+# DSH_VERSION 必须与 docker/package.json 及 package-lock.json 一致；升级 DSH 需同步更新
+# package.json、重新生成 package-lock.json，并保持 ARG/compose/文档版本一致。
+# package.json#allowScripts 显式批准 npm 安装脚本（dsh-subprocess-local、koffi、node-pty、
+# protobufjs）；构建期断言 spawn-helper 可执行、koffi 可加载、node-pty 可创建 PTY。
 RUN cd /opt/dsh \
+ && test "$(node -p "require('/opt/dsh/package.json').dependencies['@deepseek-ai/dsh']")" = "${DSH_VERSION}" \
+    || { echo "DSH_VERSION=${DSH_VERSION} must match docker/package.json and docker/package-lock.json; update package.json and regenerate the lockfile" >&2; exit 1; } \
  && npm ci --omit=dev --no-audit --no-fund \
  && mkdir -p /opt/dsh/bin \
  && ln -s ../node_modules/.bin/dsh /opt/dsh/bin/dsh \
  && test "$(/opt/dsh/bin/dsh --version)" = "${DSH_VERSION}" \
+ && helper="/opt/dsh/node_modules/node-pty/prebuilds/$(node -p 'process.platform + "-" + process.arch')/spawn-helper" \
+ && test -x "$helper" \
+ && node -e "const koffi = require('/opt/dsh/node_modules/koffi'); const libc = koffi.load('libc.so.6'); if (typeof libc.func('int getpid()') !== 'function') process.exit(1);" \
+ && node -e "const pty = require('/opt/dsh/node_modules/node-pty'); const p = pty.spawn('/bin/sh', ['-c', 'exit 0'], { name: 'xterm', cols: 80, rows: 24, cwd: '/tmp', env: process.env }); p.onExit(({ exitCode }) => process.exit(exitCode === 0 ? 0 : 1)); setTimeout(() => process.exit(2), 5000);" \
  && npm cache clean --force \
  && rm -rf /root/.npm /tmp/* \
  && chown -R root:root /opt/dsh \
@@ -50,7 +60,7 @@ RUN cd /opt/dsh \
 
 COPY --from=builder /src/cli/target/release/dshctl /usr/local/bin/dshctl
 COPY docker/entrypoint.sh /usr/local/bin/dsh-entrypoint
-COPY LICENSE THIRD_PARTY_NOTICES.md /usr/share/doc/dsh-connect/
+COPY LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_NOTICES_ANDROID.md THIRD_PARTY_NOTICES_CARGO.md THIRD_PARTY_NOTICES_NPM.md /usr/share/doc/dsh-connect/
 
 RUN chmod 0755 /usr/local/bin/dshctl /usr/local/bin/dsh-entrypoint
 

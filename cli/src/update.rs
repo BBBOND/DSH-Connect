@@ -478,7 +478,15 @@ fn new_job_id() -> Result<String> {
 /// device token; target selection and concurrency checks live here so the
 /// HTTP layer only maps outcomes to status codes.
 pub async fn request_update(state: &State, context: &UpdateContext) -> UpdateOutcome {
-    if crate::container::enabled() {
+    request_update_mode(state, context, crate::container::enabled()).await
+}
+
+async fn request_update_mode(
+    state: &State,
+    context: &UpdateContext,
+    container: bool,
+) -> UpdateOutcome {
+    if container {
         return UpdateOutcome::Unsupported {
             reason: crate::container::REMOTE_UPDATE_UNSUPPORTED.to_owned(),
         };
@@ -519,11 +527,12 @@ pub async fn request_update(state: &State, context: &UpdateContext) -> UpdateOut
         };
     }
 
-    let snapshot = view(
+    let snapshot = view_for(
         state,
         &context.current,
         context.supported,
         context.reason.as_deref(),
+        container,
     );
     if !snapshot.update_available {
         return UpdateOutcome::UpToDate {
@@ -705,8 +714,19 @@ async fn run_worker_with_lock_wait(
     instance: &str,
     lock_wait: Duration,
 ) -> Result<()> {
+    run_worker_mode(state, id, target, instance, lock_wait, crate::container::enabled()).await
+}
+
+async fn run_worker_mode(
+    state: &State,
+    id: &str,
+    target: &Version,
+    instance: &str,
+    lock_wait: Duration,
+    container: bool,
+) -> Result<()> {
     ensure!(
-        !crate::container::enabled(),
+        !container,
         "{}",
         crate::container::RUNTIME_CHANGE_REJECTED
     );
@@ -1058,7 +1078,7 @@ mod tests {
     #[test]
     fn view_defaults_and_job_are_served_from_local_files_only() {
         let state = temp_state();
-        let empty = view(&state, "0.3.0-rc.3", true, None);
+        let empty = view_for(&state, "0.3.0-rc.3", true, None, false);
         assert_eq!(empty.protocol, 1);
         assert!(empty.supported);
         assert_eq!(empty.channel, Channel::Rc);
@@ -1070,26 +1090,55 @@ mod tests {
 
         let job = queued_job("update-view");
         write_job(&state, &job).unwrap();
-        let with_job = view(&state, "0.3.0-rc.3", true, None);
+        let with_job = view_for(&state, "0.3.0-rc.3", true, None, false);
         assert_eq!(with_job.job, Some(job));
-        let unsupported = view(&state, "0.3.0-rc.3", false, Some("custom"));
+        let unsupported = view_for(&state, "0.3.0-rc.3", false, Some("custom"), false);
         assert!(!unsupported.supported);
         assert!(!unsupported.update_available);
         assert_eq!(unsupported.reason.as_deref(), Some("custom"));
         let json = serde_json::to_string(&unsupported).unwrap();
         assert!(json.contains("\"updateAvailable\":false"));
         assert!(!json.contains("\"reason\":null"));
+
+        // 镜像模式忽略状态卷里的旧任务与状态缓存，返回镜像提示。
+        record_check_result(
+            &state,
+            &version("0.3.0-rc.3"),
+            Ok(vec![version("0.3.0-rc.3"), version("0.3.0-rc.4")]),
+            3000,
+        )
+        .unwrap();
+        let container = view_for(&state, "0.3.0-rc.3", true, None, true);
+        assert_eq!(container.protocol, 1);
+        assert!(!container.supported);
+        assert!(!container.update_available);
+        assert_eq!(container.latest, None);
+        assert_eq!(container.checked_at, None);
+        assert_eq!(container.job, None);
+        assert_eq!(
+            container.reason.as_deref(),
+            Some(crate::container::REMOTE_UPDATE_UNSUPPORTED)
+        );
     }
 
     #[test]
     fn only_path_dsh_and_state_runtimes_are_managed() {
         let state = temp_state();
-        assert!(supports_managed_update(&state, Path::new("dsh")));
         let binary = state
             .dir()
             .join("runtimes/0.3.0-rc.3/node_modules/.bin/dsh");
         fs::create_dir_all(binary.parent().unwrap()).unwrap();
         fs::write(&binary, b"#!/bin/sh\n").unwrap();
+        if cfg!(feature = "container") {
+            assert!(!supports_managed_update(&state, Path::new("dsh")));
+            assert!(!supports_managed_update(&state, &binary));
+            assert!(!supports_managed_update(
+                &state,
+                Path::new("/custom/path/to/dsh")
+            ));
+            return;
+        }
+        assert!(supports_managed_update(&state, Path::new("dsh")));
         assert!(supports_managed_update(&state, &binary));
         assert!(!supports_managed_update(
             &state,
@@ -1108,8 +1157,16 @@ mod tests {
 
         let context =
             UpdateContext::for_running(&state, "0.3.0-rc.3".to_owned(), &binary, "fixture".into());
-        assert!(context.supported);
         assert_eq!(context.instance, "fixture");
+        if cfg!(feature = "container") {
+            assert!(!context.supported);
+            assert_eq!(
+                context.reason.as_deref(),
+                Some(crate::container::REMOTE_UPDATE_UNSUPPORTED)
+            );
+        } else {
+            assert!(context.supported);
+        }
     }
 
     #[tokio::test]
@@ -1128,7 +1185,7 @@ mod tests {
             1000,
         )
         .unwrap();
-        match request_update(&state, &context).await {
+        match request_update_mode(&state, &context, false).await {
             UpdateOutcome::UpToDate { current, latest } => {
                 assert_eq!(current, "0.3.0-rc.3");
                 assert_eq!(latest.as_deref(), Some("0.3.0-rc.3"));
@@ -1146,7 +1203,7 @@ mod tests {
         .unwrap();
         let job = queued_job("update-active");
         write_job(&state, &job).unwrap();
-        match request_update(&state, &context).await {
+        match request_update_mode(&state, &context, false).await {
             UpdateOutcome::Conflict {
                 job: Some(active),
                 error,
@@ -1169,7 +1226,7 @@ mod tests {
             3000,
         )
         .unwrap();
-        match request_update(&state, &context).await {
+        match request_update_mode(&state, &context, false).await {
             UpdateOutcome::Conflict {
                 job: Some(active),
                 error,
@@ -1189,7 +1246,7 @@ mod tests {
         .unwrap();
         fs::remove_file(state.dir().join(JOB_FILE)).unwrap();
         let _lock = state.lock(INSTALL_LOCK, false).unwrap();
-        match request_update(&state, &context).await {
+        match request_update_mode(&state, &context, false).await {
             UpdateOutcome::Conflict { job: None, error } => {
                 assert!(error.contains("already running"));
             }
@@ -1243,12 +1300,13 @@ mod tests {
         job.state = JobState::Staging;
         write_job(&state, &job).unwrap();
         let _other_worker = state.lock(WORKER_LOCK, false).unwrap();
-        let result = run_worker_with_lock_wait(
+        let result = run_worker_mode(
             &state,
             "update-busy",
             &version("0.3.0-rc.4"),
             "fixture",
             Duration::from_millis(80),
+            false,
         )
         .await;
         assert!(result.is_err());
@@ -1284,12 +1342,13 @@ mod tests {
         job.finished_at = Some(2000);
         write_job(&state, &job).unwrap();
 
-        run_worker_with_lock_wait(
+        run_worker_mode(
             &state,
             &job.id,
             &version("0.3.0-rc.4"),
             "fixture",
             Duration::from_millis(100),
+            false,
         )
         .await
         .unwrap();
@@ -1332,7 +1391,44 @@ mod tests {
         job.state = JobState::Failed;
         job.error = Some("private path and local exception".into());
         write_job(&state, &job).unwrap();
-        let response = view(&state, "1.0.0", true, None);
+        let response = view_for(&state, "1.0.0", true, None, false);
         assert_eq!(response.job.unwrap().error.as_deref(), Some(UPDATE_FAILED));
+    }
+
+    #[tokio::test]
+    async fn container_request_and_worker_are_rejected_without_touching_state() {
+        let state = temp_state();
+        record_check_result(
+            &state,
+            &version("0.3.0-rc.3"),
+            Ok(vec![version("0.3.0-rc.3"), version("0.3.0-rc.4")]),
+            1000,
+        )
+        .unwrap();
+        let context = UpdateContext {
+            current: "0.3.0-rc.3".to_owned(),
+            supported: true,
+            reason: None,
+            instance: "fixture".into(),
+        };
+        match request_update_mode(&state, &context, true).await {
+            UpdateOutcome::Unsupported { reason } => {
+                assert!(reason.contains("container image"), "{reason}");
+            }
+            other => panic!("expected container unsupported, got {other:?}"),
+        }
+        assert!(read_job(&state).is_none());
+        let error = run_worker_mode(
+            &state,
+            "update-container",
+            &version("0.3.0-rc.4"),
+            "fixture",
+            Duration::ZERO,
+            true,
+        )
+        .await
+        .unwrap_err();
+        assert!(format!("{error:#}").contains("容器镜像"), "{error:#}");
+        assert!(read_job(&state).is_none());
     }
 }

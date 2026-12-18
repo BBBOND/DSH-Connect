@@ -76,7 +76,7 @@ docker compose exec gateway dshctl token create "手机" --qr
 docker compose exec gateway dshctl health
 ```
 
-镜像内 CLI 以 `container` feature 编译：只使用镜像固定运行时 `/opt/dsh/bin/dsh`（忽略状态卷遗留的 `runtime.json`），拒绝 `dsh install/update`、更新 worker、`self update` 与 `start/stop`；`self check`、`dsh version`、令牌与状态命令可用。网关不启动周期 npm 检查，远程更新 GET 返回 `supported:false`、`updateAvailable:false`、`job:null` 与镜像升级提示，POST 返回 `400 unsupported`。`dshctl health` 是无外部令牌的本机就绪探针。完整部署、持久化、权限、TLS、备份与升级说明见 [Docker 文档](../docs/docker.md)。
+镜像内 CLI 以 `container` feature 编译：只使用镜像固定运行时 `/opt/dsh/bin/dsh`（忽略状态卷遗留的 `runtime.json` 与 `gateway-address.json`），拒绝 `dsh install/update`、更新 worker、`self update`、`start/stop` 与 `gateway address`；对外地址只来自 `DSHCTL_PUBLIC_URL`/`--public-url`，`self check`、`dsh version`、令牌与状态命令可用。网关不启动周期 npm 检查，远程更新 GET 返回 `supported:false`、`updateAvailable:false`、`job:null` 与镜像升级提示，POST 返回 `400 unsupported`。`dshctl health` 是无外部令牌的本机就绪探针。完整部署、持久化、权限、TLS、备份与升级说明见 [Docker 文档](../docs/docker.md)。
 
 ## 检查与更新
 

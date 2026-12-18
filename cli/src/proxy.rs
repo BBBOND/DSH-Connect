@@ -125,13 +125,75 @@ impl Proxy {
                 result = probe_challenge(client, origin) => result?,
             }
         }
+        self.probe_upstream().await
+    }
+
+    /// Health probe that never accepts or drops connections itself: it connects
+    /// to the running gateway listener as an ordinary client so the supervisor's
+    /// accept loop keeps serving unrelated requests while a slow upstream is
+    /// checked. It still verifies the real listener challenge and the
+    /// authenticated upstream homepage.
+    pub async fn probe_through_listener(
+        &self,
+        listener: SocketAddr,
+        origin: &Url,
+        tls_cert: Option<&Path>,
+    ) -> Result<()> {
+        let mut address = listener;
+        if address.ip().is_unspecified() {
+            address.set_ip(if address.is_ipv4() {
+                std::net::Ipv4Addr::LOCALHOST.into()
+            } else {
+                std::net::Ipv6Addr::LOCALHOST.into()
+            });
+        }
+        let client = TcpStream::connect(address)
+            .await
+            .context("connect to gateway listener for health check")?;
+        let probe = async {
+            if let Some(cert) = tls_cert {
+                use tokio_rustls::{
+                    TlsConnector,
+                    rustls::{ClientConfig, RootCertStore, pki_types::ServerName},
+                };
+                let mut roots = RootCertStore::empty();
+                for certificate in
+                    rustls_pemfile::certs(&mut BufReader::new(std::fs::File::open(cert)?))
+                {
+                    roots.add(certificate?)?;
+                }
+                let connector = TlsConnector::from(Arc::new(
+                    ClientConfig::builder()
+                        .with_root_certificates(roots)
+                        .with_no_client_auth(),
+                ));
+                let name =
+                    ServerName::try_from(origin.host_str().context("no TLS host")?.to_owned())?;
+                let stream = connector.connect(name, client).await?;
+                probe_challenge(stream, origin).await
+            } else {
+                probe_challenge(client, origin).await
+            }
+        };
+        time::timeout(Duration::from_secs(6), probe)
+            .await
+            .context("gateway challenge probe timed out")??;
+        self.probe_upstream().await
+    }
+
+    /// Require an authenticated successful response from the upstream DSH home page.
+    pub async fn probe_upstream(&self) -> Result<()> {
         let cookie = self.upstream_cookie.read().expect("cookie lock").clone();
         let request = Request::get("/")
             .header(header::HOST, self.upstream.to_string())
             .header(header::COOKIE, cookie)
             .body(static_body(""))?;
         ensure!(
-            send(self.upstream, request).await?.status().is_success(),
+            time::timeout(CONNECT_TIMEOUT, send(self.upstream, request))
+                .await
+                .context("DSH health check timed out")??
+                .status()
+                .is_success(),
             "DSH health check failed"
         );
         Ok(())

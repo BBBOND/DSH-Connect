@@ -16,7 +16,7 @@ use std::{
 };
 
 const FAKE_DSH: &str = r#"#!/usr/bin/env python3
-import http.server, os, socketserver, sys
+import http.server, os, socketserver, sys, time
 
 VERSION = os.environ.get("FAKE_DSH_VERSION", "0.3.0-rc.4")
 if "--version" in sys.argv:
@@ -34,6 +34,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
         else:
+            delay_ms = os.environ.get("FAKE_DSH_HOME_DELAY_MS")
+            if delay_ms:
+                time.sleep(float(delay_ms) / 1000.0)
             body = ("<html><body>fake dsh " + VERSION + "</body></html>").encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
@@ -317,6 +320,12 @@ fn container_gateway_reports_image_managed_updates_without_npm_checks() {
     let old_status = r#"{"protocol":1,"current":"0.3.0-rc.4","channel":"rc","latest":"0.4.0","updateAvailable":true,"checkedAt":1}"#;
     fs::write(fixture.state.join("update-job.json"), old_job).unwrap();
     fs::write(fixture.state.join("update-status.json"), old_status).unwrap();
+    // 宿主导入的旧外部地址必须被容器模式忽略，只保留显式 DSHCTL_PUBLIC_URL。
+    fs::write(
+        fixture.state.join("gateway-address.json"),
+        "\"http://192.168.50.9:8048/\"",
+    )
+    .unwrap();
 
     let token = fixture.run(&["token", "create", "fixture", "--raw", "--json"]);
     assert!(token.status.success(), "{}", String::from_utf8_lossy(&token.stderr));
@@ -445,4 +454,91 @@ fn container_gateway_reports_image_managed_updates_without_npm_checks() {
     assert!(fixture.state.join("control.sock").exists() == false, "control socket should be removed after stop");
     let stopped = fixture.run(&["health"]);
     assert!(!stopped.status.success(), "health must fail when the gateway is stopped");
+}
+
+#[test]
+fn health_probe_waits_for_delayed_upstream_without_blocking_accept_loop() {
+    let fixture = Fixture::new("container-health-delay");
+    let port = free_port();
+    let listen = format!("127.0.0.1:{port}");
+    let public = format!("http://127.0.0.1:{port}/");
+    let mut child = fixture
+        .command(&["serve", "--listen", &listen, "--public-url", &public])
+        .env("FAKE_DSH_HOME_DELAY_MS", "1500")
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let mut running = false;
+    while Instant::now() < deadline {
+        if let Some(status) = child.try_wait().unwrap() {
+            let mut stderr = String::new();
+            child.stderr.take().unwrap().read_to_string(&mut stderr).unwrap();
+            panic!("gateway exited early ({status}): {stderr}");
+        }
+        let status = fixture.run(&["status", "--json"]);
+        if status.status.success()
+            && let Ok(value) = serde_json::from_slice::<serde_json::Value>(&status.stdout)
+            && !value.is_null()
+        {
+            running = true;
+            break;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    assert!(running, "gateway did not become reachable");
+
+    // 上游首页延迟 1.5s：health 必须等它完成（旧的 1s 控制超时会误报），
+    // 同时 supervisor 的 accept 循环在 health 等待期间仍能立即服务其他请求。
+    let dshctl_bin = dshctl();
+    let state = fixture.state.clone();
+    let runtime_root = fixture.runtime_root.clone();
+    let bin_dir = fixture.bin_dir.clone();
+    let marker = fixture.marker.clone();
+    let started = Instant::now();
+    let health = thread::spawn(move || {
+        let mut command = Command::new(dshctl_bin);
+        command
+            .args(["--state-dir", state.to_str().unwrap(), "health"])
+            .env("DSHCTL_CONTAINER_MODE", "1")
+            .env("DSHCTL_CONTAINER_DSH_ROOT", &runtime_root)
+            .env("FAKE_NPM_MARKER", &marker)
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    bin_dir.display(),
+                    std::env::var("PATH").unwrap_or_default()
+                ),
+            )
+            .env_remove("DSHCTL_DSH_BIN")
+            .env_remove("DSHCTL_LISTEN")
+            .env_remove("DSHCTL_PUBLIC_URL")
+            .env_remove("DSHCTL_STATE_DIR");
+        command.output().unwrap()
+    });
+    thread::sleep(Duration::from_millis(300));
+    let concurrent_started = Instant::now();
+    let (code, _, _) = http(port, "GET", "/__dshctl/v1/dsh/update", &[], "");
+    let concurrent_elapsed = concurrent_started.elapsed();
+    let output = health.join().unwrap();
+    let health_elapsed = started.elapsed();
+    assert_eq!(code, 401);
+    assert!(
+        output.status.success(),
+        "health should wait for the delayed upstream: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "ok");
+    assert!(
+        health_elapsed >= Duration::from_millis(1200),
+        "health returned too early to have checked the delayed upstream: {health_elapsed:?}"
+    );
+    assert!(
+        concurrent_elapsed < Duration::from_millis(700),
+        "supervisor accept loop was blocked during health probe: {concurrent_elapsed:?}"
+    );
+    stop(&mut child);
 }

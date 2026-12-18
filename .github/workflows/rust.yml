@@ -29,8 +29,12 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Test CLI
         run: cargo test --locked --manifest-path cli/Cargo.toml
+      - name: Test CLI (container feature)
+        run: cargo test --locked --features container --manifest-path cli/Cargo.toml
       - name: Build CLI
         run: cargo build --locked --manifest-path cli/Cargo.toml
+      - name: Build CLI (container feature release)
+        run: cargo build --locked --release --features container --manifest-path cli/Cargo.toml
       - name: Test staged DSH update
         run: python3 cli/tests/update_runtime.py cli/target/debug/dshctl
       - name: Test remote DSH update gateway

@@ -17,6 +17,10 @@
 
 其中 `xattr 0.2.3` 使用本地补丁版（[third_party/xattr-0.2.3](third_party/xattr-0.2.3/PATCH.md)）：上游在 Linux 上引用了 `libc` 不提供的 `ENOATTR`，补丁仅把该平台改为 `ENODATA`。该 crate 仍为 MIT / Apache-2.0，许可证原文随补丁目录保留。
 
+## Docker 镜像
+
+网关镜像运行层使用官方 `node:24.22.3-bookworm-slim`（内含 Node.js 及其许可证声明），并通过 `docker/package-lock.json` 固定安装 `@deepseek-ai/dsh@0.3.0-rc.4`（MIT）及其 665 个传递依赖；安装脚本仅通过 `docker/package.json#allowScripts` 批准的四个精确版本运行。npm 依赖许可证清单与需在发布前核对的 LGPL/MPL 平台包说明见 [THIRD_PARTY_NOTICES_NPM](THIRD_PARTY_NOTICES_NPM.md)。镜像内 `/usr/share/doc/dsh-connect/` 同时携带 `LICENSE`、本仓库所有第三方声明文件。
+
 ## 设计资料（仅文档，不随安装包分发）
 
 - **Smartisan OS UI Kit (Unofficial)**：`design/smartisan/` 中的参考截图与图标，作者 Paix Chan，**CC BY 4.0**，来源 <https://www.figma.com/community/file/1419385240874679870>。

@@ -155,6 +155,11 @@ async fn main() -> Result<()> {
             "容器镜像模式下网关由 Docker Compose/容器生命周期管理；请使用 docker compose up/down，dshctl status 与令牌管理仍可使用"
         ));
     }
+    if container::enabled() && matches!(&cli.action, Action::Gateway(Gateway::Address { .. })) {
+        return Err(anyhow::anyhow!(
+            "容器镜像模式下对外配对地址只来自 DSHCTL_PUBLIC_URL/--public-url；状态卷中的 gateway-address.json 会被忽略"
+        ));
+    }
     match cli.action {
         Action::Vpn(action) => return network::vpn(action).await,
         Action::Health => {

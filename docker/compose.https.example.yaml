@@ -8,6 +8,8 @@
 #
 # 该示例让网关自身监听容器内 8443 并加载证书；若由外部代理终止 TLS，则去掉
 # tls_cert/tls_key/ports，仅保留 DSH_PUBLIC_URL 并把网关接入代理的受控网络。
+# 需要 Docker Compose v2.24.4+（支持 `!override` 标签）。`!override` 会替换 base
+# compose.yaml 的 ports 列表，只发布 HTTPS 端口，不会额外保留 8048。
 services:
   gateway:
     command:
@@ -23,8 +25,8 @@ services:
     environment:
       DSHCTL_LISTEN: 0.0.0.0:8443
       DSHCTL_PUBLIC_URL: ${DSH_PUBLIC_URL:?set DSH_PUBLIC_URL to the user-reachable HTTPS origin}
-    ports:
-      - "127.0.0.1:${DSH_HOST_PORT:-8443}:8443"
+    ports: !override
+      - "127.0.0.1:${DSH_HTTPS_PORT:-8443}:8443"
     secrets:
       - dsh_tls_cert
       - dsh_tls_key

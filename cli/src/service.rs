@@ -164,6 +164,10 @@ pub async fn stop(state: &State) -> Result<()> {
 }
 
 pub async fn set_gateway_address(state: &State, address: Option<Url>) -> Result<Option<String>> {
+    ensure!(
+        !crate::container::enabled(),
+        "容器镜像模式下对外配对地址只来自 DSHCTL_PUBLIC_URL/--public-url；状态卷中的 gateway-address.json 会被忽略"
+    );
     let mut command = CONTROL_ADDRESS.to_vec();
     serde_json::to_writer(&mut command, &address.as_ref().map(Url::as_str))?;
     command.push(b'\n');
@@ -405,7 +409,6 @@ pub async fn serve(state: State, binary: &Path, options: Options) -> Result<()> 
     drop(settings_lock);
     let mut manual_address = saved_address;
     println!("{}", serde_json::to_string(&backend.report)?);
-    let tls_probe = options.tls_cert.as_deref().zip(tls.as_ref());
     // Keep the listener, service lock, control socket and launch environment
     // alive across switches. A disconnected worker cannot cancel this loop.
     'supervisor: loop {
@@ -420,8 +423,8 @@ pub async fn serve(state: State, binary: &Path, options: Options) -> Result<()> 
                 manual_address: &mut manual_address,
                 lan_port,
                 instance: &backend.instance,
-                listener: &listener,
-                tls: tls_probe,
+                listen_addr: addr,
+                tls_cert: options.tls_cert.clone(),
             };
             let refresh = backend.proxy.refresh_cookie(&backend.launch);
             let monitor = async {
@@ -642,6 +645,11 @@ fn active_ipv4_addresses() -> BTreeSet<Ipv4Addr> {
 }
 
 fn saved_gateway_address(state: &State) -> Result<Option<Url>> {
+    if crate::container::enabled() {
+        // 容器镜像部署的对外地址只由显式的 DSHCTL_PUBLIC_URL/--public-url 决定，
+        // 不沿用宿主导入的 gateway-address.json。
+        return Ok(None);
+    }
     state
         .gateway_address()?
         .as_deref()
@@ -663,8 +671,8 @@ struct GatewayControl<'a> {
     base_urls: &'a [Url],
     manual_address: &'a mut Option<Url>,
     lan_port: Option<u16>,
-    listener: &'a TcpListener,
-    tls: Option<(&'a Path, &'a tokio_rustls::TlsAcceptor)>,
+    listen_addr: SocketAddr,
+    tls_cert: Option<PathBuf>,
 }
 
 #[derive(Deserialize)]
@@ -679,15 +687,41 @@ impl GatewayControl<'_> {
         let mut command = Vec::new();
         (&mut stream).take(4096).read_to_end(&mut command).await?;
         if command == b"health\n" {
-            let reply = match self.check_ready().await {
-                Ok(()) => serde_json::json!({ "ok": true }),
-                Err(error) => {
-                    let reason = format!("{error:#}");
-                    eprintln!("Health check failed: {reason}");
-                    serde_json::json!({ "ok": false, "error": reason })
+            // 探针在独立任务中运行，不阻塞 supervisor 的 accept 循环，也不自行
+            // 调用 listener.accept 丢弃无关连接；结果经同一控制连接返回。
+            let proxy = self.proxy.clone();
+            let origin = self.report.urls.first().cloned();
+            let listen_addr = self.listen_addr;
+            let tls_cert = self.tls_cert.clone();
+            tokio::spawn(async move {
+                let result = match origin {
+                    Some(url) => match Url::parse(&url) {
+                        Ok(origin) => match time::timeout(
+                            Duration::from_secs(8),
+                            proxy.probe_through_listener(listen_addr, &origin, tls_cert.as_deref()),
+                        )
+                        .await
+                        {
+                            Ok(result) => result,
+                            Err(_) => Err(anyhow::anyhow!("gateway health check timed out")),
+                        },
+                        Err(error) => Err(anyhow::Error::new(error)
+                            .context("parse gateway advertised URL")),
+                    },
+                    None => Err(anyhow::anyhow!("gateway has no advertised URL")),
+                };
+                let reply = match result {
+                    Ok(()) => serde_json::json!({ "ok": true }),
+                    Err(error) => {
+                        let reason = format!("{error:#}");
+                        eprintln!("Health check failed: {reason}");
+                        serde_json::json!({ "ok": false, "error": reason })
+                    }
+                };
+                if let Ok(bytes) = serde_json::to_vec(&reply) {
+                    let _ = stream.write_all(&bytes).await;
                 }
-            };
-            stream.write_all(&serde_json::to_vec(&reply)?).await?;
+            });
             return Ok(Control::Continue);
         }
         if command == b"instance\n" {
@@ -722,25 +756,11 @@ impl GatewayControl<'_> {
         })
     }
 
-    /// 就绪检查：通过真实网关监听器验证挑战响应，并用已建立的会话确认上游
-    /// DSH 首页；缺少任一项都不报告就绪。整个过程有时间上限且不需要外部令牌。
-    async fn check_ready(&self) -> Result<()> {
-        let origin = self
-            .report
-            .urls
-            .first()
-            .context("gateway has no advertised URL")
-            .and_then(|url| Url::parse(url).context("parse gateway advertised URL"))?;
-        time::timeout(
-            Duration::from_secs(8),
-            self.proxy.probe(self.listener, &origin, self.tls),
-        )
-        .await
-        .context("gateway health check timed out")??;
-        Ok(())
-    }
-
     fn set_address(&mut self, value: &[u8]) -> Result<Option<String>> {
+        ensure!(
+            !crate::container::enabled(),
+            "容器镜像模式下对外配对地址只来自 DSHCTL_PUBLIC_URL/--public-url；状态卷中的 gateway-address.json 会被忽略"
+        );
         let address: Option<String> = serde_json::from_slice(value)?;
         let address = address.as_deref().map(proxy::public_base).transpose()?;
         let urls = advertised_urls(self.base_urls, address.as_ref(), self.lan_port)?;

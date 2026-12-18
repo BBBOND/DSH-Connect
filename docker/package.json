@@ -5,5 +5,11 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/dsh": "0.3.0-rc.4"
+  },
+  "allowScripts": {
+    "@deepseek-ai/dsh-subprocess-local@0.3.0-rc.4": true,
+    "koffi@3.1.1": true,
+    "node-pty@1.2.0-beta.15": true,
+    "protobufjs@7.6.6": true
   }
 }

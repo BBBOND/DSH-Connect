@@ -8,6 +8,8 @@ name: dsh-connect
 #
 # 默认只把网关发布到宿主回环 127.0.0.1:8048。修改宿主端口时请同步修改
 # DSH_PUBLIC_URL（例如 DSH_HOST_PORT=18048 DSH_PUBLIC_URL=http://127.0.0.1:18048/）。
+# 覆盖文件若需替换端口列表，请使用 Compose v2.24.4+ 的 `ports: !override`，
+# 避免覆盖文件的 ports 与这里合并追加。
 # 镜像内 DSH Web 仅监听 127.0.0.1 的临时端口，不会被发布。
 
 services:
