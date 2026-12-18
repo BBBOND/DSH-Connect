@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 仅暴露单个已验证的更新 APK；待安装记录在 SharedPreferences，不在此目录。 -->
+    <files-path name="update_apk" path="update-apk/" />
+</paths>

@@ -18,6 +18,13 @@ val keystoreProperties = Properties().apply {
 }
 val hasReleaseSigning = listOf("storeFile", "storePassword", "keyAlias", "keyPassword")
     .all { !keystoreProperties.getProperty(it).isNullOrBlank() }
+// GitHub Release 变体使用应用内 APK 更新；未来 Play 发行可在构建时传
+// -PdshUpdateChannel=store 关闭应用内安装入口（并移除安装来源权限）。
+val releaseUpdateChannel = (project.findProperty("dshUpdateChannel") as String?)
+    ?.trim()
+    ?.lowercase()
+    ?.takeIf { it == "github" || it == "store" }
+    ?: "github"
 
 android {
     namespace = "com.bbbond.dshapp"
@@ -47,8 +54,11 @@ android {
         // 测试会重置连接库和 WebView 数据；使用独立包名，避免覆盖已安装的正式版数据。
         debug {
             applicationIdSuffix = ".debug"
+            // debug 包使用测试签名和独立包名，不进入应用内 APK 安装流程。
+            buildConfigField("String", "UPDATE_CHANNEL", "\"debug\"")
         }
         release {
+            buildConfigField("String", "UPDATE_CHANNEL", "\"$releaseUpdateChannel\"")
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             }
@@ -71,6 +81,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 

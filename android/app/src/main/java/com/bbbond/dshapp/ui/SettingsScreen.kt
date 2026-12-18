@@ -5,10 +5,12 @@ import com.bbbond.dshapp.R
 import com.bbbond.dshapp.localization.AppStrings
 
 import com.bbbond.dshapp.localization.AppLanguage
-import android.Manifest
+import android.app.Activity
 import android.content.ClipData
+import android.Manifest
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -95,7 +97,13 @@ import com.bbbond.dshapp.ui.smartisan.STextButton
 import com.bbbond.dshapp.ui.smartisan.SToastHost
 import com.bbbond.dshapp.ui.smartisan.SType
 import com.bbbond.dshapp.update.AppVersion
+import com.bbbond.dshapp.update.AppUpdateManager
+import com.bbbond.dshapp.update.InstallUiState
+import com.bbbond.dshapp.update.RetryKind
+import com.bbbond.dshapp.update.UpdateAction
 import com.bbbond.dshapp.update.UpdateCenter
+import com.bbbond.dshapp.update.UpdateChannels
+import com.bbbond.dshapp.update.UpdatePolicy
 import com.bbbond.dshapp.update.UpdateUiState
 import com.bbbond.dshapp.update.updateStatusText
 import com.bbbond.dshapp.web.NetworkStatusReader
@@ -150,7 +158,11 @@ fun SettingsScreen(onBack: () -> Unit, onAllWebDataCleared: () -> Unit = {}) {
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) permissionEpoch++
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionEpoch++
+                // 回到前台时按实际安装状态、授权和已持久化的候选文件对账。
+                AppUpdateManager.onForeground(context.applicationContext)
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -165,6 +177,8 @@ fun SettingsScreen(onBack: () -> Unit, onAllWebDataCleared: () -> Unit = {}) {
     val versionName = remember { AppVersion.current(context) }
     val appVersion = versionName ?: resources.getString(R.string.settings_screen_unknown)
     val updateState by UpdateCenter.state.collectAsState()
+    val installState by AppUpdateManager.state.collectAsState()
+    val activity = remember(context) { context.findActivity() }
     // 「系统取色」行展示 Android 12+ 动态色方案的真实主色；取不到时显示回退色。
     val settingsDark = isAppThemeDark(settings)
     val systemAccentSwatch = remember(context, settingsDark) {
@@ -471,6 +485,11 @@ fun SettingsScreen(onBack: () -> Unit, onAllWebDataCleared: () -> Unit = {}) {
                                     modifier = Modifier.testTag("settings_update_status"),
                                 )
                                 // 按钮竖排：大字号/窄屏下不会互相挤压或被截断。
+                                val available = updateState as? UpdateUiState.Available
+                                val channel = UpdateChannels.current
+                                val action = available?.let {
+                                    UpdatePolicy.actionFor(channel, it.download, it.releaseUrl)
+                                }
                                 when (val state = updateState) {
                                     is UpdateUiState.Checking -> Row(
                                         horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -483,19 +502,50 @@ fun SettingsScreen(onBack: () -> Unit, onAllWebDataCleared: () -> Unit = {}) {
                                         )
                                         Text(resources.getString(R.string.settings_screen_please_wait), style = SType.Hint)
                                     }
-                                    is UpdateUiState.Available -> {
-                                        SPrimaryButton(
+                                    is UpdateUiState.Available -> when (val plan = action) {
+                                        null -> Unit
+                                        is UpdateAction.InAppApk -> {
+                                            if (installState is InstallUiState.Idle) {
+                                                SPrimaryButton(
+                                                    resources.getString(R.string.settings_screen_download_and_install),
+                                                    height = SDimen.InCardButton,
+                                                    modifier = Modifier.testTag("settings_download_and_install"),
+                                                    onClick = { AppUpdateManager.startDownload(context.applicationContext, state) },
+                                                )
+                                            }
+                                            SSecondaryButton(
+                                                resources.getString(R.string.settings_screen_open_download_page),
+                                                height = SDimen.InCardButton,
+                                                modifier = Modifier.testTag("settings_open_download"),
+                                                onClick = { openDownloadPage(state.releaseUrl.ifBlank { state.download.url }) },
+                                            )
+                                        }
+                                        UpdateAction.StoreUpdate -> {
+                                            Text(
+                                                resources.getString(R.string.settings_screen_update_managed_by_store),
+                                                style = SType.Hint.copy(color = SColor.TextSubtitle),
+                                            )
+                                            SPrimaryButton(
+                                                resources.getString(R.string.settings_screen_open_store),
+                                                height = SDimen.InCardButton,
+                                                modifier = Modifier.testTag("settings_open_store"),
+                                                onClick = {
+                                                    if (!AppUpdateManager.openStore(context)) {
+                                                        scope.launch { snackbar.showSnackbar(resources.getString(R.string.settings_screen_no_app_store_available)) }
+                                                    }
+                                                },
+                                            )
+                                        }
+                                        is UpdateAction.ManualRelease -> SPrimaryButton(
                                             resources.getString(R.string.settings_screen_open_download_page),
                                             height = SDimen.InCardButton,
                                             modifier = Modifier.testTag("settings_open_download"),
-                                            onClick = { openDownloadPage(state.download.url) },
+                                            onClick = { openDownloadPage(plan.url.ifBlank { state.download.url }) },
                                         )
-                                        state.download.sha256Url?.let { checksumUrl ->
-                                            SSecondaryButton(
-                                                resources.getString(R.string.settings_screen_sha_checksum_file),
-                                                height = SDimen.InCardButton,
-                                                modifier = Modifier.testTag("settings_open_checksum"),
-                                                onClick = { openDownloadPage(checksumUrl) },
+                                        UpdateAction.Unavailable -> {
+                                            Text(
+                                                resources.getString(R.string.settings_screen_update_unavailable_for_build),
+                                                style = SType.Hint.copy(color = SColor.TextSubtitle),
                                             )
                                         }
                                     }
@@ -511,6 +561,84 @@ fun SettingsScreen(onBack: () -> Unit, onAllWebDataCleared: () -> Unit = {}) {
                                         modifier = Modifier.testTag("settings_check_update"),
                                         onClick = { UpdateCenter.check(versionName) },
                                     )
+                                }
+                                // 下载、校验与安装交接独立显示；状态在应用级管理器里，脱离本页仍继续。
+                                if (installState !is InstallUiState.Idle) {
+                                    Text(
+                                        installStateText(installState),
+                                        style = if (installState is InstallUiState.Failed) {
+                                            SType.Hint.copy(color = SColor.Danger)
+                                        } else {
+                                            SType.Hint.copy(color = SColor.TextSubtitle)
+                                        },
+                                        modifier = Modifier.testTag("settings_update_install_status"),
+                                    )
+                                    when (val ins = installState) {
+                                        is InstallUiState.Downloading, is InstallUiState.Verifying -> SSecondaryButton(
+                                            resources.getString(R.string.settings_screen_cancel_download),
+                                            height = SDimen.InCardButton,
+                                            modifier = Modifier.testTag("settings_cancel_update_download"),
+                                            onClick = { AppUpdateManager.cancelDownload() },
+                                        )
+                                        is InstallUiState.ReadyToInstall -> SPrimaryButton(
+                                            resources.getString(R.string.settings_screen_install_update),
+                                            height = SDimen.InCardButton,
+                                            modifier = Modifier.testTag("settings_install_update"),
+                                            onClick = {
+                                                val target = activity
+                                                if (target != null) AppUpdateManager.startInstall(target)
+                                            },
+                                        )
+                                        is InstallUiState.NeedPermission -> SPrimaryButton(
+                                            resources.getString(R.string.settings_screen_grant_install_permission),
+                                            height = SDimen.InCardButton,
+                                            modifier = Modifier.testTag("settings_grant_install_permission"),
+                                            onClick = {
+                                                val target = activity
+                                                if (target != null) AppUpdateManager.requestPermission(target)
+                                            },
+                                        )
+                                        is InstallUiState.Cancelled -> {
+                                            if (available != null && action is UpdateAction.InAppApk) {
+                                                SPrimaryButton(
+                                                    resources.getString(R.string.settings_screen_retry_download),
+                                                    height = SDimen.InCardButton,
+                                                    modifier = Modifier.testTag("settings_retry_update"),
+                                                    onClick = { AppUpdateManager.startDownload(context.applicationContext, available) },
+                                                )
+                                            }
+                                        }
+                                        is InstallUiState.Failed -> {
+                                            if (ins.retry == RetryKind.INSTALL || ins.retry == RetryKind.PERMISSION) {
+                                                SPrimaryButton(
+                                                    resources.getString(R.string.settings_screen_retry_install),
+                                                    height = SDimen.InCardButton,
+                                                    modifier = Modifier.testTag("settings_retry_update_install"),
+                                                    onClick = {
+                                                        val target = activity
+                                                        if (target != null) AppUpdateManager.retryInstall(target)
+                                                    },
+                                                )
+                                            } else if (ins.retry == RetryKind.DOWNLOAD && available != null && action is UpdateAction.InAppApk) {
+                                                SPrimaryButton(
+                                                    resources.getString(R.string.settings_screen_retry_download),
+                                                    height = SDimen.InCardButton,
+                                                    modifier = Modifier.testTag("settings_retry_update"),
+                                                    onClick = { AppUpdateManager.startDownload(context.applicationContext, available) },
+                                                )
+                                            }
+                                            val releaseUrl = available?.releaseUrl?.takeIf { it.isNotBlank() }
+                                            if (releaseUrl != null && action is UpdateAction.InAppApk) {
+                                                SSecondaryButton(
+                                                    resources.getString(R.string.settings_screen_open_download_page),
+                                                    height = SDimen.InCardButton,
+                                                    modifier = Modifier.testTag("settings_update_open_release"),
+                                                    onClick = { openDownloadPage(releaseUrl) },
+                                                )
+                                            }
+                                        }
+                                        else -> Unit
+                                    }
                                 }
                             }
                         }
@@ -666,4 +794,40 @@ private fun buildDiagnosticsReport(
 private fun copyText(context: Context, text: String) {
     val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
     manager.setPrimaryClip(ClipData.newPlainText(AppStrings.get(R.string.settings_screen_dsh_diagnostics), text))
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+private fun formatUpdateBytes(bytes: Long): String = when {
+    bytes >= 1024L * 1024L -> String.format(java.util.Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024L -> "${bytes / 1024L} KB"
+    else -> "$bytes B"
+}
+
+private fun installStateText(state: InstallUiState): String = when (state) {
+    InstallUiState.Idle -> ""
+    is InstallUiState.Downloading -> {
+        val total = state.totalBytes
+        if (total != null && total > 0L) {
+            AppStrings.get(
+                R.string.install_state_downloading_progress,
+                state.latestVersion,
+                formatUpdateBytes(state.downloadedBytes),
+                formatUpdateBytes(total),
+            )
+        } else {
+            AppStrings.get(R.string.install_state_downloading, state.latestVersion, formatUpdateBytes(state.downloadedBytes))
+        }
+    }
+    is InstallUiState.Verifying -> AppStrings.get(R.string.install_state_verifying, state.latestVersion)
+    is InstallUiState.ReadyToInstall -> AppStrings.get(R.string.install_state_ready, state.latestVersion)
+    is InstallUiState.NeedPermission -> AppStrings.get(R.string.install_state_need_permission, state.latestVersion)
+    is InstallUiState.Installing -> AppStrings.get(R.string.install_state_installing, state.latestVersion)
+    is InstallUiState.Installed -> AppStrings.get(R.string.install_state_installed, state.version)
+    is InstallUiState.Cancelled -> AppStrings.get(R.string.install_state_cancelled)
+    is InstallUiState.Failed -> state.message
 }

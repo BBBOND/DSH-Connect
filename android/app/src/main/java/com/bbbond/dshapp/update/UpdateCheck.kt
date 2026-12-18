@@ -106,6 +106,7 @@ sealed interface UpdateUiState {
         val currentVersion: String,
         val latestVersion: String,
         val download: DownloadTarget,
+        val releaseUrl: String = "",
     ) : UpdateUiState
     data class Failed(val kind: UpdateFailureKind, val status: Int? = null, val detail: String? = null) : UpdateUiState {
         val message: String get() = UpdateFailures.message(kind, status, detail)
@@ -118,6 +119,7 @@ fun UpdateCheckResult.toUiState(): UpdateUiState = when (this) {
         currentVersion = currentVersion,
         latestVersion = latestVersion,
         download = download,
+        releaseUrl = releaseUrl,
     )
     is UpdateCheckResult.Failed -> UpdateUiState.Failed(kind, status, detail)
 }
@@ -129,15 +131,12 @@ fun updateStatusText(state: UpdateUiState): String = when (state) {
     is UpdateUiState.UpToDate -> AppStrings.get(R.string.update_check_you_are_up_to_date_s, state.currentVersion)
     is UpdateUiState.Available -> buildString {
         append(AppStrings.get(R.string.update_check_version_s_is_available_current_s, state.latestVersion, state.currentVersion))
-        append(
-            if (state.download.directApk) {
-                AppStrings.get(R.string.update_check_the_android_installation_package_will_open_directly)
-            } else {
-                AppStrings.get(R.string.update_check_no_android_package_was_found_in_this)
-            },
-        )
-        if (state.download.directApk && state.download.sha256Url == null) {
-            append(AppStrings.get(R.string.update_check_no_sha_checksum_file_is_included_in))
+        if (state.download.directApk && state.download.sha256Url != null) {
+            append(AppStrings.get(R.string.update_check_in_app_download_and_system_installer))
+        } else if (state.download.directApk) {
+            append(AppStrings.get(R.string.update_check_release_missing_checksum_use_manual))
+        } else {
+            append(AppStrings.get(R.string.update_check_no_android_package_was_found_in_this))
         }
         append(AppStrings.get(R.string.sentence_end))
     }

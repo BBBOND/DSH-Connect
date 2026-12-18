@@ -37,7 +37,7 @@ class ReleaseRedirectTest {
     @Test
     fun derivedAssetsAreChosenAsDirectApkTarget() {
         val release = (ReleaseRedirect.resolve(302, location) as RedirectResult.Success).release
-        val apk = ReleaseAssets.findApk(release.assets)!!
+        val apk = ReleaseAssets.findApk(release.assets, release.tagName)!!
         assertEquals(apkUrl, apk.apkUrl)
         assertEquals("$apkUrl.sha256", apk.sha256Url)
 
