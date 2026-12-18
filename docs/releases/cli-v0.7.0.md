@@ -18,11 +18,11 @@ Tag: `cli-v0.7.0` · 版本：`0.7.0` · 稳定版
 
 | 资产 | 架构 | SHA-256 |
 | --- | --- | --- |
-| `DSH-Connect-0.7.0-cli-macos-universal.tar.gz` | macOS Universal (arm64 + x86_64) | `<SHA-256>` |
+| `DSH-Connect-0.7.0-cli-macos-universal.tar.gz` | macOS Universal (arm64 + x86_64) | `668c20ddd024455f403bc6180d0c4f4d6e1cb5d7c9c649fcd6eb98a1528a3498` |
 | `DSH-Connect-0.7.0-cli-macos-universal.tar.gz.sha256` | — | — |
-| `DSH-Connect-0.7.0-cli-linux-x86_64.tar.gz` | Linux x86_64 | `<SHA-256>` |
+| `DSH-Connect-0.7.0-cli-linux-x86_64.tar.gz` | Linux x86_64 | `db974c19bd62a98bfc6105a19eb02559a426fb4d07ed13ccb7877f51bb103867` |
 | `DSH-Connect-0.7.0-cli-linux-x86_64.tar.gz.sha256` | — | — |
-| `DSH-Connect-0.7.0-cli-linux-aarch64.tar.gz` | Linux aarch64 | `<SHA-256>` |
+| `DSH-Connect-0.7.0-cli-linux-aarch64.tar.gz` | Linux aarch64 | `6d1885c925650cb4773349946c79dac8b8e181a830b84486e1cb8de58fc78fc7` |
 | `DSH-Connect-0.7.0-cli-linux-aarch64.tar.gz.sha256` | — | — |
 
 每个包内文件清单：`dshctl`、`LICENSE`、`THIRD_PARTY_NOTICES.md`。

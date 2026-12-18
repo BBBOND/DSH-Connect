@@ -18,10 +18,10 @@ Tag: `android-v0.7.0` · 版本：`0.7.0` · versionCode：`26` · 稳定版
 
 | 资产 | 版本/构建号 | SHA-256 |
 | --- | --- | --- |
-| `DSH-Connect-0.7.0-android-release.apk` | versionName `0.7.0` / versionCode `26` | `<SHA-256>` |
+| `DSH-Connect-0.7.0-android-release.apk` | versionName `0.7.0` / versionCode `26` | `dea744c0da2cdbee5eee6a7c4e073e3220bb4e6f23ab59af9903289cbfc6591c` |
 | `DSH-Connect-0.7.0-android-release.apk.sha256` | — | — |
 
-签名证书 SHA-256 占位：`<ANDROID-SIGNING-CERT-SHA256>`（由发布 keystore 决定，不提交仓库）。
+签名证书 SHA-256：`9e713599634e746393533a227a577b3b6b9c02b6f8783f6081afa10867b97884`（由发布 keystore 决定，不提交仓库）。
 
 ## 已知限制
 
