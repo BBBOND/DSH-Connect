@@ -149,20 +149,19 @@ class HttpRemoteUpdateClient(
                 connection.outputStream.use { it.write(body) }
                 val status = connection.responseCode
                 when (status) {
-                    202 -> {
-                        val dto = decodeStart(readLimited(responseStream(connection, status))) ?: return@withContext RemoteUpdateStartResult.Invalid
-                        if (dto.accepted != true) return@withContext RemoteUpdateStartResult.Invalid
-                        RemoteUpdateStartResult.Accepted(dto.job?.toDomain())
-                    }
-                    200 -> {
-                        val dto = decodeStart(readLimited(responseStream(connection, status))) ?: return@withContext RemoteUpdateStartResult.Invalid
-                        if (dto.accepted == true) RemoteUpdateStartResult.Accepted(dto.job?.toDomain())
-                        else RemoteUpdateStartResult.UpToDate(dto.current, dto.latest)
-                    }
-                    409 -> {
+                    200, 202, 409 -> {
                         val dto = decodeStart(readLimited(responseStream(connection, status)))
-                            ?: return@withContext RemoteUpdateStartResult.HttpError(status)
-                        RemoteUpdateStartResult.Conflict(dto.job?.toDomain(), dto.error)
+                            ?: return@withContext RemoteUpdateStartResult.Invalid
+                        val job = dto.job?.let { it.toDomain() ?: return@withContext RemoteUpdateStartResult.Invalid }
+                        when {
+                            status == 409 && dto.accepted == false ->
+                                RemoteUpdateStartResult.Conflict(job, dto.error)
+                            status != 409 && dto.accepted == true && job?.isActive == true ->
+                                RemoteUpdateStartResult.Accepted(job)
+                            status == 200 && dto.accepted == false && dto.reason == "up_to_date" && job == null ->
+                                RemoteUpdateStartResult.UpToDate(dto.current, dto.latest)
+                            else -> RemoteUpdateStartResult.Invalid
+                        }
                     }
                     401 -> RemoteUpdateStartResult.Unauthorized
                     404 -> RemoteUpdateStartResult.Unsupported
@@ -276,7 +275,7 @@ class HttpRemoteUpdateClient(
     ) {
         fun toDomain(): RemoteUpdateJob? {
             val normalized = state.trim().lowercase(Locale.ROOT)
-            if (normalized !in RemoteUpdateJob.ALL_STATES) return null
+            if (id.isBlank() || normalized !in RemoteUpdateJob.ALL_STATES) return null
             return RemoteUpdateJob(
                 id = id,
                 state = normalized,

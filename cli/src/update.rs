@@ -37,7 +37,8 @@ const WORKER_LOG: &str = "update-worker.log";
 const WORKER_LOCK: &str = "dsh-update-worker.lock";
 const INSTALL_LOCK: &str = "dsh-install.lock";
 const REQUEST_LOCK: &str = "dsh-update-request.lock";
-const MAX_ERROR_CHARS: usize = 2000;
+const UPDATE_FAILED: &str = "DSH update failed. Check the local gateway log.";
+const INTERRUPTED: &str = "update process interrupted: 更新进程中断，请重试";
 const WORKER_GRACE: Duration = Duration::from_secs(5);
 const WORKER_LOCK_WAIT: Duration = Duration::from_secs(6);
 const WATCHDOG_INTERVAL: Duration = Duration::from_secs(1);
@@ -393,7 +394,7 @@ pub fn view(state: &State, current: &str, supported: bool, reason: Option<&str>)
         latest,
         update_available,
         checked_at: status.and_then(|status| status.checked_at),
-        job: read_job(state),
+        job: read_job(state).map(public_job),
         reason: (!supported).then(|| reason.unwrap_or(UNSUPPORTED_REASON).to_owned()),
     }
 }
@@ -406,53 +407,21 @@ fn is_would_block(error: &anyhow::Error) -> bool {
     })
 }
 
-fn redact(text: &str, markers: &[&str]) -> String {
-    let mut output = String::with_capacity(text.len());
-    let mut rest = text;
-    loop {
-        let Some((index, marker)) = markers
-            .iter()
-            .filter_map(|marker| rest.find(marker).map(|index| (index, *marker)))
-            .min_by_key(|(index, _)| *index)
-        else {
-            output.push_str(rest);
-            break;
-        };
-        output.push_str(&rest[..index]);
-        output.push_str("<redacted>");
-        rest = &rest[index + marker.len()..];
-        while let Some(character) = rest.chars().next() {
-            if character.is_whitespace()
-                || matches!(character, '"' | '\'' | ')' | ']' | '}' | ',' | ';')
-            {
-                break;
-            }
-            rest = &rest[character.len_utf8()..];
+/// The job file can predate controlled errors. Never forward legacy diagnostics.
+fn public_job(mut job: UpdateJob) -> UpdateJob {
+    if let Some(message) = &job.error {
+        let restored = job
+            .previous
+            .as_deref()
+            .filter(|previous| {
+                Version::parse(previous).is_ok() && Version::parse(&job.target).is_ok()
+            })
+            .map(|previous| format!("DSH {} failed to start; restored {previous}", job.target));
+        if restored.as_ref() != Some(message) && message != INTERRUPTED {
+            job.error = Some(UPDATE_FAILED.into());
         }
     }
-    output
-}
-
-/// Keep task errors displayable and free of credentials or full URLs.
-pub fn summarize_error(error: &anyhow::Error) -> String {
-    let mut text = format!("{error:#}");
-    text = redact(
-        &text,
-        &[
-            "http://",
-            "https://",
-            "dshctl_session=",
-            "dshctl_",
-            "cookie=",
-            "Cookie:",
-            "Cookie=",
-        ],
-    );
-    if text.chars().count() > MAX_ERROR_CHARS {
-        text = text.chars().take(MAX_ERROR_CHARS).collect();
-        text.push('…');
-    }
-    text
+    job
 }
 
 fn new_job_id() -> Result<String> {
@@ -482,10 +451,10 @@ pub async fn request_update(state: &State, context: &UpdateContext) -> UpdateOut
 
     let _request_lock = match state.lock(REQUEST_LOCK, false) {
         Ok(lock) => lock,
-        Err(error) => {
+        Err(_) => {
             return UpdateOutcome::Failed {
                 job: None,
-                error: format!("could not serialize update requests: {error:#}"),
+                error: UPDATE_FAILED.into(),
             };
         }
     };
@@ -497,7 +466,7 @@ pub async fn request_update(state: &State, context: &UpdateContext) -> UpdateOut
     // there is nothing to track.
     if let Some(job) = read_job(state).filter(|job| !job.state.is_terminal()) {
         return UpdateOutcome::Conflict {
-            job: Some(job),
+            job: Some(public_job(job)),
             error: "an update task is already in progress".to_owned(),
         };
     }
@@ -529,20 +498,20 @@ pub async fn request_update(state: &State, context: &UpdateContext) -> UpdateOut
                 error: "another DSH install or update is already running".to_owned(),
             };
         }
-        Err(error) => {
+        Err(_) => {
             return UpdateOutcome::Failed {
                 job: None,
-                error: format!("could not check the DSH install lock: {error:#}"),
+                error: UPDATE_FAILED.into(),
             };
         }
     }
 
     let id = match new_job_id() {
         Ok(id) => id,
-        Err(error) => {
+        Err(_) => {
             return UpdateOutcome::Failed {
                 job: None,
-                error: format!("could not create an update task id: {error:#}"),
+                error: UPDATE_FAILED.into(),
             };
         }
     };
@@ -557,22 +526,22 @@ pub async fn request_update(state: &State, context: &UpdateContext) -> UpdateOut
         started_at: now(),
         finished_at: None,
     };
-    if let Err(error) = write_job(state, &job) {
+    if write_job(state, &job).is_err() {
         return UpdateOutcome::Failed {
             job: None,
-            error: format!("could not write the update task: {error:#}"),
+            error: UPDATE_FAILED.into(),
         };
     }
 
-    if let Err(error) = spawn_worker(state, &job, &context.instance) {
+    if spawn_worker(state, &job, &context.instance).is_err() {
         let mut failed = job.clone();
         failed.state = JobState::Failed;
-        failed.error = Some(summarize_error(&error));
+        failed.error = Some(UPDATE_FAILED.to_owned());
         failed.finished_at = Some(now());
         let _ = write_job(state, &failed);
         return UpdateOutcome::Failed {
             job: Some(failed),
-            error: summarize_error(&error),
+            error: UPDATE_FAILED.to_owned(),
         };
     }
     UpdateOutcome::Accepted(job)
@@ -715,7 +684,7 @@ async fn run_worker_with_lock_wait(
     if let Err(error) = result {
         // Never race the supervisor if our reply socket was interrupted.
         if let Ok(_switch) = state.lock("switch.lock", true) {
-            fail_job_if_current(state, id, &summarize_error(&error))?;
+            fail_job_if_current(state, id, UPDATE_FAILED)?;
         }
         return Err(error);
     }
@@ -775,7 +744,7 @@ fn recover_stale_job(state: &State, check_time: SystemTime, grace: Duration) -> 
     job.state = JobState::Failed;
     job.updated = false;
     job.restarted = false;
-    job.error = Some("update process interrupted: 更新进程中断，请重试".to_owned());
+    job.error = Some(INTERRUPTED.to_owned());
     job.finished_at = Some(now());
     write_job(state, &job)?;
     Ok(true)
@@ -1304,16 +1273,13 @@ mod tests {
     }
 
     #[test]
-    fn errors_are_truncated_and_redacted() {
-        let error = anyhow!(
-            "cannot fetch https://example.test/path?token=dshctl_secret cookie=session-secret"
-        );
-        let summary = summarize_error(&error);
-        assert!(!summary.contains("https://"));
-        assert!(!summary.contains("dshctl_secret"));
-        assert!(!summary.contains("session-secret"));
-        let long = summarize_error(&anyhow!("x".repeat(MAX_ERROR_CHARS + 100)));
-        assert_eq!(long.chars().count(), MAX_ERROR_CHARS + 1);
-        assert!(long.ends_with('…'));
+    fn old_job_diagnostics_are_not_exposed() {
+        let state = temp_state();
+        let mut job = queued_job("fixture");
+        job.state = JobState::Failed;
+        job.error = Some("private path and local exception".into());
+        write_job(&state, &job).unwrap();
+        let response = view(&state, "1.0.0", true, None);
+        assert_eq!(response.job.unwrap().error.as_deref(), Some(UPDATE_FAILED));
     }
 }

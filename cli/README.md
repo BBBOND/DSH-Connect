@@ -113,7 +113,7 @@ python3 cli/tests/update_gateway.py cli/target/debug/dshctl   # 假 npm/假 DSH�
 网关在把请求转发给 DSH Web 之前处理同源控制接口：
 
 - `GET /__dshctl/v1/dsh/update`：只读取本地状态和任务文件，不访问 npm、不启动更新。返回 `protocol`(1)、`supported`、`current`、`channel`、`latest`、`updateAvailable`、`checkedAt`、`job`（`null` 或任务对象）。以自定义 `--dsh-bin`/`DSHCTL_DSH_BIN` 启动、dshctl 无法管理运行时，`supported` 为 `false` 并附 `reason`，此时 `updateAvailable` 恒为 `false`。
-- `POST /__dshctl/v1/dsh/update`：请求体为空或 `{}`，目标始终由服务端按当前渠道最新版本决定，客户端指定的版本参数会被忽略。已有未结束任务或 `dsh-install.lock` 被占用优先返回 `409 {"accepted":false,"job":...,"error":"..."}`；无可用更新返回 `200 {"accepted":false,"reason":"up_to_date","current":"...","latest":"..."}`；接受请求返回 `202 {"accepted":true,"job":{...}}`，不等待安装完成。
+- `POST /__dshctl/v1/dsh/update`：请求体为空或 `{}`，最多 16 KiB，总读取时限 5 秒，超时返回 HTTP 408 与 `body_timeout`。目标始终由服务端按当前渠道最新版本决定，客户端指定的版本参数会被忽略。已有未结束任务或 `dsh-install.lock` 被占用优先返回 `409 {"accepted":false,"job":...,"error":"..."}`；无可用更新返回 `200 {"accepted":false,"reason":"up_to_date","current":"...","latest":"..."}`；接受请求返回 `202 {"accepted":true,"job":{...}}`，不等待安装完成。
 
 两个接口都只接受有效的 `Authorization: Bearer <dshctl 设备令牌>`。只有 `dshctl_session` Cookie、缺失/重复/非 Bearer/非法 Authorization、已撤销令牌均返回 401；请求仍先经过网关现有 Host/Origin 校验，不匹配返回 403。响应为 `application/json`，带 `Cache-Control: private, no-store` 与 `Referrer-Policy: no-referrer`。普通 DSH 页面仍保持原有的 Cookie/Bearer 双通道。
 

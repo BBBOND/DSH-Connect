@@ -298,8 +298,13 @@ impl Proxy {
     }
 
     async fn accept_update(&self, request: Request<Incoming>) -> Response<Body> {
-        if let Some(response) = read_update_body(request).await {
-            return response;
+        // One deadline for the whole upload, even if individual chunks keep arriving.
+        match time::timeout(Duration::from_secs(5), read_update_body(request)).await {
+            Err(_) => {
+                return json_error(StatusCode::REQUEST_TIMEOUT, "Update request body timed out");
+            }
+            Ok(Some(response)) => return response,
+            Ok(None) => (),
         }
         match update::request_update(&self.state, &self.update).await {
             update::UpdateOutcome::Accepted(job) => json_reply(
@@ -317,7 +322,7 @@ impl Proxy {
             ),
             update::UpdateOutcome::Conflict { job, error } => json_reply(
                 StatusCode::CONFLICT,
-                &serde_json::json!({ "accepted": false, "job": job, "error": error }),
+                &serde_json::json!({ "accepted": false, "code": "update_busy", "job": job, "error": error }),
             ),
             update::UpdateOutcome::Unsupported { reason } => json_reply(
                 StatusCode::BAD_REQUEST,
@@ -329,7 +334,7 @@ impl Proxy {
             ),
             update::UpdateOutcome::Failed { job, error } => json_reply(
                 StatusCode::INTERNAL_SERVER_ERROR,
-                &serde_json::json!({ "accepted": false, "job": job, "error": error }),
+                &serde_json::json!({ "accepted": false, "code": "update_failed", "job": job, "error": error }),
             ),
         }
     }
@@ -543,7 +548,18 @@ fn json_reply<T: Serialize>(status: StatusCode, value: &T) -> Response<Body> {
 }
 
 fn json_error(status: StatusCode, message: &str) -> Response<Body> {
-    json_reply(status, &serde_json::json!({ "error": message }))
+    let code = match status {
+        StatusCode::REQUEST_TIMEOUT => "body_timeout",
+        StatusCode::UNAUTHORIZED => "unauthorized",
+        StatusCode::FORBIDDEN => "forbidden",
+        StatusCode::NOT_FOUND => "not_found",
+        StatusCode::METHOD_NOT_ALLOWED => "method_not_allowed",
+        _ => "invalid_request",
+    };
+    json_reply(
+        status,
+        &serde_json::json!({ "code": code, "error": message }),
+    )
 }
 
 fn control_unauthorized() -> Response<Body> {

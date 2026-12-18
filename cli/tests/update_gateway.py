@@ -421,6 +421,23 @@ def main():
         code, headers, _ = request("GET", "/__dshctl/v1/unknown", [])
         assert code == 401, code
 
+        # Authenticated slow uploads must have a total deadline, not a per-chunk timer.
+        slow = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+        try:
+            slow.putrequest("POST", CONTROL_PATH)
+            slow.putheader("Authorization", "Bearer " + primary)
+            slow.putheader("Content-Length", "128")
+            slow.endheaders(b"{")
+            for _ in range(4):
+                time.sleep(1)
+                slow.send(b" ")
+            response = slow.getresponse()
+            assert response.status == 408
+            assert json.loads(response.read())["code"] == "body_timeout"
+            assert not job_path.exists()
+        finally:
+            slow.close()
+
         # ----- 4. POST 202, staging while the old gateway still serves. -----
         code, headers, raw = request(
             "POST",

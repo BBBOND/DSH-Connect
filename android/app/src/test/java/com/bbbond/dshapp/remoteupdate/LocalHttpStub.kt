@@ -17,6 +17,7 @@ internal data class StubResponse(
     val status: Int,
     val body: String = "",
     val contentType: String = "application/json",
+    val location: String? = null,
 )
 
 internal data class StubRecord(
@@ -102,6 +103,7 @@ internal class LocalHttpStub {
                 append("HTTP/1.1 ${response.status} ${reason(response.status)}\r\n")
                 append("Content-Type: ${response.contentType}\r\n")
                 append("Content-Length: ${bytes.size}\r\n")
+                response.location?.let { append("Location: $it\r\n") }
                 append("Connection: close\r\n\r\n")
             }
             output.write(head.toByteArray(Charsets.ISO_8859_1))

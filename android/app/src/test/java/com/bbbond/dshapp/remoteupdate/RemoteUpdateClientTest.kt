@@ -272,6 +272,25 @@ class RemoteUpdateClientTest {
     }
 
     @Test
+    fun neverFollowsRedirectsAndRejectsContradictoryPostResponses() = runBlocking {
+        responder = { StubResponse(307, location = "$baseUrl/other") }
+        assertEquals(RemoteUpdateFetchResult.HttpError(307), client().fetch(baseUrl, "test"))
+        assertEquals(RemoteUpdateStartResult.HttpError(307), client().start(baseUrl, "test"))
+        assertEquals(2, requests.size)
+        listOf(
+            StubResponse(200, "{}"),
+            StubResponse(200, """{"accepted":false,"reason":"unsupported"}"""),
+            StubResponse(202, """{"accepted":true}"""),
+            StubResponse(409, """{"accepted":true}"""),
+        ).forEach { reply ->
+            responder = { reply }
+            assertEquals(RemoteUpdateStartResult.Invalid, client().start(baseUrl, "test"))
+        }
+        responder = { StubResponse(200, """{"accepted":true,"job":{"id":"job","state":"queued"}}""") }
+        assertTrue(client().start(baseUrl, "test") is RemoteUpdateStartResult.Accepted)
+    }
+
+    @Test
     fun postTimeoutIsClassifiedAsTimeoutNetwork() = runBlocking {
         responder = {
             Thread.sleep(800)
