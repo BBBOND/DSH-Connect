@@ -1,16 +1,8 @@
 //! Checks for a newer release of the DSH Connect desktop app itself, downloads
 //! and verifies the matching installer, and hands it to the platform installer.
 //!
-//! The update source is the GitHub Release for this repository. The version
-//! check is delegated to `dshctl self check --json`, which owns the network
-//! access and the release contract:
-//!
-//! ```json
-//! {"current":"0.6.13","latest":"0.6.14","available":true,
-//!  "release_url":"https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14",
-//!  "assets":["DSH-Connect-0.6.14-macos-universal.dmg",
-//!            "DSH-Connect-0.6.14-macos-universal.dmg.sha256"]}
-//! ```
+//! Read GitHub Releases in the background and compare desktop tags against
+//! this build's own version, independently of any installed or bundled CLI.
 //!
 //! Check, download/verify and installation are separate observable states.
 //! Nothing downloads until the user asks. On macOS the app downloads and
@@ -31,10 +23,9 @@ use std::{
 use anyhow::{Context, Result, ensure};
 use gpui::{App, Global};
 use semver::Version;
-use serde::Deserialize;
-use url::Url;
 
 use crate::locale::Language;
+use crate::releases::{self, Release};
 use crate::self_install::{
     self, BackupInfo, Candidate, DownloadState, InstallError, InstallErrorKind, InstallerPlan,
     ManualReason,
@@ -58,43 +49,8 @@ pub enum Status {
         plan: InstallerPlan,
     },
     Failed {
-        kind: CheckFailureKind,
         detail: String,
     },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CheckFailureKind {
-    Command,
-    Reported,
-    Output,
-}
-
-impl CheckFailureKind {
-    pub fn from_error(error: &CheckError) -> Self {
-        match error {
-            CheckError::Command(_) => Self::Command,
-            CheckError::Reported(_) => Self::Reported,
-            CheckError::Output(_) => Self::Output,
-        }
-    }
-
-    pub fn label(self, language: Language) -> &'static str {
-        match self {
-            Self::Command => language.text(
-                "Update check failed: could not launch or run dshctl.",
-                "检查更新失败：无法启动或运行 dshctl。",
-            ),
-            Self::Reported => language.text(
-                "Update check failed: dshctl reported an error.",
-                "检查更新失败：dshctl 返回了错误。",
-            ),
-            Self::Output => language.text(
-                "Update check failed: dshctl returned an invalid response.",
-                "检查更新失败：dshctl 输出不符合契约。",
-            ),
-        }
-    }
 }
 
 /// 下载、校验与安装交接的状态；与检查状态分开显示。
@@ -187,40 +143,32 @@ impl AppUpdate {
             .is_none_or(|attempted| now.saturating_duration_since(attempted) >= AUTO_CHECK_INTERVAL)
     }
 
-    fn finish(&mut self, current: &str, result: std::result::Result<Report, CheckError>) {
-        match result {
-            Ok(report) => {
-                self.checked_at = Some(SystemTime::now());
-                match report.outcome(current) {
-                    Outcome::UpToDate => {
-                        self.status = Status::UpToDate;
-                        self.reconcile_superseded(current);
-                    }
-                    Outcome::Available {
-                        latest,
-                        release_url,
-                    } => {
-                        let plan = self_install::plan_for_current_platform(
-                            &release_url,
-                            &latest,
-                            &report.assets,
-                        );
-                        self.status = Status::Available {
-                            latest: latest.clone(),
-                            release_url,
-                            plan,
-                        };
-                        self.reconcile_available(&latest);
-                    }
-                }
-            }
+    fn finish(&mut self, current: &str, result: Result<Release>) {
+        let release = match result {
+            Ok(release) => release,
             Err(error) => {
                 self.status = Status::Failed {
-                    kind: CheckFailureKind::from_error(&error),
-                    detail: error.detail().to_owned(),
+                    detail: format!("{error:#}"),
                 };
+                return;
             }
+        };
+        self.checked_at = Some(SystemTime::now());
+        let installed = Version::parse(current).expect("Cargo package version");
+        if !release.version.cmp_precedence(&installed).is_gt() {
+            self.status = Status::UpToDate;
+            self.reconcile_superseded(current);
+            return;
         }
+        let latest = release.version.to_string();
+        let release_url = release.page();
+        let plan = self_install::plan_for_current_platform(&release_url, &latest, &release.assets);
+        self.reconcile_available(&latest);
+        self.status = Status::Available {
+            latest,
+            release_url,
+            plan,
+        };
     }
 
     fn reconcile_available(&mut self, latest: &str) {
@@ -496,8 +444,9 @@ pub fn check(cx: &mut App) {
         update.status = Status::Checking;
         update.attempted_at = Some(Instant::now());
     }
-    // `read_report` launches `dshctl` and waits for it; run it off the UI thread.
-    let task = cx.background_executor().spawn(async { read_report() });
+    let task = cx
+        .background_executor()
+        .spawn(async { releases::latest(self_install::DESKTOP_PREFIX) });
     cx.spawn(async move |cx| {
         let result = task.await;
         let _ = cx.update_global::<AppUpdate, _>(|update, _| {
@@ -681,7 +630,7 @@ pub fn manual_reason_text(language: Language, reason: ManualReason) -> &'static 
             "This release is missing the installer's SHA-256 checksum file. Open the release page instead.",
             "该版本缺少安装包的 SHA-256 校验文件，请改用发布页手工安装。",
         ),
-        ManualReason::DuplicateAsset | ManualReason::InvalidAssetName => language.text(
+        ManualReason::DuplicateAsset | ManualReason::InvalidAsset => language.text(
             "The release contains duplicate or invalid installer assets. Open the release page for manual installation.",
             "发行资产存在重复或异常文件，请打开发布页手工安装。",
         ),
@@ -766,218 +715,14 @@ pub fn install_failure_text(language: Language, kind: InstallErrorKind) -> &'sta
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Report {
-    pub current: String,
-    pub latest: String,
-    pub available: bool,
-    pub release_url: Option<String>,
-    pub assets: Vec<String>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Outcome {
-    UpToDate,
-    Available { latest: String, release_url: String },
-}
-
-impl Report {
-    /// Converts the CLI contract into one of the three success outcomes.
-    /// `available` is only honoured when the release is really newer than the
-    /// version compiled into this binary, so a stale or contradictory response
-    /// can never offer a downgrade.
-    pub fn outcome(&self, current: &str) -> Outcome {
-        if !self.available || !version_is_newer(current, &self.latest) {
-            return Outcome::UpToDate;
-        }
-        match &self.release_url {
-            Some(release_url) => Outcome::Available {
-                latest: self.latest.clone(),
-                release_url: release_url.clone(),
-            },
-            None => Outcome::UpToDate,
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum CheckError {
-    /// `dshctl` could not be launched or exited unsuccessfully.
-    Command(String),
-    /// The CLI produced a `{"error":"…"}` payload.
-    Reported(String),
-    /// The CLI output did not match the documented contract.
-    Output(String),
-}
-
-impl CheckError {
-    pub fn detail(&self) -> &str {
-        match self {
-            Self::Command(detail) | Self::Reported(detail) | Self::Output(detail) => detail,
-        }
-    }
-
-    pub fn kind(&self) -> CheckFailureKind {
-        CheckFailureKind::from_error(self)
-    }
-}
-
-impl std::fmt::Display for CheckError {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.write_str(self.detail())
-    }
-}
-
-#[derive(Deserialize)]
-struct Payload {
-    #[serde(default)]
-    error: Option<String>,
-    #[serde(default)]
-    current: Option<String>,
-    #[serde(default)]
-    latest: Option<String>,
-    #[serde(default)]
-    available: Option<bool>,
-    #[serde(default)]
-    release_url: Option<String>,
-    #[serde(default)]
-    assets: Vec<String>,
-}
-
-fn required(value: Option<String>, field: &str) -> std::result::Result<String, CheckError> {
-    value
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-        .ok_or_else(|| CheckError::Output(format!("the update response is missing \"{field}\"")))
-}
-
-/// Pure parser for the `dshctl self check --json` contract. Kept separate from
-/// `read_report` so it can be unit-tested without a network or a subprocess.
-pub fn parse_response(raw: &str) -> std::result::Result<Report, CheckError> {
-    let payload: Payload = serde_json::from_str(raw.trim())
-        .map_err(|error| CheckError::Output(format!("invalid update response: {error}")))?;
-    if let Some(error) = payload.error {
-        return Err(CheckError::Reported(error));
-    }
-    let current = required(payload.current, "current")?;
-    let latest = required(payload.latest, "latest")?;
-    let available = payload
-        .available
-        .ok_or_else(|| CheckError::Output("the update response is missing \"available\"".into()))?;
-    if available {
-        if parse_version(&latest).is_none() {
-            return Err(CheckError::Output(format!(
-                "the update response contains an invalid version: {latest}"
-            )));
-        }
-        let release_url = required(payload.release_url, "release_url")?;
-        ensure_safe_release_url(&release_url)?;
-        return Ok(Report {
-            current,
-            latest,
-            available,
-            release_url: Some(release_url),
-            assets: payload.assets,
-        });
-    }
-    Ok(Report {
-        current,
-        latest,
-        available,
-        release_url: payload.release_url,
-        assets: payload.assets,
-    })
-}
-
 fn parse_version(raw: &str) -> Option<Version> {
     let raw = raw.trim();
     let raw = raw.strip_prefix(['v', 'V']).unwrap_or(raw);
     Version::parse(raw).ok()
 }
 
-fn version_is_newer(current: &str, latest: &str) -> bool {
-    matches!(
-        (parse_version(current), parse_version(latest)),
-        (Some(current), Some(latest)) if latest > current
-    )
-}
-
-/// The release URL is supplied by a subprocess, so only allow this repository's
-/// plain HTTPS release tag page with no embedded credentials, query or fragment.
 fn safe_release_url(raw: &str) -> bool {
     self_install::parse_release_tag(raw).is_some()
-        && Url::parse(raw).is_ok_and(|url| {
-            url.username().is_empty() && url.password().is_none()
-        })
-}
-
-fn ensure_safe_release_url(raw: &str) -> std::result::Result<(), CheckError> {
-    if safe_release_url(raw) {
-        Ok(())
-    } else {
-        Err(CheckError::Output(
-            "the update response contains an invalid release_url".into(),
-        ))
-    }
-}
-
-fn parse_error_payload(raw: &str) -> Option<String> {
-    for line in raw.lines().rev() {
-        let line = line.trim();
-        if line.is_empty() {
-            continue;
-        }
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(line) else {
-            continue;
-        };
-        if let Some(error) = value.get("error").and_then(|error| error.as_str()) {
-            let error = error.trim();
-            if !error.is_empty() {
-                return Some(error.to_owned());
-            }
-        }
-    }
-    None
-}
-
-/// 把 dshctl 子进程退出状态、stdout 与 stderr 映射为契约结果，明确区分：
-/// - 启动失败/非零退出且无 JSON 错误：`Command`
-/// - 非零退出但 stderr 为 `{"error":"…"}`：`Reported`
-/// - 成功退出但输出不符合 JSON 契约：`Output`
-pub fn classify_cli_output(
-    success: bool,
-    stdout: &str,
-    stderr: &str,
-    exit_code: Option<i32>,
-) -> std::result::Result<Report, CheckError> {
-    if success {
-        return parse_response(stdout);
-    }
-    if let Some(error) = parse_error_payload(stderr).or_else(|| parse_error_payload(stdout)) {
-        return Err(CheckError::Reported(error));
-    }
-    let detail = if stderr.trim().is_empty() {
-        format!(
-            "dshctl exited unsuccessfully{}",
-            exit_code
-                .map(|code| format!(" (status {code})"))
-                .unwrap_or_default()
-        )
-    } else {
-        stderr.trim().chars().take(300).collect()
-    };
-    Err(CheckError::Command(detail))
-}
-
-fn read_report() -> std::result::Result<Report, CheckError> {
-    let output = crate::cli_output(&["self", "check", "--json"])
-        .map_err(|error| CheckError::Command(error.to_string()))?;
-    classify_cli_output(
-        output.status.success(),
-        &String::from_utf8_lossy(&output.stdout),
-        &String::from_utf8_lossy(&output.stderr),
-        output.status.code(),
-    )
 }
 
 /// Opens the release page in the user's normal browser. The child process is
@@ -1005,162 +750,89 @@ mod tests {
     use crate::self_install::ReleaseAssetCandidate;
     use std::path::PathBuf;
 
-    /// 由 CLI `derived_assets` 的实际序列化结果生成的契约黄金文件；CLI 单测
-    /// `self_check_json_matches_desktop_contract_fixture` 保证两边同步，避免再出现
-    /// 手工 fixture 包含 DMG 而真实 CLI 输出没有 DMG 的假阳性。
-    const RELEASE: &str = include_str!("../tests/fixtures/self-check-v0.6.14.json");
+    fn report(version: &str) -> Release {
+        let asset = candidate_asset(version);
+        Release {
+            tag: asset.tag,
+            version: Version::parse(version).unwrap(),
+            assets: vec![
+                releases::Asset {
+                    name: asset.asset_name,
+                    url: asset.download_url,
+                },
+                releases::Asset {
+                    name: asset.checksum_name,
+                    url: asset.checksum_url,
+                },
+            ],
+        }
+    }
 
     fn candidate(version: &str) -> Candidate {
         Candidate {
-            asset: ReleaseAssetCandidate {
-                version: version.into(),
-                tag: format!("v{version}"),
-                asset_name: format!("DSH-Connect-{version}-macos-universal.dmg"),
-                checksum_name: format!("DSH-Connect-{version}-macos-universal.dmg.sha256"),
-                download_url: format!(
-                    "https://github.com/BBBOND/DSH-Connect/releases/download/v{version}/DSH-Connect-{version}-macos-universal.dmg"
-                ),
-                checksum_url: format!(
-                    "https://github.com/BBBOND/DSH-Connect/releases/download/v{version}/DSH-Connect-{version}-macos-universal.dmg.sha256"
-                ),
-                arch: "universal".into(),
-            },
-            release_url: format!("https://github.com/BBBOND/DSH-Connect/releases/tag/v{version}"),
+            asset: candidate_asset(version),
+            release_url: format!(
+                "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v{version}"
+            ),
             path: PathBuf::from(format!("/tmp/{version}.dmg")),
             sha256: "0".repeat(64),
         }
     }
 
     #[test]
-    fn parses_a_new_release_and_reports_the_download_page() {
-        let report = parse_response(RELEASE).unwrap();
-        assert_eq!(report.current, "0.6.13");
-        assert_eq!(report.latest, "0.6.14");
-        assert!(report.available);
-        assert_eq!(report.assets.len(), 8);
-        assert!(report.assets.iter().any(|name| name == "DSH-Connect-0.6.14-macos-universal.dmg"));
-        assert!(report.assets.iter().any(|name| name == "DSH-Connect-0.6.14-macos-universal.dmg.sha256"));
+    fn desktop_can_update_even_when_the_cli_release_is_older() {
+        let desktop = releases::tests::fixture(self_install::DESKTOP_PREFIX);
+        let cli = releases::tests::fixture("cli-v");
+        assert_eq!(cli.version, Version::new(0, 6, 14));
+        let mut update = AppUpdate::default();
+        update.finish("0.7.0", Ok(desktop));
+        let Status::Available {
+            latest,
+            release_url,
+            plan,
+        } = update.status()
+        else {
+            panic!("expected a Desktop update");
+        };
+        assert_eq!(latest, "0.7.1");
         assert_eq!(
-            report.outcome("0.6.13"),
-            Outcome::Available {
-                latest: "0.6.14".into(),
-                release_url: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14".into(),
-            }
+            release_url,
+            "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.7.1"
         );
-    }
-
-    #[test]
-    fn parses_the_up_to_date_response() {
-        let report = parse_response(
-            r#"{"current":"0.6.14","latest":"0.6.14","available":false,"assets":[]}"#,
-        )
-        .unwrap();
-        assert!(!report.available);
-        assert_eq!(report.outcome("0.6.14"), Outcome::UpToDate);
-    }
-
-    #[test]
-    fn maps_error_payloads_and_broken_output_to_failures() {
-        assert_eq!(
-            parse_response(r#"{"error":"Could not reach GitHub"}"#),
-            Err(CheckError::Reported("Could not reach GitHub".into()))
-        );
-        assert!(matches!(
-            parse_response("not json"),
-            Err(CheckError::Output(_))
-        ));
-        assert!(matches!(
-            parse_response(r#"{"current":"0.6.13","latest":"0.6.14","available":true}"#),
-            Err(CheckError::Output(_))
-        ));
-        assert!(matches!(
-            parse_response(
-                r#"{"current":"0.6.13","latest":"0.6.14","available":true,"release_url":"file:///tmp/app.dmg"}"#
-            ),
-            Err(CheckError::Output(_))
-        ));
-        assert!(matches!(
-            parse_response(
-                r#"{"current":"0.6.13","latest":"0.6.14","available":true,"release_url":"https://evil.example/BBBOND/DSH-Connect/releases/tag/v0.6.14"}"#
-            ),
-            Err(CheckError::Output(_))
-        ));
-        assert_eq!(
-            CheckError::Command("dshctl not found".into()).detail(),
-            "dshctl not found"
-        );
-        assert_eq!(
-            CheckError::Command("x".into()).kind(),
-            CheckFailureKind::Command
-        );
-        assert_eq!(
-            CheckError::Reported("x".into()).kind(),
-            CheckFailureKind::Reported
-        );
-        assert_eq!(
-            CheckError::Output("x".into()).kind(),
-            CheckFailureKind::Output
-        );
-    }
-
-    #[test]
-    fn cli_exit_codes_and_error_payloads_are_classified_separately() {
-        assert!(matches!(
-            classify_cli_output(false, "", "", Some(1)),
-            Err(CheckError::Command(_))
-        ));
-        assert!(matches!(
-            classify_cli_output(false, "", "not found", Some(127)),
-            Err(CheckError::Command(_))
-        ));
-        assert_eq!(
-            classify_cli_output(
-                false,
-                "",
-                "warning: web failed\n{\"error\":\"无法获取最新 Release\"}\n",
-                Some(1)
-            ),
-            Err(CheckError::Reported("无法获取最新 Release".into()))
-        );
-        assert!(matches!(
-            classify_cli_output(true, "not json", "", Some(0)),
-            Err(CheckError::Output(_))
-        ));
-        let report = classify_cli_output(true, RELEASE, "", Some(0)).unwrap();
-        assert!(report.available);
+        if cfg!(target_os = "macos") {
+            assert_eq!(plan, &InstallerPlan::Candidate(candidate_asset("0.7.1")));
+        } else {
+            assert_eq!(plan, &InstallerPlan::Manual(ManualReason::Linux));
+        }
     }
 
     #[test]
     fn release_versions_must_be_strictly_newer() {
-        assert!(version_is_newer("0.6.13", "0.6.14"));
-        assert!(version_is_newer("v0.6.13", "0.6.14"));
-        assert!(version_is_newer("0.6.13-beta.1", "0.6.13"));
-        assert!(!version_is_newer("0.6.14", "0.6.14"));
-        assert!(!version_is_newer("0.6.14", "0.6.13"));
-        assert!(!version_is_newer("0.6.13", "0.6.13-beta.1"));
-        assert!(!version_is_newer("not-a-version", "0.6.14"));
-
-        let report = parse_response(
-            r#"{"current":"0.6.14","latest":"0.6.13","available":true,"release_url":"https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.13"}"#,
-        )
-        .unwrap();
-        assert_eq!(report.outcome("0.6.14"), Outcome::UpToDate);
+        let mut update = AppUpdate::default();
+        for current in ["0.6.13", "0.6.14-beta.1"] {
+            update.finish(current, Ok(report("0.6.14")));
+            assert!(matches!(update.status(), Status::Available { .. }));
+        }
+        for current in ["0.6.14", "0.6.15", "0.6.14+local"] {
+            update.finish(current, Ok(report("0.6.14")));
+            assert_eq!(update.status(), &Status::UpToDate);
+        }
     }
 
     #[test]
     fn only_plain_https_release_pages_are_opened() {
         assert!(safe_release_url(
-            "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14"
+            "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.14"
         ));
         assert!(!safe_release_url("http://github.com/BBBOND/DSH-Connect"));
         assert!(!safe_release_url("file:///Users/example/Downloads/app.dmg"));
         assert!(!safe_release_url("javascript:alert(1)"));
         assert!(!safe_release_url("https://github.com@evil.example/release"));
         assert!(!safe_release_url(
-            "https://evil.example/BBBOND/DSH-Connect/releases/tag/v0.6.14"
+            "https://evil.example/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.14"
         ));
         assert!(!safe_release_url(
-            "https://github.com/other/repo/releases/tag/v0.6.14"
+            "https://github.com/other/repo/releases/tag/desktop-v0.6.14"
         ));
         assert!(!safe_release_url("not a url"));
     }
@@ -1186,7 +858,7 @@ mod tests {
     fn completed_checks_cache_the_result_and_its_time() {
         let mut update = AppUpdate::default();
         update.status = Status::Checking;
-        update.finish("0.6.13", Ok(parse_response(RELEASE).unwrap()));
+        update.finish("0.6.13", Ok(report("0.6.14")));
         let (latest, release_url, plan) = match update.status() {
             Status::Available {
                 latest,
@@ -1198,7 +870,7 @@ mod tests {
         assert_eq!(latest, "0.6.14");
         assert_eq!(
             release_url,
-            "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14"
+            "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.14"
         );
         if cfg!(target_os = "macos") {
             assert!(matches!(plan, InstallerPlan::Candidate(_)), "{plan:?}");
@@ -1208,50 +880,30 @@ mod tests {
         let checked_at = update.checked_at.expect("a successful check is timed");
         assert!(update.checked_text(Language::English).is_some());
 
-        update.finish("0.6.13", Err(CheckError::Command("dshctl failed".into())));
+        update.finish("0.6.13", Err(anyhow::anyhow!("HTTP 429")));
         assert_eq!(
             update.status(),
             &Status::Failed {
-                kind: CheckFailureKind::Command,
-                detail: "dshctl failed".into()
-            }
-        );
-        update.finish(
-            "0.6.13",
-            Err(CheckError::Reported("rate limited".into())),
-        );
-        assert_eq!(
-            update.status(),
-            &Status::Failed {
-                kind: CheckFailureKind::Reported,
-                detail: "rate limited".into()
+                detail: "HTTP 429".into()
             }
         );
         // A failed re-check keeps the time of the last successful check.
         assert_eq!(update.checked_at, Some(checked_at));
 
-        update.finish(
-            "0.6.13",
-            Ok(
-                parse_response(r#"{"current":"0.6.13","latest":"0.6.14","available":true,"release_url":"https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14","assets":["DSH-Connect-0.6.14-macos-universal.dmg"]}"#)
-                    .unwrap(),
-            ),
-        );
+        let mut missing = report("0.6.14");
+        missing.assets.pop();
+        update.finish("0.6.13", Ok(missing));
+        let expected = if cfg!(target_os = "macos") {
+            ManualReason::MissingChecksum
+        } else {
+            ManualReason::Linux
+        };
         assert!(matches!(
             update.status(),
-            Status::Available {
-                plan: InstallerPlan::Manual(ManualReason::MissingChecksum),
-                ..
-            }
+            Status::Available { plan: InstallerPlan::Manual(reason), .. } if *reason == expected
         ));
 
-        update.finish(
-            "0.6.13",
-            Ok(
-                parse_response(r#"{"current":"0.6.13","latest":"0.6.13","available":false}"#)
-                    .unwrap(),
-            ),
-        );
+        update.finish("0.6.13", Ok(report("0.6.13")));
         assert_eq!(update.status(), &Status::UpToDate);
     }
 
@@ -1278,14 +930,14 @@ mod tests {
     fn candidate_asset(version: &str) -> ReleaseAssetCandidate {
         ReleaseAssetCandidate {
             version: version.into(),
-            tag: format!("v{version}"),
+            tag: format!("desktop-v{version}"),
             asset_name: format!("DSH-Connect-{version}-macos-universal.dmg"),
             checksum_name: format!("DSH-Connect-{version}-macos-universal.dmg.sha256"),
             download_url: format!(
-                "https://github.com/BBBOND/DSH-Connect/releases/download/v{version}/DSH-Connect-{version}-macos-universal.dmg"
+                "https://github.com/BBBOND/DSH-Connect/releases/download/desktop-v{version}/DSH-Connect-{version}-macos-universal.dmg"
             ),
             checksum_url: format!(
-                "https://github.com/BBBOND/DSH-Connect/releases/download/v{version}/DSH-Connect-{version}-macos-universal.dmg.sha256"
+                "https://github.com/BBBOND/DSH-Connect/releases/download/desktop-v{version}/DSH-Connect-{version}-macos-universal.dmg.sha256"
             ),
             arch: "universal".into(),
         }
@@ -1373,13 +1025,7 @@ mod tests {
         update.install = InstallStatus::Installed {
             version: "0.6.14".into(),
         };
-        update.finish(
-            "0.6.14",
-            Ok(parse_response(
-                r#"{"current":"0.6.14","latest":"0.6.15","available":true,"release_url":"https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.15","assets":["DSH-Connect-0.6.15-macos-universal.dmg","DSH-Connect-0.6.15-macos-universal.dmg.sha256"]}"#,
-            )
-            .unwrap()),
-        );
+        update.finish("0.6.14", Ok(report("0.6.15")));
         assert!(matches!(update.status(), Status::Available { latest, .. } if latest == "0.6.15"));
         assert!(matches!(update.install(), InstallStatus::Idle));
     }
@@ -1389,7 +1035,8 @@ mod tests {
         let mut update = AppUpdate::default();
         update.status = Status::Available {
             latest: "0.6.14".into(),
-            release_url: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14".into(),
+            release_url: "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.14"
+                .into(),
             plan: InstallerPlan::Candidate(candidate_asset("0.6.14")),
         };
         let (generation, _cancel, _progress) = update
@@ -1411,7 +1058,7 @@ mod tests {
                 assert_eq!(latest.as_deref(), Some("0.6.14"));
                 assert_eq!(
                     release_url.as_deref(),
-                    Some("https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14")
+                    Some("https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.14")
                 );
                 assert!(retry_candidate.is_none());
             }
@@ -1428,7 +1075,8 @@ mod tests {
         let mut update = AppUpdate::default();
         update.status = Status::Available {
             latest: "0.6.14".into(),
-            release_url: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14".into(),
+            release_url: "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.14"
+                .into(),
             plan: InstallerPlan::Candidate(candidate_asset("0.6.14")),
         };
         let (generation, _cancel, _progress) = update
@@ -1510,17 +1158,18 @@ mod tests {
             .begin_download(candidate_asset("0.6.14"), "page".into())
             .unwrap();
         assert!(update.apply_download_result(generation, Ok(old_candidate.clone())));
-        update.finish("0.6.13", Ok(parse_response(RELEASE).unwrap()));
+        update.finish("0.6.13", Ok(report("0.6.14")));
         assert_eq!(update.status().clone(), {
-            let report = parse_response(RELEASE).unwrap();
+            let report = report("0.6.14");
             let plan = self_install::plan_for_current_platform(
-                "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14",
+                "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.14",
                 "0.6.14",
                 &report.assets,
             );
             Status::Available {
                 latest: "0.6.14".into(),
-                release_url: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14".into(),
+                release_url: "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.14"
+                    .into(),
                 plan,
             }
         });
@@ -1529,13 +1178,7 @@ mod tests {
         assert!(old_candidate.path.exists());
 
         // UpToDate for a version >= the candidate discards it.
-        update.finish(
-            "0.6.14",
-            Ok(parse_response(
-                r#"{"current":"0.6.14","latest":"0.6.14","available":false}"#,
-            )
-            .unwrap()),
-        );
+        update.finish("0.6.14", Ok(report("0.6.14")));
         assert_eq!(update.status(), &Status::UpToDate);
         assert!(matches!(update.install(), InstallStatus::Idle));
     }

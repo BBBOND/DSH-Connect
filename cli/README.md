@@ -87,11 +87,13 @@ dshctl self update --check
 dshctl self update
 ```
 
-`self check` 报告当前版本与本仓库 GitHub Release 上的最新版本；`--json` 输出 `{"current","latest","available","release_url","assets"}`，其中 `assets` 同时包含 CLI 包与桌面端 `DSH-Connect-<版本>-macos-universal.dmg` 及同名 `.sha256`，桌面端的「关于 DSH Connect」用这条命令取数并只在发现精确配对的 DMG 后提供应用内下载。
+从 0.7.0 起，`self check` 通过 GitHub Releases API 逐页检查 `BBBOND/DSH-Connect`，只比较 `cli-vX.Y.Z` 稳定版，跳过草稿、预发布和其他组件，按语义化版本取最大值。仅当完整列表中没有 CLI 稳定版时，才依次尝试旧客户端迁移标签 `v0.7.0` 和 `v0.6.18`。
 
-`self update` 会下载当前平台对应的 `-cli-<平台>.tar.gz`，校验同目录 `.sha256` 后用「同目录临时文件 + 原子 rename」替换自身并沿用原权限；校验失败时原文件保持不变。位于 `.app` 包内的 `dshctl` 会被拒绝替换，请改用 DMG 更新。
+`--json` 成功时向 stdout 输出 `current`、`latest`、`available`、`release_url` 和 `assets`。版本号不带标签前缀，发布页保留原始标签，`assets` 只列出该 Release 实际提供的文件名。只有新版本严格高于本机版本时 `available` 才为 `true`。检查成功一律退出 0。查询失败、限流、分页不完整或没有可用稳定版时，向 stderr 输出含 `error` 的 JSON 并退出 1，请稍后重试。
 
-版本探测优先读取 `releases/latest` 的网页跳转，不需要鉴权也不占 GitHub API 配额；失败时才回退 REST API，若环境里有 `GH_TOKEN`/`GITHUB_TOKEN` 会自动带上以提高配额。
+每页最多 100 条，整次查询最多 20 页、30 秒。可选的 `GH_TOKEN` 或 `GITHUB_TOKEN` 仅用于固定仓库的 API 请求。检查按需执行，不缓存分页结果或 ETag，以免把不同时间的分页拼成一次完整检查。遇到限流时不自动连续重试，若提示等待秒数，请等到该时间后再检查。
+
+`self update` 要求当前平台的 `DSH-Connect-<版本>-cli-<平台>.tar.gz` 和同名 `.sha256` 各有一份，且下载地址必须匹配该仓库、原始标签和文件名。下载只允许跳转到受信任的 GitHub 资产地址。校验通过后在同目录原子替换并沿用原权限，失败时保留原文件。位于 `.app` 包内的 `dshctl` 请随桌面端 DMG 更新。镜像内仍只支持 `self check`，升级需更换镜像。
 
 ## DSH 版本
 

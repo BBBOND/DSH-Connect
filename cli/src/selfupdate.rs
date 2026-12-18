@@ -1,9 +1,6 @@
 //! `dshctl self`：到 GitHub Release 检查本工具是否有新版，并支持自我更新。
 //!
-//! 版本号优先从 GitHub 网页版的 `releases/latest` 跳转里读取：它不需要
-//! 鉴权，也不占 REST API 配额，因此共享出口 IP 被 API 限流时仍然可用。
-//! 网页跳转失败时才退回 REST API，并在环境提供 `GH_TOKEN`/`GITHUB_TOKEN`
-//! 时带上它以获得更高的配额。
+//! 按组件稳定标签查找新版，安装时仅信任对应 Release 中实际列出的资产。
 //!
 //! 发行包由本仓库的 Release 提供，命名约定为
 //! `DSH-Connect-<版本>-cli-<平台>.tar.gz`，每个发行包都带有同名的
@@ -15,30 +12,28 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::PermissionsExt,
     path::Path,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Subcommand;
 use flate2::read::MultiGzDecoder;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use tempfile::Builder;
 use url::Url;
 
+use crate::releases::{self, AssetError, Release};
 use crate::state::hex;
 
 /// 编译时的版本号，用来和 Release 比较。
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const USER_AGENT: &str = concat!("dshctl/", env!("CARGO_PKG_VERSION"));
-const RELEASES_LATEST: &str = "https://github.com/BBBOND/DSH-Connect/releases/latest";
-const RELEASES_TAG: &str = "https://github.com/BBBOND/DSH-Connect/releases/tag";
-const RELEASES_DOWNLOAD: &str = "https://github.com/BBBOND/DSH-Connect/releases/download";
-const RELEASE_API: &str = "https://api.github.com/repos/BBBOND/DSH-Connect/releases/latest";
-/// 发行包只接受 GitHub 的下载地址，避免把任意 URL 当成可执行文件来源。
-const DOWNLOAD_PREFIX: &str = "https://github.com/";
+const PREFIX: &str = "cli-v";
+const MAX_REDIRECTS: usize = 6;
+const MAX_CHECKSUM: u64 = 4096;
 const BINARY: &str = "dshctl";
-const API_TIMEOUT: Duration = Duration::from_secs(30);
+const CHECKSUM_TIMEOUT: Duration = Duration::from_secs(30);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 /// 等待响应头或单次读取的上限；大批量下载时按次重置读取预算。
 const RESPONSE_TIMEOUT: Duration = Duration::from_secs(30);
@@ -71,7 +66,7 @@ pub enum Command {
     },
 }
 
-/// `self check` 的输出结构；字段名是对下游（桌面端）的契约，不再改动。
+/// `self check` 的输出结构；字段名保持兼容。
 #[derive(Clone, Debug, Serialize)]
 struct Status {
     current: String,
@@ -89,36 +84,13 @@ struct UpdateReport {
     updated: bool,
 }
 
-/// 一条 Release 数据：网页跳转路径由 tag 推导发行包地址，API 路径直接采用。
-#[derive(Debug)]
-struct Release {
-    tag: String,
-    assets: Vec<Asset>,
-}
-
-#[derive(Debug)]
-struct Asset {
-    name: String,
-    url: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct ApiRelease {
-    tag_name: String,
-    #[serde(default)]
-    assets: Vec<ApiAsset>,
-}
-
-#[derive(Debug, Deserialize)]
-struct ApiAsset {
-    name: String,
-    browser_download_url: String,
-}
-
 pub async fn run(command: Command) -> Result<()> {
     match command {
         Command::Check { json } => report(check(json).await, json),
-        Command::Update { check: check_only, json } => {
+        Command::Update {
+            check: check_only,
+            json,
+        } => {
             // 镜像管理模式：在访问发布源或写盘前拒绝自更新；self check 仍可用。
             if crate::container::enabled() {
                 return report(
@@ -153,11 +125,6 @@ async fn check(json: bool) -> Result<()> {
         println!("{}", serde_json::to_string(&status)?);
     } else if status.available {
         println!("发现新版本 {}，下载：{}", status.latest, status.release_url);
-    } else if parse_version(&status.latest).is_none() {
-        println!(
-            "无法比较版本：Release 标签 {} 不是语义化版本",
-            status.latest
-        );
     } else {
         println!("dshctl {}（已是最新版本）", status.current);
     }
@@ -176,11 +143,8 @@ async fn update(json: bool) -> Result<()> {
         return print_update(&status, false, json);
     }
 
-    let version = parse_version(&release.tag)
-        .with_context(|| format!("无法解析 Release 版本 {}", release.tag))?;
-    let package = package_name(&version, OS, ARCH)?;
-    let archive = asset_url(&release, &package)?;
-    let checksums = asset_url(&release, &format!("{package}.sha256"))?;
+    let package = package_name(&release.version, OS, ARCH)?;
+    let (archive, checksums) = package_urls(&release, &package)?;
     let target = std::env::current_exe()
         .context("定位当前 dshctl 可执行文件")?
         .canonicalize()
@@ -198,9 +162,6 @@ async fn update(json: bool) -> Result<()> {
     ));
     progress.say(format!("正在下载 {package}"));
 
-    let archive = archive.to_owned();
-    let checksums = checksums.to_owned();
-    let package = package.clone();
     tokio::task::spawn_blocking(move || install(&archive, &checksums, &package, &target, progress))
         .await
         .context("更新任务异常退出")??;
@@ -219,11 +180,6 @@ fn print_update(status: &Status, updated: bool, json: bool) -> Result<()> {
         );
     } else if updated {
         println!("已更新到 {}；重新运行 dshctl 即可使用新版本", status.latest);
-    } else if parse_version(&status.latest).is_none() {
-        println!(
-            "无法比较版本：Release 标签 {} 不是语义化版本",
-            status.latest
-        );
     } else {
         println!("dshctl {}（已是最新版本）", status.current);
     }
@@ -235,7 +191,7 @@ async fn latest_status() -> Result<Status> {
 }
 
 async fn latest_release() -> Result<Release> {
-    tokio::task::spawn_blocking(fetch_release)
+    tokio::task::spawn_blocking(|| releases::latest(PREFIX))
         .await
         .context("GitHub 请求线程异常退出")?
 }
@@ -244,23 +200,12 @@ fn current_version() -> Result<semver::Version> {
     semver::Version::parse(CURRENT).with_context(|| format!("解析编译时版本 {CURRENT}"))
 }
 
-/// 解析 `tag_name`：GitHub 上写作 `v0.6.14`，也接受不带前缀的写法。
-fn parse_version(tag: &str) -> Option<semver::Version> {
-    let tag = tag.trim();
-    let value = tag.strip_prefix(['v', 'V']).unwrap_or(tag);
-    semver::Version::parse(value).ok()
-}
-
 fn status(current: &semver::Version, release: &Release) -> Status {
-    let tag = release.tag.trim();
-    let latest = parse_version(tag);
     Status {
         current: current.to_string(),
-        latest: latest
-            .as_ref()
-            .map_or_else(|| tag.to_owned(), |version| version.to_string()),
-        available: latest.is_some_and(|latest| latest > *current),
-        release_url: format!("{RELEASES_TAG}/{tag}"),
+        latest: release.version.to_string(),
+        available: release.version.cmp_precedence(current).is_gt(),
+        release_url: release.page(),
         assets: release
             .assets
             .iter()
@@ -280,185 +225,80 @@ fn package_name(version: &semver::Version, os: &str, arch: &str) -> Result<Strin
     Ok(format!("DSH-Connect-{version}-cli-{platform}.tar.gz"))
 }
 
-fn asset_url<'a>(release: &'a Release, name: &str) -> Result<&'a str> {
-    let asset = release
-        .assets
-        .iter()
-        .find(|asset| asset.name == name)
-        .with_context(|| {
-            format!(
-                "Release {} 中没有 {name}；该版本可能还没有发布当前平台的 CLI 包",
-                release.tag
-            )
-        })?;
-    ensure!(
-        asset.url.starts_with(DOWNLOAD_PREFIX),
-        "发行包地址不是 GitHub HTTPS 地址：{}",
-        asset.url
-    );
-    Ok(&asset.url)
-}
-
-/// 取最新 Release：网页跳转优先，REST API 兜底。
-fn fetch_release() -> Result<Release> {
-    fetch_release_from(RELEASES_LATEST, RELEASE_API, api_token().as_deref())
-}
-
-fn fetch_release_from(web: &str, api: &str, token: Option<&str>) -> Result<Release> {
-    match fetch_release_web(web) {
-        Ok(release) => Ok(release),
-        Err(web_error) => {
-            eprintln!("网页版检查失败（{web_error:#}），改用 GitHub REST API 兜底");
-            fetch_release_api(api, token).map_err(|api_error| {
-                anyhow::anyhow!(
-                    "无法获取最新 Release：网页跳转失败（{web_error:#}），REST API 也失败（{api_error:#}）"
-                )
+fn package_urls(release: &Release, package: &str) -> Result<(String, String)> {
+    let lookup = |name: &str| {
+        releases::asset_url(&release.assets, &release.tag, name)
+            .map(str::to_owned)
+            .map_err(|error| {
+                let reason = match error {
+                    AssetError::Missing => "缺少文件",
+                    AssetError::Duplicate => "文件重复",
+                    AssetError::Untrusted => "下载地址与仓库、标签或文件名不匹配",
+                };
+                anyhow::anyhow!("Release {} 的 {name} 无法使用：{reason}", release.tag)
             })
+    };
+    Ok((lookup(package)?, lookup(&format!("{package}.sha256"))?))
+}
+
+fn download_hop(initial: &Url, current: &Url, location: &str) -> Result<Url> {
+    let next = current.join(location).context("无效的下载跳转")?;
+    ensure!(
+        next.scheme() == "https"
+            && next.port().is_none()
+            && next.username().is_empty()
+            && next.password().is_none()
+            && next.fragment().is_none()
+            && (next == *initial
+                || (next
+                    .host_str()
+                    .is_some_and(|host| releases::CDN_HOSTS.contains(&host))
+                    && next.path() != "/")),
+        "发行包跳转到不可信地址"
+    );
+    Ok(next)
+}
+
+/// 初始地址已由 package_urls 精确核对。每一跳使用无凭据请求，共用总时限。
+fn asset_response(url: &str, subject: &str, timeout: Duration) -> Result<ureq::Body> {
+    let initial = Url::parse(url)?;
+    let mut current = initial.clone();
+    let deadline = Instant::now() + timeout;
+    let agent = download_agent();
+    for _ in 0..=MAX_REDIRECTS {
+        let remaining = deadline
+            .checked_duration_since(Instant::now())
+            .context("下载超时")?;
+        let response = agent
+            .get(current.as_str())
+            .header("Accept", "application/octet-stream")
+            .config()
+            .timeout_global(Some(remaining))
+            .build()
+            .call()
+            .map_err(|error| request_error(error, subject))?;
+        let status = response.status().as_u16();
+        match status {
+            200 => return Ok(response.into_body()),
+            301 | 302 | 303 | 307 | 308 => {
+                let location = response
+                    .headers()
+                    .get("location")
+                    .context("下载跳转缺少 Location")?
+                    .to_str()?;
+                current = download_hop(&initial, &current, location)?;
+            }
+            _ => bail!("{}", status_error(status, subject)),
         }
     }
-}
-
-/// 不跟随跳转，从 `releases/latest` 的 `Location` 头读出 tag。
-fn fetch_release_web(url: &str) -> Result<Release> {
-    const SUBJECT: &str = "最新 Release";
-    let agent = web_agent();
-    let response = agent
-        .get(url)
-        .header("Accept", "text/html")
-        .call()
-        .map_err(|error| request_error(error, SUBJECT))?;
-    let status = response.status().as_u16();
-    ensure!(
-        matches!(status, 301 | 302 | 303 | 307 | 308),
-        "GitHub 网页跳转返回 HTTP {status}，没有给出最新版本"
-    );
-    let location = response
-        .headers()
-        .get("location")
-        .context("GitHub 网页跳转没有 Location 响应头")?
-        .to_str()
-        .context("GitHub 网页跳转的 Location 不是有效文本")?;
-    let tag = release_tag_from_location(location)?;
-    Ok(Release {
-        assets: derived_assets(&tag),
-        tag,
-    })
-}
-
-/// 从 `https://github.com/.../releases/tag/<tag>` 里取出 tag；相对地址也能解析。
-fn release_tag_from_location(location: &str) -> Result<String> {
-    let base = Url::parse(RELEASES_LATEST).expect("constant release URL");
-    let target = base.join(location).context("解析 GitHub 跳转地址")?;
-    ensure!(
-        target.scheme() == "https" && target.host_str() == Some("github.com"),
-        "GitHub 跳转地址不是 github.com：{target}"
-    );
-    let prefix = "/BBBOND/DSH-Connect/releases/tag/";
-    let tag = target.path().strip_prefix(prefix).unwrap_or_default();
-    ensure!(
-        !tag.is_empty()
-            && !tag.contains('/')
-            && target.query().is_none()
-            && target.fragment().is_none(),
-        "GitHub 跳转地址不是 Release tag 页面：{target}"
-    );
-    Ok(tag.to_owned())
-}
-
-/// 网页路径只拿到 tag，发行包名与地址按发布约定推导。
-fn derived_assets(tag: &str) -> Vec<Asset> {
-    let Some(version) = parse_version(tag) else {
-        return Vec::new();
-    };
-    let mut assets = Vec::new();
-    // 桌面应用更新资产：与 desktop 的包/校验契约一致，和 CLI 包一起出现在
-    // 网页跳转分支推导出的列表里；桌面端只需要名称，下载地址由桌面端按固定
-    // 仓库与 tag 重新构造并逐跳校验。
-    let dmg = format!("DSH-Connect-{version}-macos-universal.dmg");
-    let dmg_url = format!("{RELEASES_DOWNLOAD}/{tag}/{dmg}");
-    assets.push(Asset {
-        name: dmg.clone(),
-        url: dmg_url.clone(),
-    });
-    assets.push(Asset {
-        name: format!("{dmg}.sha256"),
-        url: format!("{dmg_url}.sha256"),
-    });
-    for platform in ["macos-universal", "linux-x86_64", "linux-aarch64"] {
-        let name = format!("DSH-Connect-{version}-cli-{platform}.tar.gz");
-        let url = format!("{RELEASES_DOWNLOAD}/{tag}/{name}");
-        assets.push(Asset {
-            name: name.clone(),
-            url: url.clone(),
-        });
-        assets.push(Asset {
-            name: format!("{name}.sha256"),
-            url: format!("{url}.sha256"),
-        });
-    }
-    assets
-}
-
-fn fetch_release_api(url: &str, token: Option<&str>) -> Result<Release> {
-    let body = get_text(url, "最新 Release", token)?;
-    let api: ApiRelease = serde_json::from_str(&body).context("解析 GitHub Release JSON")?;
-    let tag = api.tag_name.trim();
-    ensure!(!tag.is_empty(), "GitHub Release 缺少 tag_name");
-    Ok(Release {
-        tag: tag.to_owned(),
-        assets: api
-            .assets
-            .into_iter()
-            .map(|asset| Asset {
-                name: asset.name,
-                url: asset.browser_download_url,
-            })
-            .collect(),
-    })
-}
-
-/// 环境里提供了 GitHub token 就带上，没有也不报错。
-fn api_token() -> Option<String> {
-    ["GH_TOKEN", "GITHUB_TOKEN"]
-        .into_iter()
-        .find_map(|name| std::env::var(name).ok())
-        .map(|token| token.trim().to_owned())
-        .filter(|token| !token.is_empty())
-}
-
-fn get_text(url: &str, subject: &str, token: Option<&str>) -> Result<String> {
-    let agent = api_agent();
-    let mut request = agent
-        .get(url)
-        .header("Accept", "application/vnd.github+json");
-    if let Some(token) = token {
-        request = request.header("Authorization", format!("Bearer {token}"));
-    }
-    let mut response = request
-        .call()
-        .map_err(|error| request_error(error, subject))?;
-    let status = response.status().as_u16();
-    ensure!(status == 200, "{}", status_error(status, subject));
-    response
-        .body_mut()
-        .read_to_string()
-        .map_err(|error| request_error(error, subject))
+    bail!("下载跳转次数过多")
 }
 
 /// 把发行包下载到临时文件，同时算出它的 SHA-256。
 fn download(url: &str, file: &mut File) -> Result<String> {
-    const SUBJECT: &str = "发行包";
-    let agent = download_agent();
-    let mut response = agent
-        .get(url)
-        .header("Accept", "application/octet-stream")
-        .call()
-        .map_err(|error| request_error(error, SUBJECT))?;
-    let status = response.status().as_u16();
-    ensure!(status == 200, "{}", status_error(status, SUBJECT));
-
+    let mut body = asset_response(url, "发行包", DOWNLOAD_TIMEOUT)?;
     let mut hasher = Sha256::new();
-    let mut reader = response.body_mut().as_reader();
+    let mut reader = body.as_reader();
     let mut buffer = [0u8; 64 * 1024];
     let mut received = 0u64;
     loop {
@@ -479,33 +319,13 @@ fn download(url: &str, file: &mut File) -> Result<String> {
     Ok(hex(&hasher.finalize()))
 }
 
-fn api_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .user_agent(USER_AGENT)
-        .timeout_global(Some(API_TIMEOUT))
-        .http_status_as_error(false)
-        .build()
-        .into()
-}
-
-/// 网页版 `releases/latest` 用：只要跳转，不跟随。
-fn web_agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
-        .user_agent(USER_AGENT)
-        .timeout_global(Some(API_TIMEOUT))
-        .max_redirects(0)
-        .http_status_as_error(false)
-        .build()
-        .into()
-}
-
 fn download_agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .user_agent(USER_AGENT)
         .timeout_connect(Some(CONNECT_TIMEOUT))
         .timeout_recv_response(Some(RESPONSE_TIMEOUT))
         .timeout_per_read(Some(READ_TIMEOUT))
-        .timeout_global(Some(DOWNLOAD_TIMEOUT))
+        .max_redirects(0)
         .http_status_as_error(false)
         .build()
         .into()
@@ -769,7 +589,11 @@ fn install(
     target: &Path,
     progress: Progress,
 ) -> Result<()> {
-    let expected = parse_checksum(&get_text(checksums, "SHA-256 校验文件", None)?, package)?;
+    let checksum = asset_response(checksums, "SHA-256 校验文件", CHECKSUM_TIMEOUT)?
+        .with_config()
+        .limit(MAX_CHECKSUM)
+        .read_to_string()?;
+    let expected = parse_checksum(&checksum, package)?;
     let mut download_file = Builder::new()
         .prefix("dshctl-package-")
         .tempfile()
@@ -809,7 +633,6 @@ mod tests {
         net::TcpListener,
         os::unix::fs::{MetadataExt, PermissionsExt},
         process::Command as Process,
-        sync::{Arc, Mutex},
         thread,
     };
 
@@ -890,82 +713,81 @@ mod tests {
         format!("http://{address}")
     }
 
-    /// 回放一次带 `Location` 的跳转响应。
-    fn serve_redirect(location: &str) -> String {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let address = listener.local_addr().unwrap();
-        let location = location.to_owned();
-        thread::spawn(move || {
-            let Ok((mut stream, _)) = listener.accept() else {
-                return;
-            };
-            let mut request = [0u8; 8192];
-            let _ = stream.read(&mut request);
-            let head = format!(
-                "HTTP/1.1 302 Found\r\nLocation: {location}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-            );
-            let _ = stream.write_all(head.as_bytes());
-        });
-        format!("http://{address}")
-    }
-
-    /// 回放固定响应，并把收到的请求头保存下来供测试断言。
-    fn serve_capturing(status: u16, body: Vec<u8>) -> (String, Arc<Mutex<String>>) {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let address = listener.local_addr().unwrap();
-        let captured = Arc::new(Mutex::new(String::new()));
-        let shared = Arc::clone(&captured);
-        thread::spawn(move || {
-            let Ok((mut stream, _)) = listener.accept() else {
-                return;
-            };
-            let mut request = [0u8; 8192];
-            let read = stream.read(&mut request).unwrap_or(0);
-            *shared.lock().unwrap() = String::from_utf8_lossy(&request[..read]).into_owned();
-            let head = format!(
-                "HTTP/1.1 {status} OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-                body.len()
-            );
-            let _ = stream.write_all(head.as_bytes());
-            let _ = stream.write_all(&body);
-        });
-        (format!("http://{address}"), captured)
-    }
-
     fn mode(path: &Path) -> u32 {
         fs::metadata(path).unwrap().mode() & 0o7777
     }
 
+    fn release() -> Release {
+        releases::tests::fixture(PREFIX)
+    }
+
     #[test]
-    fn release_tags_parse_with_optional_v_prefix() {
-        for (tag, expected) in [
-            ("v0.6.14", "0.6.14"),
-            ("0.6.14", "0.6.14"),
-            (" V1.2.3 ", "1.2.3"),
-            ("v1.0.0-rc.1", "1.0.0-rc.1"),
-        ] {
-            assert_eq!(parse_version(tag).unwrap().to_string(), expected, "{tag}");
-        }
-        for tag in ["", "latest", "v", "release-0.6.14", "v0.6", "vv0.6.14"] {
-            assert!(parse_version(tag).is_none(), "{tag}");
+    fn self_check_reports_normalized_version_raw_tag_and_only_listed_assets() {
+        let release = release();
+        let current = semver::Version::new(0, 6, 13);
+        assert_eq!(
+            serde_json::to_value(status(&current, &release)).unwrap(),
+            serde_json::json!({
+                "current": "0.6.13", "latest": "0.6.14", "available": true,
+                "release_url": "https://github.com/BBBOND/DSH-Connect/releases/tag/cli-v0.6.14",
+                "assets": [PACKAGE, format!("{PACKAGE}.sha256")]
+            })
+        );
+        assert!(!status(&release.version, &release).available);
+        assert!(!status(&semver::Version::new(0, 7, 0), &release).available);
+    }
+
+    #[test]
+    fn only_unique_pinned_platform_pairs_can_be_installed() {
+        let valid = release();
+        let (package, checksum) = package_urls(&valid, PACKAGE).unwrap();
+        assert_eq!(package, valid.assets[0].url);
+        assert_eq!(checksum, valid.assets[1].url);
+        assert!(
+            package_urls(
+                &valid,
+                &package_name(&valid.version, "linux", "aarch64").unwrap()
+            )
+            .is_err()
+        );
+        for index in 0..2 {
+            let mut missing = release();
+            missing.assets.remove(index);
+            assert!(package_urls(&missing, PACKAGE).is_err());
+            let mut duplicate = release();
+            duplicate.assets.push(duplicate.assets[index].clone());
+            assert!(package_urls(&duplicate, PACKAGE).is_err());
+            let mut wrong = release();
+            wrong.assets[index].url = wrong.assets[1 - index].url.clone();
+            assert!(package_urls(&wrong, PACKAGE).is_err());
         }
     }
 
     #[test]
-    fn release_status_reports_newer_tag_only() {
-        let current = semver::Version::parse("0.6.13").unwrap();
-        let release = |tag: &str| Release {
-            tag: tag.into(),
-            assets: Vec::new(),
-        };
-        assert!(status(&current, &release("v0.6.14")).available);
-        assert!(!status(&current, &release("v0.6.13")).available);
-        assert!(!status(&current, &release("v0.6.12")).available);
-
-        let unparsed = status(&current, &release("nightly"));
-        assert!(!unparsed.available);
-        assert_eq!(unparsed.latest, "nightly");
-        assert_eq!(unparsed.release_url, format!("{RELEASES_TAG}/nightly"));
+    fn download_redirects_keep_the_pinned_asset_or_use_a_github_cdn() {
+        assert_eq!(download_agent().config().max_redirects(), 0);
+        let initial = Url::parse(&release().assets[0].url).unwrap();
+        let cdn = download_hop(
+            &initial,
+            &initial,
+            "https://release-assets.githubusercontent.com/file?sig=x",
+        )
+        .unwrap();
+        assert!(download_hop(&initial, &cdn, initial.as_str()).is_ok());
+        for location in [
+            "http://objects.githubusercontent.com/a",
+            "https://objects.githubusercontent.com.evil.example/a",
+            "https://user@objects.githubusercontent.com/a",
+            "https://objects.githubusercontent.com:444/a",
+            "https://objects.githubusercontent.com/a#x",
+            "https://github.com/other/repo",
+            "https://objects.githubusercontent.com/",
+        ] {
+            assert!(
+                download_hop(&initial, &cdn, location).is_err(),
+                "{location}"
+            );
+        }
     }
 
     #[test]
@@ -988,49 +810,6 @@ mod tests {
         ] {
             assert!(package_name(&version, os, arch).is_err(), "{os}/{arch}");
         }
-    }
-
-    #[test]
-    fn derived_assets_include_macos_desktop_dmg_and_checksum() {
-        let assets = derived_assets("v0.6.14");
-        let names: Vec<&str> = assets.iter().map(|asset| asset.name.as_str()).collect();
-        for expected in [
-            "DSH-Connect-0.6.14-macos-universal.dmg",
-            "DSH-Connect-0.6.14-macos-universal.dmg.sha256",
-            PACKAGE,
-            "DSH-Connect-0.6.14-cli-macos-universal.tar.gz.sha256",
-        ] {
-            assert!(names.contains(&expected), "missing {expected}: {names:?}");
-        }
-        let dmg = assets
-            .iter()
-            .find(|asset| asset.name == "DSH-Connect-0.6.14-macos-universal.dmg")
-            .unwrap();
-        assert_eq!(
-            dmg.url,
-            "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.14/DSH-Connect-0.6.14-macos-universal.dmg"
-        );
-        let checksum = assets
-            .iter()
-            .find(|asset| asset.name == "DSH-Connect-0.6.14-macos-universal.dmg.sha256")
-            .unwrap();
-        assert_eq!(checksum.url, format!("{}.sha256", dmg.url));
-    }
-
-    /// 桌面端 `parse_response`/`select_macos_asset` 使用的黄金文件必须与 CLI
-    /// 网页跳转分支实际产生的 JSON 完全一致，避免桌面端手写 fixture 假阳性。
-    #[test]
-    fn self_check_json_matches_desktop_contract_fixture() {
-        let current = semver::Version::parse("0.6.13").unwrap();
-        let release = Release {
-            tag: "v0.6.14".into(),
-            assets: derived_assets("v0.6.14"),
-        };
-        let actual = serde_json::to_value(status(&current, &release)).unwrap();
-        let fixture: serde_json::Value =
-            serde_json::from_str(include_str!("../../desktop/tests/fixtures/self-check-v0.6.14.json"))
-                .unwrap();
-        assert_eq!(actual, fixture);
     }
 
     #[test]
@@ -1092,50 +871,12 @@ mod tests {
     }
 
     #[test]
-    fn release_api_json_is_parsed_and_serialized() {
-        let body = br#"{
-            "tag_name": "v0.6.14",
-            "assets": [
-                {"name": "a.tar.gz", "browser_download_url": "https://github.com/x/a.tar.gz"},
-                {"name": "a.tar.gz.sha256", "browser_download_url": "https://github.com/x/a.tar.gz.sha256"}
-            ]
-        }"#
-        .to_vec();
-        let base = serve(vec![(200, body)]);
-        let release = fetch_release_api(&format!("{base}/releases/latest"), None).unwrap();
-        let current = semver::Version::parse("0.6.13").unwrap();
-        let status = status(&current, &release);
-        assert_eq!(
-            serde_json::to_string(&status).unwrap(),
-            concat!(
-                r#"{"current":"0.6.13","latest":"0.6.14","available":true,"release_url":"#,
-                r#""https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14","#,
-                r#""assets":["a.tar.gz","a.tar.gz.sha256"]}"#
-            )
-        );
-        assert_eq!(
-            asset_url(&release, "a.tar.gz").unwrap(),
-            "https://github.com/x/a.tar.gz"
-        );
-        assert!(asset_url(&release, "b.tar.gz").is_err());
-
-        let untrusted = Release {
-            tag: "v0.6.14".into(),
-            assets: vec![Asset {
-                name: "a.tar.gz".into(),
-                url: "http://example.com/a.tar.gz".into(),
-            }],
-        };
-        assert!(asset_url(&untrusted, "a.tar.gz").is_err());
-    }
-
-    #[test]
     fn update_json_reports_the_status_and_flag() {
         let status = Status {
             current: "0.6.13".into(),
             latest: "0.6.14".into(),
             available: true,
-            release_url: format!("{RELEASES_TAG}/v0.6.14"),
+            release_url: format!("{}cli-v0.6.14", releases::TAG_PAGE),
             assets: vec!["a.tar.gz".into()],
         };
         assert_eq!(
@@ -1146,156 +887,10 @@ mod tests {
             .unwrap(),
             concat!(
                 r#"{"current":"0.6.13","latest":"0.6.14","available":true,"#,
-                r#""release_url":"https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14","#,
+                r#""release_url":"https://github.com/BBBOND/DSH-Connect/releases/tag/cli-v0.6.14","#,
                 r#""assets":["a.tar.gz"],"updated":true}"#
             )
         );
-    }
-
-    #[test]
-    fn release_api_errors_are_readable() {
-        let not_found = serve(vec![(404, br#"{"message":"Not Found"}"#.to_vec())]);
-        let error = fetch_release_api(&format!("{not_found}/releases/latest"), None).unwrap_err();
-        assert!(error.to_string().contains("404"), "{error}");
-
-        let limited = serve(vec![(
-            403,
-            br#"{"message":"API rate limit exceeded"}"#.to_vec(),
-        )]);
-        let error = fetch_release_api(&format!("{limited}/releases/latest"), None).unwrap_err();
-        let message = error.to_string();
-        assert!(
-            message.contains("403") && message.contains("限流"),
-            "{message}"
-        );
-    }
-
-    #[test]
-    fn release_tag_is_read_from_the_web_redirect() {
-        let base = serve_redirect("https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14");
-        let release = fetch_release_web(&format!("{base}/releases/latest")).unwrap();
-        assert_eq!(release.tag, "v0.6.14");
-        let names: Vec<&str> = release
-            .assets
-            .iter()
-            .map(|asset| asset.name.as_str())
-            .collect();
-        assert_eq!(
-            names,
-            [
-                "DSH-Connect-0.6.14-macos-universal.dmg",
-                "DSH-Connect-0.6.14-macos-universal.dmg.sha256",
-                "DSH-Connect-0.6.14-cli-macos-universal.tar.gz",
-                "DSH-Connect-0.6.14-cli-macos-universal.tar.gz.sha256",
-                "DSH-Connect-0.6.14-cli-linux-x86_64.tar.gz",
-                "DSH-Connect-0.6.14-cli-linux-x86_64.tar.gz.sha256",
-                "DSH-Connect-0.6.14-cli-linux-aarch64.tar.gz",
-                "DSH-Connect-0.6.14-cli-linux-aarch64.tar.gz.sha256",
-            ]
-        );
-        assert_eq!(
-            release.assets[0].url,
-            "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.14/DSH-Connect-0.6.14-macos-universal.dmg"
-        );
-        assert_eq!(
-            asset_url(&release, "DSH-Connect-0.6.14-macos-universal.dmg.sha256").unwrap(),
-            release.assets[1].url
-        );
-        assert_eq!(asset_url(&release, PACKAGE).unwrap(), release.assets[2].url);
-    }
-
-    #[test]
-    fn web_redirect_location_must_be_a_release_tag_page() {
-        for (location, expected) in [
-            (
-                "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14",
-                Some("v0.6.14"),
-            ),
-            ("/BBBOND/DSH-Connect/releases/tag/v0.6.14", Some("v0.6.14")),
-            ("https://evil.example/releases/tag/v0.6.14", None),
-            (
-                "http://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14",
-                None,
-            ),
-            ("https://github.com/BBBOND/DSH-Connect/releases/tag/", None),
-            (
-                "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14/extra",
-                None,
-            ),
-            (
-                "https://github.com/BBBOND/DSH-Connect/releases/latest",
-                None,
-            ),
-            (
-                "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14?x=1",
-                None,
-            ),
-        ] {
-            assert_eq!(
-                release_tag_from_location(location).ok().as_deref(),
-                expected,
-                "{location}"
-            );
-        }
-    }
-
-    #[test]
-    fn api_is_a_fallback_for_the_web_redirect() {
-        // 网页路径成功时不会碰 API：把兜底地址指向一个没有服务的端口。
-        let web = serve_redirect("https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14");
-        let release = fetch_release_from(
-            &format!("{web}/releases/latest"),
-            "http://127.0.0.1:9/releases/latest",
-            None,
-        )
-        .unwrap();
-        assert_eq!(release.tag, "v0.6.14");
-
-        // 网页路径失败时退回 API。
-        let web = serve(vec![(404, b"not found".to_vec())]);
-        let body = br#"{
-            "tag_name": "v0.6.15",
-            "assets": [{"name": "x.tar.gz", "browser_download_url": "https://github.com/x/x.tar.gz"}]
-        }"#
-        .to_vec();
-        let api = serve(vec![(200, body)]);
-        let release = fetch_release_from(
-            &format!("{web}/releases/latest"),
-            &format!("{api}/releases/latest"),
-            None,
-        )
-        .unwrap();
-        assert_eq!(release.tag, "v0.6.15");
-        assert_eq!(release.assets[0].name, "x.tar.gz");
-
-        // API 也被限流时，两条路径的原因都要出现在错误里。
-        let web = serve(vec![(404, b"not found".to_vec())]);
-        let api = serve(vec![(403, br#"{"message":"rate limit"}"#.to_vec())]);
-        let error = fetch_release_from(
-            &format!("{web}/releases/latest"),
-            &format!("{api}/releases/latest"),
-            None,
-        )
-        .unwrap_err()
-        .to_string();
-        assert!(error.contains("网页") && error.contains("403"), "{error}");
-    }
-
-    #[test]
-    fn api_token_is_sent_only_when_configured() {
-        let body = br#"{"tag_name":"v0.6.14","assets":[]}"#.to_vec();
-        let (base, captured) = serve_capturing(200, body.clone());
-        fetch_release_api(&format!("{base}/releases/latest"), Some("test-token")).unwrap();
-        let request = captured.lock().unwrap().to_lowercase();
-        assert!(
-            request.contains("authorization: bearer test-token"),
-            "{request}"
-        );
-
-        let (base, captured) = serve_capturing(200, body);
-        fetch_release_api(&format!("{base}/releases/latest"), None).unwrap();
-        let request = captured.lock().unwrap().to_lowercase();
-        assert!(!request.contains("authorization:"), "{request}");
     }
 
     #[test]
@@ -1362,7 +957,9 @@ mod tests {
         assert!(inside_app_bundle(Path::new(
             "/Applications/DSH Connect.app/Contents/MacOS/dshctl"
         )));
-        assert!(inside_app_bundle(Path::new("/tmp/Foo.APP/Contents/MacOS/dshctl")));
+        assert!(inside_app_bundle(Path::new(
+            "/tmp/Foo.APP/Contents/MacOS/dshctl"
+        )));
         assert!(!inside_app_bundle(Path::new("/usr/local/bin/dshctl")));
         assert!(!inside_app_bundle(Path::new("/opt/dsh/app/dshctl")));
     }

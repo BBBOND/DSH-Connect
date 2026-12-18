@@ -5,6 +5,8 @@ mod locale;
 #[cfg(target_os = "macos")]
 mod login_startup;
 mod pairing;
+#[path = "../../cli/src/releases.rs"]
+mod releases;
 mod remote_connections;
 mod self_install;
 mod self_update;

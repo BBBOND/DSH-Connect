@@ -28,6 +28,9 @@ use sha2::{Digest, Sha256};
 use url::Url;
 
 use crate::locale::config_dir;
+use crate::releases::{self, Asset, AssetError};
+
+pub const DESKTOP_PREFIX: &str = "desktop-v";
 
 pub const APP_BUNDLE_ID: &str = "com.bbbond.dsh-desktop";
 pub const EXPECTED_APP_NAME: &str = "DSH Connect.app";
@@ -46,12 +49,6 @@ pub const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(15 * 60);
 pub const CHECKSUM_TIMEOUT: Duration = Duration::from_secs(30);
 pub const CANDIDATE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 
-const ALLOWED_ASSET_HOSTS: [&str; 4] = [
-    "github.com",
-    "objects.githubusercontent.com",
-    "release-assets.githubusercontent.com",
-    "github-releases.githubusercontent.com",
-];
 const PENDING_FILE: &str = "pending-update.json";
 const TRANSACTION_FILE: &str = "install-transaction.json";
 const UPDATE_LOCK_FILE: &str = ".update.lock";
@@ -132,7 +129,7 @@ pub enum ManualReason {
     MissingAsset,
     MissingChecksum,
     DuplicateAsset,
-    InvalidAssetName,
+    InvalidAsset,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -221,30 +218,10 @@ pub fn host_arch() -> &'static str {
     }
 }
 
-pub fn parse_release_tag(raw: &str) -> Option<String> {
-    let url = Url::parse(raw).ok()?;
-    if url.scheme() != "https"
-        || url.host_str() != Some("github.com")
-        || !matches!(url.port(), None | Some(443))
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
-        return None;
-    }
-    let tag = url.path().strip_prefix("/BBBOND/DSH-Connect/releases/tag/")?;
-    if tag.is_empty()
-        || tag.contains('/')
-        || tag == "."
-        || tag == ".."
-        || !tag
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'+' | b'-'))
-    {
-        return None;
-    }
-    Some(tag.to_owned())
+pub fn parse_release_tag(raw: &str) -> Option<(&str, semver::Version)> {
+    let tag = raw.strip_prefix(releases::TAG_PAGE)?;
+    let version = releases::parse_tag(DESKTOP_PREFIX, tag)?;
+    Some((tag, version))
 }
 
 fn parse_version(raw: &str) -> Option<semver::Version> {
@@ -276,58 +253,51 @@ fn safe_asset_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'.' | b'_' | b'-'))
 }
 
-fn count_asset(assets: &[String], name: &str) -> usize {
-    assets.iter().filter(|asset| asset.as_str() == name).count()
-}
-
 /// 按固定仓库、稳定版与平台/架构规则选择 macOS 安装包。
 ///
 /// 优先 Universal；只有 Universal 完全不存在时才允许回退到当前架构的精确命名。
-/// APK/DMG 都必须有同名 `.sha256`，缺失、重复或名称异常都退回手工说明。
+/// DMG 必须有同名 `.sha256`，缺失、重复或名称异常都退回手工说明。
 pub fn select_macos_asset(
     release_url: &str,
     latest: &str,
-    assets: &[String],
+    assets: &[Asset],
     arch: &str,
 ) -> Result<ReleaseAssetCandidate, ManualReason> {
     if arch != "arm64" && arch != "x86_64" {
         return Err(ManualReason::UnsupportedPlatform);
     }
-    let tag = parse_release_tag(release_url).ok_or(ManualReason::UntrustedReleaseUrl)?;
     let version = stable_version(latest)?;
-    let tag_version = parse_version(&tag).ok_or(ManualReason::UntrustedReleaseUrl)?;
+    let (tag, tag_version) =
+        parse_release_tag(release_url).ok_or(ManualReason::UntrustedReleaseUrl)?;
     if tag_version != version {
         return Err(ManualReason::VersionMismatch);
     }
     let version_text = version.to_string();
     let universal = format!("DSH-Connect-{version_text}-macos-universal.dmg");
     let arch_name = format!("DSH-Connect-{version_text}-macos-{arch}.dmg");
-    let (asset_name, kind) = if count_asset(assets, &universal) > 0 {
+    let (asset_name, kind) = if assets.iter().any(|asset| asset.name == universal) {
         (universal, "universal")
-    } else if count_asset(assets, &arch_name) > 0 {
-        (arch_name, arch)
     } else {
-        return Err(ManualReason::MissingAsset);
+        (arch_name, arch)
     };
     if !safe_asset_name(&asset_name) {
-        return Err(ManualReason::InvalidAssetName);
+        return Err(ManualReason::InvalidAsset);
     }
-    if count_asset(assets, &asset_name) != 1 {
-        return Err(ManualReason::DuplicateAsset);
-    }
+    let lookup = |name: &str, missing| {
+        releases::asset_url(assets, tag, name)
+            .map(str::to_owned)
+            .map_err(|error| match error {
+                AssetError::Missing => missing,
+                AssetError::Duplicate => ManualReason::DuplicateAsset,
+                AssetError::Untrusted => ManualReason::InvalidAsset,
+            })
+    };
     let checksum_name = format!("{asset_name}.sha256");
-    match count_asset(assets, &checksum_name) {
-        0 => return Err(ManualReason::MissingChecksum),
-        1 => {}
-        _ => return Err(ManualReason::DuplicateAsset),
-    }
-    let download_url = format!(
-        "https://github.com/{REPO_OWNER_REPO}/releases/download/{tag}/{asset_name}"
-    );
-    let checksum_url = format!("{download_url}.sha256");
+    let download_url = lookup(&asset_name, ManualReason::MissingAsset)?;
+    let checksum_url = lookup(&checksum_name, ManualReason::MissingChecksum)?;
     Ok(ReleaseAssetCandidate {
         version: version_text,
-        tag,
+        tag: tag.to_owned(),
         asset_name,
         checksum_name,
         download_url,
@@ -341,7 +311,7 @@ pub fn plan_for_platform(
     arch: &str,
     release_url: &str,
     latest: &str,
-    assets: &[String],
+    assets: &[Asset],
 ) -> InstallerPlan {
     match platform {
         "macos" => match select_macos_asset(release_url, latest, assets, arch) {
@@ -353,7 +323,11 @@ pub fn plan_for_platform(
     }
 }
 
-pub fn plan_for_current_platform(release_url: &str, latest: &str, assets: &[String]) -> InstallerPlan {
+pub fn plan_for_current_platform(
+    release_url: &str,
+    latest: &str,
+    assets: &[Asset],
+) -> InstallerPlan {
     let platform = if cfg!(target_os = "macos") {
         "macos"
     } else if cfg!(target_os = "linux") {
@@ -482,7 +456,7 @@ pub fn validate_download_hop(
             "download redirect has no host",
         ));
     };
-    if !ALLOWED_ASSET_HOSTS.contains(&host) {
+    if host != "github.com" && !releases::CDN_HOSTS.contains(&host) {
         return Err(InstallError::new(
             InstallErrorKind::Redirect,
             "download redirect targets an untrusted host",
@@ -675,7 +649,16 @@ fn ensure_updates_dir() -> Result<PathBuf, InstallError> {
 /// 更新事务锁：同机多个桌面实例共享同一个 updates 目录时，只允许一个实例
 /// 下载、清理或执行安装交接。进程退出（包括崩溃）时内核自动释放 flock。
 pub struct UpdateLock {
-    _file: File,
+    file: File,
+}
+
+impl Drop for UpdateLock {
+    fn drop(&mut self) {
+        // 其他线程启动子进程时可能短暂持有同一文件描述符的副本。
+        // 在事务结束时主动释放 flock，避免等到最后一个副本关闭。
+        // SAFETY: self.file 在 Drop 返回前始终有效。
+        unsafe { libc::flock(self.file.as_raw_fd(), libc::LOCK_UN) };
+    }
 }
 
 fn try_lock_in(dir: &Path) -> Result<UpdateLock, InstallError> {
@@ -694,7 +677,7 @@ fn try_lock_in(dir: &Path) -> Result<UpdateLock, InstallError> {
             "another DSH Connect instance is downloading or installing an update",
         ));
     }
-    Ok(UpdateLock { _file: file })
+    Ok(UpdateLock { file })
 }
 
 #[derive(Default)]
@@ -2436,18 +2419,24 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    const RELEASE_PAGE: &str = "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.19";
+    const RELEASE_PAGE: &str = "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.19";
     const DMG_NAME: &str = "DSH-Connect-0.6.19-macos-universal.dmg";
     const SHA_NAME: &str = "DSH-Connect-0.6.19-macos-universal.dmg.sha256";
 
-    fn assets() -> Vec<String> {
+    fn asset(name: &str) -> Asset {
+        Asset {
+            name: name.into(),
+            url: format!(
+                "https://github.com/BBBOND/DSH-Connect/releases/download/desktop-v0.6.19/{name}"
+            ),
+        }
+    }
+
+    fn assets() -> Vec<Asset> {
         vec![
-            "DSH-Connect-0.6.19-cli-macos-universal.tar.gz".into(),
-            "DSH-Connect-0.6.19-cli-macos-universal.tar.gz.sha256".into(),
-            DMG_NAME.into(),
-            SHA_NAME.into(),
-            "DSH-Connect-0.6.19-android-release.apk".into(),
-            "DSH-Connect-0.6.19-android-release.apk.sha256".into(),
+            asset("DSH-Connect-0.6.19-cli-macos-universal.tar.gz"),
+            asset(DMG_NAME),
+            asset(SHA_NAME),
         ]
     }
 
@@ -2461,10 +2450,12 @@ mod tests {
         assert_eq!(candidate.asset_name, DMG_NAME);
         assert_eq!(candidate.checksum_name, SHA_NAME);
         assert_eq!(candidate.arch, "universal");
-        assert_eq!(candidate.tag, "v0.6.19");
+        assert_eq!(candidate.tag, "desktop-v0.6.19");
         assert_eq!(
             candidate.download_url,
-            format!("https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.19/{DMG_NAME}")
+            format!(
+                "https://github.com/BBBOND/DSH-Connect/releases/download/desktop-v0.6.19/{DMG_NAME}"
+            )
         );
         assert_eq!(candidate.checksum_url, format!("{}.sha256", candidate.download_url));
     }
@@ -2473,9 +2464,9 @@ mod tests {
     fn single_arch_fallback_requires_exact_name_and_current_arch() {
         let arch_name = "DSH-Connect-0.6.19-macos-arm64.dmg";
         let assets = vec![
-            arch_name.into(),
-            format!("{arch_name}.sha256"),
-            "DSH-Connect-0.6.19-macos-x86_64.dmg".into(),
+            asset(arch_name),
+            asset(&format!("{arch_name}.sha256")),
+            asset("DSH-Connect-0.6.19-macos-x86_64.dmg"),
         ];
         let candidate = select_macos_asset(RELEASE_PAGE, "0.6.19", &assets, "arm64").unwrap();
         assert_eq!(candidate.asset_name, arch_name);
@@ -2493,46 +2484,38 @@ mod tests {
     #[test]
     fn missing_duplicate_wrong_platform_prerelease_and_mismatch_fall_back_to_manual() {
         let mut list = assets();
-        list.retain(|name| name != SHA_NAME);
+        list.retain(|entry| entry.name != SHA_NAME);
         assert_eq!(
             select_macos_asset(RELEASE_PAGE, "0.6.19", &list, "arm64"),
             Err(ManualReason::MissingChecksum)
         );
 
         let mut list = assets();
-        list.push(DMG_NAME.into());
+        list.push(asset(DMG_NAME));
         assert_eq!(
             select_macos_asset(RELEASE_PAGE, "0.6.19", &list, "arm64"),
             Err(ManualReason::DuplicateAsset)
         );
 
         let mut list = assets();
-        list.push(SHA_NAME.into());
+        list.push(asset(SHA_NAME));
         assert_eq!(
             select_macos_asset(RELEASE_PAGE, "0.6.19", &list, "arm64"),
             Err(ManualReason::DuplicateAsset)
         );
 
         let wrong_platform = vec![
-            "DSH-Connect-0.6.19-linux-x86_64.tar.gz".into(),
-            "DSH-Connect-0.6.19-linux-x86_64.tar.gz.sha256".into(),
+            asset("DSH-Connect-0.6.19-linux-x86_64.tar.gz"),
+            asset("DSH-Connect-0.6.19-linux-x86_64.tar.gz.sha256"),
         ];
         assert_eq!(
             select_macos_asset(RELEASE_PAGE, "0.6.19", &wrong_platform, "arm64"),
             Err(ManualReason::MissingAsset)
         );
 
-        let prerelease = "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.19-rc.1";
+        let prerelease = "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.19-rc.1";
         assert_eq!(
-            select_macos_asset(
-                prerelease,
-                "0.6.19-rc.1",
-                &[
-                    "DSH-Connect-0.6.19-rc.1-macos-universal.dmg".into(),
-                    "DSH-Connect-0.6.19-rc.1-macos-universal.dmg.sha256".into(),
-                ],
-                "arm64"
-            ),
+            select_macos_asset(prerelease, "0.6.19-rc.1", &[], "arm64"),
             Err(ManualReason::Prerelease)
         );
 
@@ -2551,7 +2534,7 @@ mod tests {
         );
         assert_eq!(
             select_macos_asset(
-                "https://evil.example/BBBOND/DSH-Connect/releases/tag/v0.6.19",
+                "https://evil.example/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.19",
                 "0.6.19",
                 &assets(),
                 "arm64"
@@ -2567,19 +2550,67 @@ mod tests {
     #[test]
     fn release_tags_require_trusted_repository_paths() {
         assert_eq!(
-            parse_release_tag(RELEASE_PAGE).as_deref(),
-            Some("v0.6.19")
+            parse_release_tag(RELEASE_PAGE).map(|(tag, _)| tag),
+            Some("desktop-v0.6.19")
         );
         for url in [
-            "http://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.19",
-            "https://github.com:8443/BBBOND/DSH-Connect/releases/tag/v0.6.19",
-            "https://github.com/other/repo/releases/tag/v0.6.19",
-            "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.19?x=1",
-            "https://user@github.com/BBBOND/DSH-Connect/releases/tag/v0.6.19",
+            "https://github.com/BBBOND/DSH-Connect/releases/tag/cli-v0.6.19",
+            "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.19",
+            "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.19-rc.1",
+            "http://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.19",
+            "https://github.com:8443/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.19",
+            "https://github.com/other/repo/releases/tag/desktop-v0.6.19",
+            "https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.19?x=1",
+            "https://user@github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.6.19",
             "https://github.com/BBBOND/DSH-Connect/releases/tag/a/b",
         ] {
             assert!(parse_release_tag(url).is_none(), "{url}");
         }
+    }
+
+    #[test]
+    fn untrusted_dmg_or_checksum_disables_in_app_download() {
+        for name in [DMG_NAME, SHA_NAME] {
+            let mut list = assets();
+            let entry = list.iter_mut().find(|asset| asset.name == name).unwrap();
+            entry.url = entry.url.replace("desktop-v", "cli-v");
+            assert_eq!(
+                select_macos_asset(RELEASE_PAGE, "0.6.19", &list, "arm64"),
+                Err(ManualReason::InvalidAsset)
+            );
+        }
+    }
+
+    #[test]
+    fn known_migration_tags_keep_the_original_download_paths() {
+        for version in ["0.7.0", "0.6.18"] {
+            let page = format!("{}v{version}", releases::TAG_PAGE);
+            let dmg = format!("DSH-Connect-{version}-macos-universal.dmg");
+            let assets = [dmg.clone(), format!("{dmg}.sha256")].map(|name| Asset {
+                url: format!(
+                    "https://github.com/BBBOND/DSH-Connect/releases/download/v{version}/{name}"
+                ),
+                name,
+            });
+            let selected = select_macos_asset(&page, version, &assets, "arm64").unwrap();
+            assert_eq!(selected.version, version);
+            assert_eq!(selected.tag, format!("v{version}"));
+            assert_eq!(selected.download_url, assets[0].url);
+        }
+    }
+
+    #[test]
+    fn modified_installer_fails_digest_recheck() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(DMG_NAME);
+        fs::write(&path, b"verified").unwrap();
+        let expected = hex(&Sha256::digest(b"verified"));
+        verify_file_digest(&path, &expected).unwrap();
+        fs::write(&path, b"modified").unwrap();
+        assert_eq!(
+            verify_file_digest(&path, &expected).unwrap_err().kind,
+            InstallErrorKind::Checksum
+        );
     }
 
     #[test]
@@ -2621,8 +2652,8 @@ mod tests {
             "https://evil.example/a.dmg",
             "https://user@objects.githubusercontent.com/a.dmg",
             "https://objects.githubusercontent.com:8443/a.dmg",
-            "https://github.com/other/repo/releases/download/v0.6.19/x.dmg",
-            "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.19/x.dmg?x=1",
+            "https://github.com/other/repo/releases/download/desktop-v0.6.19/x.dmg",
+            "https://github.com/BBBOND/DSH-Connect/releases/download/desktop-v0.6.19/x.dmg?x=1",
             "https://objects.githubusercontent.com/",
         ] {
             let url = Url::parse(target).unwrap();
@@ -2857,11 +2888,11 @@ and certificate leaf[subject.OU] = \"TEAM123456\"\n";
         fs::write(&path, b"dmg").unwrap();
         let record = PendingRecord {
             version: "0.6.19".into(),
-            tag: "v0.6.19".into(),
+            tag: "desktop-v0.6.19".into(),
             asset_name: "candidate.dmg".into(),
             checksum_name: "candidate.dmg.sha256".into(),
-            download_url: "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.19/candidate.dmg".into(),
-            checksum_url: "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.19/candidate.dmg.sha256".into(),
+            download_url: "https://github.com/BBBOND/DSH-Connect/releases/download/desktop-v0.6.19/candidate.dmg".into(),
+            checksum_url: "https://github.com/BBBOND/DSH-Connect/releases/download/desktop-v0.6.19/candidate.dmg.sha256".into(),
             arch: "universal".into(),
             sha256: "0".repeat(64),
             path: path.clone(),
@@ -2882,17 +2913,17 @@ and certificate leaf[subject.OU] = \"TEAM123456\"\n";
     fn pending_record(path: &Path, created_at: u64) -> PendingRecord {
         PendingRecord {
             version: "0.6.19".into(),
-            tag: "v0.6.19".into(),
+            tag: "desktop-v0.6.19".into(),
             asset_name: path
                 .file_name()
                 .and_then(|name| name.to_str())
                 .unwrap_or("candidate.dmg")
                 .into(),
             checksum_name: SHA_NAME.into(),
-            download_url: "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.19/x.dmg"
+            download_url: "https://github.com/BBBOND/DSH-Connect/releases/download/desktop-v0.6.19/x.dmg"
                 .into(),
             checksum_url:
-                "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.19/x.dmg.sha256".into(),
+                "https://github.com/BBBOND/DSH-Connect/releases/download/desktop-v0.6.19/x.dmg.sha256".into(),
             arch: "universal".into(),
             sha256: "0".repeat(64),
             path: path.to_path_buf(),
@@ -3016,6 +3047,8 @@ and certificate leaf[subject.OU] = \"TEAM123456\"\n";
             .tempdir()
             .unwrap();
         let first = try_lock_in(dir.path()).expect("first lock");
+        // 模拟其他线程启动子进程时，文件描述符在 exec 前短暂保留。
+        let _inherited = first.file.try_clone().unwrap();
         assert!(matches!(
             try_lock_in(dir.path()),
             Err(InstallError {

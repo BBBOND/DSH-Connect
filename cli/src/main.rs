@@ -2,6 +2,7 @@ mod container;
 mod manage;
 mod network;
 mod proxy;
+mod releases;
 mod selfupdate;
 mod service;
 mod state;

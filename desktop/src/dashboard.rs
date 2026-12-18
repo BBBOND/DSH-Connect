@@ -1299,7 +1299,7 @@ impl Home {
                 };
                 panel.child(row)
             }
-            Status::Failed { kind, detail } => panel.child(
+            Status::Failed { detail } => panel.child(
                 div()
                     .flex()
                     .flex_col()
@@ -1308,7 +1308,10 @@ impl Home {
                         div()
                             .text_sm()
                             .text_color(colors.error)
-                            .child(kind.label(language)),
+                            .child(language.text(
+                                "Could not check GitHub Releases. Try again later.",
+                                "无法检查 GitHub 发布版本，请稍后重试。",
+                            )),
                     )
                     .child(
                         div()

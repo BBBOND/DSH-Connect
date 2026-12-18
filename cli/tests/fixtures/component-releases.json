@@ -1,0 +1,38 @@
+[
+  {
+    "tag_name": "cli-v0.6.14",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "DSH-Connect-0.6.14-cli-macos-universal.tar.gz",
+        "browser_download_url": "https://github.com/BBBOND/DSH-Connect/releases/download/cli-v0.6.14/DSH-Connect-0.6.14-cli-macos-universal.tar.gz"
+      },
+      {
+        "name": "DSH-Connect-0.6.14-cli-macos-universal.tar.gz.sha256",
+        "browser_download_url": "https://github.com/BBBOND/DSH-Connect/releases/download/cli-v0.6.14/DSH-Connect-0.6.14-cli-macos-universal.tar.gz.sha256"
+      }
+    ]
+  },
+  {
+    "tag_name": "desktop-v0.7.1",
+    "draft": false,
+    "prerelease": false,
+    "assets": [
+      {
+        "name": "DSH-Connect-0.7.1-macos-universal.dmg",
+        "browser_download_url": "https://github.com/BBBOND/DSH-Connect/releases/download/desktop-v0.7.1/DSH-Connect-0.7.1-macos-universal.dmg"
+      },
+      {
+        "name": "DSH-Connect-0.7.1-macos-universal.dmg.sha256",
+        "browser_download_url": "https://github.com/BBBOND/DSH-Connect/releases/download/desktop-v0.7.1/DSH-Connect-0.7.1-macos-universal.dmg.sha256"
+      }
+    ]
+  },
+  {
+    "tag_name": "v0.7.0",
+    "draft": false,
+    "prerelease": false,
+    "assets": []
+  }
+]
