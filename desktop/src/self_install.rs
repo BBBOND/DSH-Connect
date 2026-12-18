@@ -1480,6 +1480,54 @@ mod macos {
         Ok(())
     }
 
+    fn find_device_for_mount(value: &serde_json::Value, mount: &str) -> Option<String> {
+        match value {
+            serde_json::Value::Object(map) => {
+                if map.get("mount-point").and_then(|value| value.as_str()) == Some(mount)
+                    && let Some(device) = map.get("dev-entry").and_then(|value| value.as_str())
+                    && !device.is_empty()
+                {
+                    return Some(device.to_owned());
+                }
+                map.values().find_map(|value| find_device_for_mount(value, mount))
+            }
+            serde_json::Value::Array(items) => items
+                .iter()
+                .find_map(|value| find_device_for_mount(value, mount)),
+            _ => None,
+        }
+    }
+
+    /// 无法从 attach 结果解析设备时，从 `hdiutil info -plist` 中按本次私有挂载点
+    /// 反查设备标识，只卸载该设备。
+    fn detach_mount_point(mount_path: &Path, scratch: &Path) {
+        let Ok((true, text)) = command_output("/usr/bin/hdiutil", &["info", "-plist"]) else {
+            return;
+        };
+        let Ok(mut file) = tempfile::Builder::new()
+            .prefix(".hdiutil-info-")
+            .tempfile_in(scratch)
+        else {
+            return;
+        };
+        if std::io::Write::write_all(file.as_file_mut(), text.as_bytes()).is_err() {
+            return;
+        }
+        let path_text = file.path().to_string_lossy().into_owned();
+        let Ok((true, json_text)) =
+            command_output("/usr/bin/plutil", &["-convert", "json", "-o", "-", &path_text])
+        else {
+            return;
+        };
+        let Ok(json) = serde_json::from_str::<serde_json::Value>(&json_text) else {
+            return;
+        };
+        let mount = mount_path.to_string_lossy();
+        if let Some(device) = find_device_for_mount(&json, &mount) {
+            let _ = command_output("/usr/bin/hdiutil", &["detach", &device]);
+        }
+    }
+
     fn mount_read_only(candidate: &Candidate, updates: &Path) -> Result<MountGuard, InstallError> {
         let mount_dir = tempfile::Builder::new()
             .prefix("mount-")
@@ -1489,6 +1537,10 @@ mod macos {
         let mount_path = mount_dir.keep();
         let mount_path = fs::canonicalize(&mount_path)
             .map_err(|error| io_error(error, "resolve private mount point"))?;
+        let plutil_file = tempfile::Builder::new()
+            .prefix(".hdiutil-plist-")
+            .tempfile_in(updates)
+            .map_err(|error| io_error(error, "create hdiutil output file"))?;
         let dmg_text = candidate.path.to_string_lossy();
         let mount_text = mount_path.to_string_lossy();
         let (success, plist_text) = command_output(
@@ -1514,13 +1566,15 @@ mod macos {
                 ),
             ));
         }
-        let plutil_file = tempfile::Builder::new()
-            .prefix(".hdituil-plist-")
-            .tempfile_in(updates)
-            .map_err(|error| io_error(error, "create hdiutil output file"))?;
-        fs::write(plutil_file.path(), plist_text.as_bytes())
-            .map_err(|error| io_error(error, "write hdiutil output"))?;
-        let (convert_ok, json_text) = command_output(
+        let cleanup_attached = |mount_path: &Path| {
+            detach_mount_point(mount_path, updates);
+            let _ = fs::remove_dir(mount_path);
+        };
+        if let Err(error) = fs::write(plutil_file.path(), plist_text.as_bytes()) {
+            cleanup_attached(&mount_path);
+            return Err(io_error(error, "write hdiutil output"));
+        }
+        let (convert_ok, json_text) = match command_output(
             "/usr/bin/plutil",
             &[
                 "-convert",
@@ -1529,21 +1583,37 @@ mod macos {
                 "-",
                 &plutil_file.path().to_string_lossy(),
             ],
-        )?;
+        ) {
+            Ok(result) => result,
+            Err(error) => {
+                cleanup_attached(&mount_path);
+                return Err(error);
+            }
+        };
         if !convert_ok {
-            let _ = fs::remove_dir(&mount_path);
+            cleanup_attached(&mount_path);
             return Err(InstallError::new(
                 InstallErrorKind::Mount,
                 "cannot parse hdiutil attach result",
             ));
         }
-        let json: serde_json::Value = serde_json::from_str(&json_text).map_err(|_| {
-            InstallError::new(
-                InstallErrorKind::Mount,
-                "hdiutil attach result is not valid JSON",
-            )
-        })?;
-        let image = parse_attach_plist(&json, &mount_path)?;
+        let json: serde_json::Value = match serde_json::from_str(&json_text) {
+            Ok(json) => json,
+            Err(_) => {
+                cleanup_attached(&mount_path);
+                return Err(InstallError::new(
+                    InstallErrorKind::Mount,
+                    "hdiutil attach result is not valid JSON",
+                ));
+            }
+        };
+        let image = match parse_attach_plist(&json, &mount_path) {
+            Ok(image) => image,
+            Err(error) => {
+                cleanup_attached(&mount_path);
+                return Err(error);
+            }
+        };
         let guard = MountGuard {
             device: image.device,
             mount_point: PathBuf::from(image.mount_point),

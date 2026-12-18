@@ -33,6 +33,15 @@ object UpdateDownloader {
 
     private class DownloadAbort(val kind: InstallFailureKind, val detail: String? = null) : Exception()
 
+    private fun fileFailure(error: java.io.IOException): InstallFailureKind {
+        val message = error.message?.lowercase().orEmpty()
+        return if (message.contains("enospc") || message.contains("no space")) {
+            InstallFailureKind.DISK_FULL
+        } else {
+            InstallFailureKind.IO
+        }
+    }
+
     fun download(
         checksumUrl: String,
         apkUrl: String,
@@ -72,13 +81,22 @@ object UpdateDownloader {
                 if (contentLength != null && contentLength > AssetDownloadPolicy.MAX_APK_BYTES) {
                     return DownloadOutcome.Failed(InstallFailureKind.TOO_LARGE)
                 }
-                val partial = File.createTempFile(".part-", "-$assetName", updatesDir)
+                val partial = try {
+                    File.createTempFile(".part-", "-$assetName", updatesDir)
+                } catch (error: java.io.IOException) {
+                    return DownloadOutcome.Failed(fileFailure(error))
+                }
                 temp = partial
                 val digest = MessageDigest.getInstance("SHA-256")
                 var downloaded = 0L
                 var lastReport = 0L
                 onProgress(0L, contentLength)
-                FileOutputStream(partial).use { output ->
+                val stream = try {
+                    FileOutputStream(partial)
+                } catch (error: java.io.IOException) {
+                    return DownloadOutcome.Failed(fileFailure(error))
+                }
+                stream.use { output ->
                     connection.inputStream.use { input ->
                         val buffer = ByteArray(BUFFER_SIZE)
                         while (true) {
@@ -114,7 +132,11 @@ object UpdateDownloader {
                             }
                         }
                     }
-                    output.fd.sync()
+                    try {
+                        output.fd.sync()
+                    } catch (error: java.io.IOException) {
+                        throw DownloadAbort(fileFailure(error))
+                    }
                 }
                 onProgress(downloaded, contentLength)
                 checkCancelAndDeadline()
