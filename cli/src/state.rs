@@ -58,14 +58,34 @@ impl State {
             Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error).context("create state directory"),
         }
-        let metadata = fs::symlink_metadata(&dir)?;
+        Self::validate(&dir)?;
+        Ok(Self { dir })
+    }
+
+    /// Open an already initialized state directory without creating it.
+    pub fn open_existing(dir: PathBuf) -> Result<Self> {
+        ensure!(
+            dir.is_absolute(),
+            "state directory must be an absolute path"
+        );
+        ensure!(
+            dir.is_dir(),
+            "state directory {} does not exist",
+            dir.display()
+        );
+        Self::validate(&dir)?;
+        Ok(Self { dir })
+    }
+
+    fn validate(dir: &Path) -> Result<()> {
+        let metadata = fs::symlink_metadata(dir)?;
         ensure!(
             metadata.is_dir()
                 && metadata.uid() == unsafe { libc::geteuid() }
                 && metadata.mode() & 0o077 == 0,
             "state directory must be owned by the current user and have mode 0700"
         );
-        Ok(Self { dir })
+        Ok(())
     }
 
     pub fn socket(&self) -> PathBuf {

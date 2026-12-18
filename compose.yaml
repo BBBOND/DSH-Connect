@@ -1,0 +1,56 @@
+name: dsh-connect
+
+# 使用方式见 docs/docker.md：
+#   docker compose build
+#   docker compose up -d
+#   docker compose exec gateway dshctl status
+#   docker compose exec gateway dshctl token create "手机" --qr
+#
+# 默认只把网关发布到宿主回环 127.0.0.1:8048。修改宿主端口时请同步修改
+# DSH_PUBLIC_URL（例如 DSH_HOST_PORT=18048 DSH_PUBLIC_URL=http://127.0.0.1:18048/）。
+# 镜像内 DSH Web 仅监听 127.0.0.1 的临时端口，不会被发布。
+
+services:
+  gateway:
+    image: dsh-connect-gateway:${DSH_IMAGE_TAG:-local}
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        DSH_VERSION: ${DSH_VERSION:-0.3.0-rc.4}
+    init: true
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:${DSH_HOST_PORT:-8048}:8048"
+    environment:
+      DSHCTL_STATE_DIR: /home/dsh/.dshctl
+      DSH_HOME: /home/dsh/.dsh
+      DSHCTL_WORKSPACE: /workspace
+      DSHCTL_LISTEN: 0.0.0.0:8048
+      DSHCTL_PUBLIC_URL: ${DSH_PUBLIC_URL:-http://127.0.0.1:8048/}
+    volumes:
+      # 网关配置、设备令牌摘要、会话密钥与控制套接字；单实例独占。
+      - dshctl-state:/home/dsh/.dshctl
+      # DSH 用户配置、登录和会话数据。
+      - dsh-home:/home/dsh/.dsh
+      # 项目文件；可改为管理员选定的宿主目录（见 docs/docker.md）。
+      - workspace:/workspace
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/dshctl", "health"]
+      interval: 15s
+      timeout: 12s
+      retries: 5
+      start_period: 30s
+    stop_grace_period: 20s
+
+volumes:
+  dshctl-state:
+  dsh-home:
+  workspace:

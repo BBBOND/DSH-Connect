@@ -88,7 +88,8 @@ impl Backend {
         urls: Vec<Url>,
     ) -> Result<Self> {
         let dsh_version = version(&program).await?;
-        let mut child = Command::new(&program)
+        let mut command = Command::new(&program);
+        command
             .args([
                 "--profile",
                 "web",
@@ -101,9 +102,13 @@ impl Backend {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
-            .kill_on_drop(true)
-            .spawn()
-            .context("start dsh --profile web")?;
+            .kill_on_drop(true);
+        if crate::container::enabled()
+            && let Some(workspace) = crate::container::workspace_dir()
+        {
+            command.current_dir(workspace);
+        }
+        let mut child = command.spawn().context("start dsh --profile web")?;
         let (sender, mut receiver) = mpsc::channel(1);
         tokio::spawn(read_startup(
             child.stdout.take().expect("piped stdout"),
@@ -146,6 +151,9 @@ impl Backend {
     }
 
     pub fn publish(&self, state: &State) {
+        if crate::container::enabled() {
+            return;
+        }
         if let Ok(version) = Version::parse(&self.report.dsh_version)
             && let Err(error) = update::reconcile_on_start(state, &version)
         {
@@ -197,6 +205,11 @@ impl Backend {
         ensure!(
             self.instance == request.instance,
             "the original gateway changed"
+        );
+        ensure!(
+            !crate::container::enabled(),
+            "{}",
+            crate::container::RUNTIME_CHANGE_REJECTED
         );
         ensure!(
             update::supports_managed_update(state, &self.binary),

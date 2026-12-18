@@ -1,3 +1,4 @@
+mod container;
 mod manage;
 mod network;
 mod proxy;
@@ -45,6 +46,8 @@ enum Action {
     },
     /// Stop the managed DSH Web process and gateway.
     Stop,
+    /// Check local gateway readiness without a device token.
+    Health,
     #[command(subcommand)]
     Gateway(Gateway),
     #[command(subcommand)]
@@ -138,8 +141,30 @@ enum Dsh {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    // 镜像管理模式下，运行时变更与 worker 在打开状态目录和执行任何网络/写盘前拒绝。
+    if container::enabled()
+        && matches!(
+            &cli.action,
+            Action::Dsh(Dsh::Install { .. } | Dsh::Update { .. } | Dsh::UpdateWorker { .. })
+        )
+    {
+        return Err(container::reject_runtime_change());
+    }
+    if container::enabled() && matches!(&cli.action, Action::Start(_) | Action::Stop) {
+        return Err(anyhow::anyhow!(
+            "容器镜像模式下网关由 Docker Compose/容器生命周期管理；请使用 docker compose up/down，dshctl status 与令牌管理仍可使用"
+        ));
+    }
     match cli.action {
         Action::Vpn(action) => return network::vpn(action).await,
+        Action::Health => {
+            let dir = match cli.state_dir {
+                Some(dir) => dir,
+                None => state::default_dir()?,
+            };
+            let state = State::open_existing(dir)?;
+            return service::health(&state).await;
+        }
         Action::Dsh(Dsh::Versions) => {
             return network::run(Command::new("npm").args([
                 "view",
@@ -164,10 +189,18 @@ async fn run_action(
         None => state::default_dir()?,
     };
     let state = State::open(dir.clone())?;
+    if container::enabled()
+        && !matches!(&action, Action::Dsh(Dsh::UpdateWorker { .. }))
+    {
+        // 旧的运行时选择只留作迁移诊断，绝不执行。
+        if let Ok(active) = state.active_dsh() {
+            container::note_ignored_runtime(active.as_ref());
+        }
+    }
     // Diagnostics, stop and worker handoff do not depend on runtime.json.
     let dsh_bin = if matches!(
         &action,
-        Action::Dsh(Dsh::UpdateWorker { .. }) | Action::Status { .. } | Action::Stop
+        Action::Dsh(Dsh::UpdateWorker { .. }) | Action::Status { .. } | Action::Stop | Action::Health
     ) {
         PathBuf::from("dsh")
     } else {
@@ -270,7 +303,7 @@ async fn run_action(
             update::run_worker(&state, &id, &target, &instance).await?;
         }
         Action::Dsh(Dsh::Version) => println!("{}", service::version(&dsh_bin).await?),
-        Action::Dsh(Dsh::Versions) | Action::Vpn(_) | Action::SelfCommand(_) => {
+        Action::Dsh(Dsh::Versions) | Action::Vpn(_) | Action::SelfCommand(_) | Action::Health => {
             unreachable!()
         }
     }

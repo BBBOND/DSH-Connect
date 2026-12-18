@@ -1,0 +1,36 @@
+# 可选示例：在独立反向代理（如 Caddy / Nginx）终止 TLS 时，把网关放入受控网络
+# 并省略宿主端口发布；这里仅展示 Compose 侧的文件型 secret 与 TLS 注入。
+#
+#   mkdir -p secrets && cp fullchain.pem privkey.pem secrets/
+#   chmod 0600 secrets/privkey.pem
+#   DSH_PUBLIC_URL=https://dsh.example.com:8443/ \
+#     docker compose -f compose.yaml -f compose.https.example.yaml up -d
+#
+# 该示例让网关自身监听容器内 8443 并加载证书；若由外部代理终止 TLS，则去掉
+# tls_cert/tls_key/ports，仅保留 DSH_PUBLIC_URL 并把网关接入代理的受控网络。
+services:
+  gateway:
+    command:
+      - serve
+      - --listen
+      - 0.0.0.0:8443
+      - --public-url
+      - ${DSH_PUBLIC_URL:?set DSH_PUBLIC_URL to the user-reachable HTTPS origin}
+      - --tls-cert
+      - /run/secrets/dsh_tls_cert
+      - --tls-key
+      - /run/secrets/dsh_tls_key
+    environment:
+      DSHCTL_LISTEN: 0.0.0.0:8443
+      DSHCTL_PUBLIC_URL: ${DSH_PUBLIC_URL:?set DSH_PUBLIC_URL to the user-reachable HTTPS origin}
+    ports:
+      - "127.0.0.1:${DSH_HOST_PORT:-8443}:8443"
+    secrets:
+      - dsh_tls_cert
+      - dsh_tls_key
+
+secrets:
+  dsh_tls_cert:
+    file: ./secrets/fullchain.pem
+  dsh_tls_key:
+    file: ./secrets/privkey.pem

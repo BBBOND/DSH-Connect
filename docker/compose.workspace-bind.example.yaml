@@ -1,0 +1,10 @@
+# 可选示例：把工作区换成管理员选定的宿主目录。
+#
+#   DSH_WORKSPACE_DIR=/srv/dsh-workspace \
+#     docker compose -f compose.yaml -f docker/compose.workspace-bind.example.yaml up -d
+#
+# 该目录需允许容器运行 UID 10001 读写（建议 chown 10001:10001 且不要给其他用户权限）。
+services:
+  gateway:
+    volumes:
+      - ${DSH_WORKSPACE_DIR:?set DSH_WORKSPACE_DIR to an absolute host directory}:/workspace

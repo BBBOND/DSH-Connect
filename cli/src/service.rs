@@ -89,6 +89,10 @@ impl Options {
     }
 
     fn base_urls(&self, listener: SocketAddr) -> Result<Vec<Url>> {
+        self.base_urls_for(listener, crate::container::enabled())
+    }
+
+    fn base_urls_for(&self, listener: SocketAddr, container: bool) -> Result<Vec<Url>> {
         let mut urls = self
             .public_url
             .iter()
@@ -100,6 +104,12 @@ impl Options {
                 .position(|url| url.scheme() == "https")
                 .context("TLS requires an HTTPS public URL")?;
             urls[..=https].rotate_right(1);
+        } else if container {
+            // 镜像部署只发布管理员显式配置的配对地址，不自动广告容器网卡地址。
+            ensure!(
+                !urls.is_empty(),
+                "container image mode requires an explicit public URL (DSHCTL_PUBLIC_URL or --public-url)"
+            );
         } else if listener.port() != 0 {
             urls.insert(0, listener_url(listener)?);
         }
@@ -191,6 +201,37 @@ pub async fn set_gateway_address(state: &State, address: Option<Url>) -> Result<
     })
     .await
     .context("timed out waiting for the gateway to finish starting or stopping")?
+}
+
+/// 同容器健康子命令：只走本地控制套接字，不需要把任何配对令牌写进探针。
+pub async fn health(state: &State) -> Result<()> {
+    time::timeout(Duration::from_secs(10), async {
+        let mut stream = UnixStream::connect(state.socket())
+            .await
+            .context("connect to local service control")?;
+        stream.write_all(b"health\n").await?;
+        stream.shutdown().await?;
+        let mut bytes = Vec::new();
+        stream.take(16384).read_to_end(&mut bytes).await?;
+        ensure!(
+            !bytes.is_empty(),
+            "gateway control closed without a health response"
+        );
+        let reply: HealthReply =
+            serde_json::from_slice(&bytes).context("decode gateway health response")?;
+        ensure!(
+            reply.ok,
+            "{}",
+            reply
+                .error
+                .unwrap_or_else(|| "gateway is not ready".to_owned())
+        );
+        Ok::<_, anyhow::Error>(())
+    })
+    .await
+    .context("gateway health check timed out")??;
+    println!("ok");
+    Ok(())
 }
 
 async fn control(state: &State, request: &[u8]) -> Result<Option<Service>> {
@@ -334,8 +375,10 @@ pub async fn serve(state: State, binary: &Path, options: Options) -> Result<()> 
     };
     let listener = TcpListener::bind(listen).await.context("bind gateway")?;
     let addr = listener.local_addr()?;
-    let lan_port = (tls.is_none() && matches!(addr.ip(), IpAddr::V4(ip) if ip.is_unspecified()))
-        .then_some(addr.port());
+    let lan_port = (tls.is_none()
+        && matches!(addr.ip(), IpAddr::V4(ip) if ip.is_unspecified())
+        && !crate::container::enabled())
+    .then_some(addr.port());
     let base_urls = options.base_urls(addr)?;
     let saved_address = saved_gateway_address(&state)?;
     let urls = advertised_urls(&base_urls, saved_address.as_ref(), lan_port)?;
@@ -346,10 +389,12 @@ pub async fn serve(state: State, binary: &Path, options: Options) -> Result<()> 
         _ = terminate_signal.recv() => return Ok(()),
     };
     backend.publish(&state);
-    if let Err(error) = update::recover_interrupted(&state).await {
-        eprintln!("Could not recover DSH update task: {error:#}");
+    if !crate::container::enabled() {
+        if let Err(error) = update::recover_interrupted(&state).await {
+            eprintln!("Could not recover DSH update task: {error:#}");
+        }
+        tokio::spawn(update::watchdog(state.clone()));
     }
-    tokio::spawn(update::watchdog(state.clone()));
     let _socket_file = SocketFile(state.socket());
     let control = control_listener(&_socket_file.0)?;
     if supplied && listen.port() != 0 {
@@ -360,11 +405,13 @@ pub async fn serve(state: State, binary: &Path, options: Options) -> Result<()> 
     drop(settings_lock);
     let mut manual_address = saved_address;
     println!("{}", serde_json::to_string(&backend.report)?);
+    let tls_probe = options.tls_cert.as_deref().zip(tls.as_ref());
     // Keep the listener, service lock, control socket and launch environment
     // alive across switches. A disconnected worker cannot cancel this loop.
     'supervisor: loop {
         let mut connections = tokio::task::JoinSet::new();
         let (request, mut reply) = {
+            let monitor_version = backend.report.dsh_version.clone();
             let mut gateway = GatewayControl {
                 report: &mut backend.report,
                 state: &state,
@@ -373,9 +420,18 @@ pub async fn serve(state: State, binary: &Path, options: Options) -> Result<()> 
                 manual_address: &mut manual_address,
                 lan_port,
                 instance: &backend.instance,
+                listener: &listener,
+                tls: tls_probe,
             };
             let refresh = backend.proxy.refresh_cookie(&backend.launch);
-            let monitor = update::monitor(state.clone(), gateway.report.dsh_version.clone());
+            let monitor = async {
+                if crate::container::enabled() {
+                    // 镜像管理模式关闭启动与周期 npm 检查。
+                    std::future::pending::<()>().await;
+                } else {
+                    update::monitor(state.clone(), monitor_version).await;
+                }
+            };
             tokio::pin!(refresh, monitor);
             loop {
                 tokio::select! {
@@ -607,12 +663,33 @@ struct GatewayControl<'a> {
     base_urls: &'a [Url],
     manual_address: &'a mut Option<Url>,
     lan_port: Option<u16>,
+    listener: &'a TcpListener,
+    tls: Option<(&'a Path, &'a tokio_rustls::TlsAcceptor)>,
+}
+
+#[derive(Deserialize)]
+struct HealthReply {
+    ok: bool,
+    #[serde(default)]
+    error: Option<String>,
 }
 
 impl GatewayControl<'_> {
     async fn handle(&mut self, mut stream: UnixStream) -> Result<Control> {
         let mut command = Vec::new();
         (&mut stream).take(4096).read_to_end(&mut command).await?;
+        if command == b"health\n" {
+            let reply = match self.check_ready().await {
+                Ok(()) => serde_json::json!({ "ok": true }),
+                Err(error) => {
+                    let reason = format!("{error:#}");
+                    eprintln!("Health check failed: {reason}");
+                    serde_json::json!({ "ok": false, "error": reason })
+                }
+            };
+            stream.write_all(&serde_json::to_vec(&reply)?).await?;
+            return Ok(Control::Continue);
+        }
         if command == b"instance\n" {
             stream
                 .write_all(&serde_json::to_vec(&(self.instance, &self.report))?)
@@ -643,6 +720,24 @@ impl GatewayControl<'_> {
         } else {
             Control::Continue
         })
+    }
+
+    /// 就绪检查：通过真实网关监听器验证挑战响应，并用已建立的会话确认上游
+    /// DSH 首页；缺少任一项都不报告就绪。整个过程有时间上限且不需要外部令牌。
+    async fn check_ready(&self) -> Result<()> {
+        let origin = self
+            .report
+            .urls
+            .first()
+            .context("gateway has no advertised URL")
+            .and_then(|url| Url::parse(url).context("parse gateway advertised URL"))?;
+        time::timeout(
+            Duration::from_secs(8),
+            self.proxy.probe(self.listener, &origin, self.tls),
+        )
+        .await
+        .context("gateway health check timed out")??;
+        Ok(())
     }
 
     fn set_address(&mut self, value: &[u8]) -> Result<Option<String>> {

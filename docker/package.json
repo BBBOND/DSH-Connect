@@ -1,0 +1,9 @@
+{
+  "name": "dsh-connect-gateway-runtime",
+  "private": true,
+  "description": "Pinned DSH Web runtime installed into the DSH Connect gateway image",
+  "license": "MIT",
+  "dependencies": {
+    "@deepseek-ai/dsh": "0.3.0-rc.4"
+  }
+}

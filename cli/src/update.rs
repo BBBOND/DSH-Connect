@@ -137,6 +137,14 @@ pub struct UpdateContext {
 
 impl UpdateContext {
     pub fn for_running(state: &State, current: String, binary: &Path, instance: String) -> Self {
+        if crate::container::enabled() {
+            return Self {
+                current,
+                supported: false,
+                reason: Some(crate::container::REMOTE_UPDATE_UNSUPPORTED.to_owned()),
+                instance,
+            };
+        }
         let supported = supports_managed_update(state, binary);
         Self {
             current,
@@ -353,6 +361,10 @@ async fn fetch_published_versions() -> Result<Vec<Version>> {
 /// deliberately not logged: they keep the previous cache and never affect the
 /// proxy.
 pub async fn monitor(state: State, current: String) {
+    if crate::container::enabled() {
+        // 镜像管理模式不自动查询 npm，也不发布可用更新状态。
+        return;
+    }
     loop {
         if let Ok(current) = Version::parse(&current) {
             let result = fetch_published_versions().await;
@@ -363,6 +375,9 @@ pub async fn monitor(state: State, current: String) {
 }
 
 pub fn supports_managed_update(state: &State, binary: &Path) -> bool {
+    if crate::container::enabled() {
+        return false;
+    }
     if binary == Path::new("dsh") {
         return true;
     }
@@ -374,8 +389,32 @@ pub fn supports_managed_update(state: &State, binary: &Path) -> bool {
 }
 
 pub fn view(state: &State, current: &str, supported: bool, reason: Option<&str>) -> UpdateView {
+    view_for(state, current, supported, reason, crate::container::enabled())
+}
+
+/// `container == true` 时无论卷里残留什么任务或状态缓存，都报告镜像管理且不提供更新。
+pub fn view_for(
+    state: &State,
+    current: &str,
+    supported: bool,
+    reason: Option<&str>,
+    container: bool,
+) -> UpdateView {
     let version = Version::parse(current).ok();
     let channel = version.as_ref().map(Channel::of).unwrap_or(Channel::Other);
+    if container {
+        return UpdateView {
+            protocol: PROTOCOL,
+            supported: false,
+            current: current.to_owned(),
+            channel,
+            latest: None,
+            update_available: false,
+            checked_at: None,
+            job: None,
+            reason: Some(crate::container::REMOTE_UPDATE_UNSUPPORTED.to_owned()),
+        };
+    }
     let status = read_status(state).filter(|status| status.channel == channel);
     let latest = status
         .as_ref()
@@ -394,7 +433,11 @@ pub fn view(state: &State, current: &str, supported: bool, reason: Option<&str>)
         latest,
         update_available,
         checked_at: status.and_then(|status| status.checked_at),
-        job: read_job(state).map(public_job),
+        job: if supported {
+            read_job(state).map(public_job)
+        } else {
+            None
+        },
         reason: (!supported).then(|| reason.unwrap_or(UNSUPPORTED_REASON).to_owned()),
     }
 }
@@ -435,6 +478,11 @@ fn new_job_id() -> Result<String> {
 /// device token; target selection and concurrency checks live here so the
 /// HTTP layer only maps outcomes to status codes.
 pub async fn request_update(state: &State, context: &UpdateContext) -> UpdateOutcome {
+    if crate::container::enabled() {
+        return UpdateOutcome::Unsupported {
+            reason: crate::container::REMOTE_UPDATE_UNSUPPORTED.to_owned(),
+        };
+    }
     if !context.supported {
         return UpdateOutcome::Unsupported {
             reason: context
@@ -657,6 +705,11 @@ async fn run_worker_with_lock_wait(
     instance: &str,
     lock_wait: Duration,
 ) -> Result<()> {
+    ensure!(
+        !crate::container::enabled(),
+        "{}",
+        crate::container::RUNTIME_CHANGE_REJECTED
+    );
     // The lock belongs to the job, not to a particular worker invocation.
     // A second worker for the same job, or a worker launched while the
     // previous worker is still releasing its lock, must wait rather than

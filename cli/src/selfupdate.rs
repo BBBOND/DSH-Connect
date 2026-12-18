@@ -118,8 +118,20 @@ struct ApiAsset {
 pub async fn run(command: Command) -> Result<()> {
     match command {
         Command::Check { json } => report(check(json).await, json),
-        Command::Update { check: true, json } => report(check(json).await, json),
-        Command::Update { check: false, json } => report(update(json).await, json),
+        Command::Update { check: check_only, json } => {
+            // 镜像管理模式：在访问发布源或写盘前拒绝自更新；self check 仍可用。
+            if crate::container::enabled() {
+                return report(
+                    Err(anyhow::anyhow!(crate::container::SELF_UPDATE_REJECTED)),
+                    json,
+                );
+            }
+            if check_only {
+                report(check(json).await, json)
+            } else {
+                report(update(json).await, json)
+            }
+        }
     }
 }
 
@@ -153,6 +165,11 @@ async fn check(json: bool) -> Result<()> {
 }
 
 async fn update(json: bool) -> Result<()> {
+    ensure!(
+        !crate::container::enabled(),
+        "{}",
+        crate::container::SELF_UPDATE_REJECTED
+    );
     let release = latest_release().await?;
     let status = status(&current_version()?, &release);
     if !status.available {

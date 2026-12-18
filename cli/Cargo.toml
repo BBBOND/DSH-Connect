@@ -3,6 +3,10 @@ name = "dshctl"
 version = "0.6.18"
 edition = "2024"
 
+[features]
+# 发行镜像使用的构建模式：固定镜像内 DSH 运行时、拒绝运行时变更与自更新。
+container = []
+
 [dependencies]
 anyhow = "1"
 bytes = "1"

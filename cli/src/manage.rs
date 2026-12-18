@@ -121,7 +121,14 @@ pub(crate) fn runtime_binary(state: &State, version: &str) -> PathBuf {
 
 /// The binary `dshctl` should use: an explicitly requested `--dsh-bin` wins,
 /// then the runtime selected by `dshctl dsh install/update`, then `dsh` on PATH.
+///
+/// In container image mode the runtime is fixed inside the image; a saved
+/// `runtime.json` from a host volume is ignored, and an explicit override is
+/// only accepted when it points inside the image's fixed runtime root.
 pub fn effective_dsh_bin(explicit: Option<&Path>, state: &State) -> Result<PathBuf> {
+    if crate::container::enabled() {
+        return crate::container::dsh_bin(explicit);
+    }
     if let Some(explicit) = explicit {
         return Ok(explicit.to_path_buf());
     }
@@ -152,6 +159,11 @@ pub async fn latest_published() -> Result<Version> {
 /// holds a working binary for the same version. Existing runtimes and the
 /// global npm prefix are never touched while an install is in flight.
 pub async fn stage_runtime(state: &State, version: &Version) -> Result<PathBuf> {
+    ensure!(
+        !crate::container::enabled(),
+        "{}",
+        crate::container::RUNTIME_CHANGE_REJECTED
+    );
     let version_text = version.to_string();
     let runtimes = runtimes_dir(state);
     fs::DirBuilder::new()
@@ -207,6 +219,11 @@ pub async fn stage_runtime(state: &State, version: &Version) -> Result<PathBuf> 
 /// Make `version` the selected runtime for future starts without restarting
 /// anything. Used by `dshctl dsh install` once the service is known stopped.
 pub fn select_runtime(state: &State, version: &Version, binary: &Path) -> Result<()> {
+    ensure!(
+        !crate::container::enabled(),
+        "{}",
+        crate::container::RUNTIME_CHANGE_REJECTED
+    );
     state.save_active_dsh(Some(&ActiveDsh {
         version: version.to_string(),
         binary: binary.to_path_buf(),
@@ -221,6 +238,11 @@ pub async fn update(
     target: Option<Version>,
     remote: Option<(&str, &str)>,
 ) -> Result<UpdateReport> {
+    ensure!(
+        !crate::container::enabled(),
+        "{}",
+        crate::container::RUNTIME_CHANGE_REJECTED
+    );
     let _install = state
         .lock("dsh-install.lock", true)
         .context("another DSH install or update is already running")?;
