@@ -17,7 +17,11 @@ struct WorkspaceInteractionTests {
         #expect(reported == 1)
         #expect(delegate.suppressionCount == 1)
         #expect(WorkspaceWindowPolicy.mediaCaptureDecision(isMainWindow: false) == .deny)
-        #expect(WorkspaceWindowPolicy.inactiveHint == "请先切换为主窗后操作")
+        // The hint follows the process language: the CI simulator may run in English.
+        #expect(
+            WorkspaceWindowPolicy.inactiveHint == "请先切换为主窗后操作"
+                || WorkspaceWindowPolicy.inactiveHint == "Switch this workspace to the main window first."
+        )
     }
 
     @Test func inactiveWindowRejectsFileSelection() {
