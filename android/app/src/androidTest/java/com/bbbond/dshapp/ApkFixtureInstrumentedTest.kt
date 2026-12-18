@@ -1,7 +1,7 @@
 package com.bbbond.dshapp
 
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import com.bbbond.dshapp.update.ApkPreflight
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,7 +17,7 @@ import java.io.File
 class ApkFixtureInstrumentedTest {
     @Test
     fun realSignedApkFixturePassesInspectionAndPreflight() {
-        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val context = InstrumentationRegistry.getInstrumentation().context
         val fixture = File(context.cacheDir, "signed-release.apk")
         context.assets.open("update-fixtures/signed-release.apk").use { input ->
             fixture.outputStream().use { output -> input.copyTo(output) }

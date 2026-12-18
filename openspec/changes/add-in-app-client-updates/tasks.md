@@ -10,7 +10,7 @@
 ## 2. Android GitHub APK 更新
 
 - [x] 2.1 迁移安装来源权限到适用的发行变体，增加独立 FileProvider 路径及 APK 包名、签名、版本码、ABI、最低系统的预检。验证 debug/商店配置、错包名、签名不符、降级候选和不兼容设备均不会进入安装。
-  - 完成：`REQUEST_INSTALL_PACKAGES` 与 `InstallResultReceiver` 仅声明在 `src/release/AndroidManifest.xml`；`-PdshUpdateChannel=store` 通过 sourceSets 切换到 `src/release-store/AndroidManifest.xml`，合并 manifest 不含权限/接收器/provider/APK 查询项，debug 合并 manifest 也不含；更新专用 FileProvider 已移除（`update-apk/` 只存最终文件、`update-tmp/` 存临时文件），`ApkPreflightTest` 覆盖包名、split、debug/testOnly、多签名/轮换谱系、ABI、minSdk、versionName、versionCode、跨渠道；`ReleaseMetadataTest`/真实签名 APK fixture（JVM 结构测试 + instrumented `ApkFixtureInstrumentedTest`）与本地 store/github/debug 合并 manifest 校验通过；CI 已断言 store/debug 清单。
+  - 完成：`REQUEST_INSTALL_PACKAGES` 与 `InstallResultReceiver` 仅声明在 `src/release/AndroidManifest.xml`；`-PdshUpdateChannel=store` 通过 sourceSets 切换到 `src/release-store/AndroidManifest.xml`，合并 manifest 不含权限/接收器/provider/APK 查询项，debug 合并 manifest 也不含；更新专用 FileProvider 已移除（`update-apk/` 只存最终文件、`update-tmp/` 存临时文件），`ApkPreflightTest` 覆盖包名、split、debug/testOnly、多签名/轮换谱系、ABI、minSdk、versionName、versionCode、跨渠道；两处真实签名 APK fixture 均已纳入 Git。干净 Git 快照中 Android 368 项单测全部通过（含 `SignedApkFixtureTest`），debug 与仪器测试 APK 均构建成功。已核对仪器测试 APK 内的 fixture 与 JVM fixture 字节一致。`ApkFixtureInstrumentedTest` 已编译，尚未在设备上运行。此前本地 store/github/debug 合并 manifest 校验通过，CI 已断言 store/debug 清单。
 - [ ] 2.2 接通 `PackageInstaller`、安装来源授权和状态回调，验证系统确认、拒绝、取消、设备管理员限制与进程被系统替换后的状态对账。只在受测的必要情况下启用 FileProvider Intent 兜底，并验证 URI 权限范围与回收。
   - 代码已实现并收敛：仅 `PackageInstaller.Session` 主路径，已移除无法可靠识别系统安装器的 `ACTION_VIEW`/FileProvider 兜底与 URI 授权；接收器校验 action + 双 session 绑定，确认 Intent 只允许系统安装器/权限控制器包；失败/取消持久化 `failed`/`cancelled` phase 与原因，reconcile 串行化/generation 防覆盖，取消可重试安装，悬挂会话 30 分钟后 abandon；`InstallResultPolicy`/`UpdateStatePolicyTest`/`InstallResultReceiverTest`/`UpdatePendingStoreTest` 覆盖状态机、并发恢复、session/Intent 绑定与 TTL/路径校验；系统确认/拒绝/策略阻止/进程替换的真机或模拟器端到端未在本机执行，保留未勾。
 - [ ] 2.3 在最低支持 API 和一台当前 Android 真机用相同测试签名覆盖安装，验证原连接、凭据和偏好可读。补发行 APK 签名及版本码校验说明、安装取消和失败的用户指引。
@@ -37,4 +37,4 @@
 ## 5. 系统回归
 
 - [ ] 5.1 使用同一份预发行候选逐端验证更新、手工回落、中文与英文错误提示，以及已有 DSH 工作区和令牌状态。复跑 CLI 自更新、桌面自动检查节流和 Linux 手工入口的测试。
-  - 集成后已复跑 `openspec validate --all --strict`（22 passed）、CLI 56 tests（默认与 --features container）、update_runtime.py/update_gateway.py、桌面 60 tests（含自动检查节流、Linux 手工渠道与错误文案）、Android 368 tests + debug/store manifest 断言、iOS 228 tests；同一份预发行候选的逐端真机安装与中文/英文实机提示未执行，保留未勾。
+  - 集成后已复跑 `openspec validate --all --strict`（22 passed）、CLI 56 tests（默认与 --features container）、update_runtime.py/update_gateway.py、桌面 60 tests（含自动检查节流、Linux 手工渠道与错误文案）、Android 从干净 Git 快照重跑 368 项单测（368 通过、0 失败），debug 构建与仪器测试编译、打包通过，此前 debug/store manifest 断言通过、iOS 228 tests；同一份预发行候选的逐端真机安装与中文/英文实机提示未执行，保留未勾。

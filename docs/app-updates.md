@@ -152,11 +152,17 @@ iOS 不能由应用自行下载 IPA 并覆盖已安装应用。应用只根据�
 
 ```sh
 cargo test --locked --manifest-path cli/Cargo.toml
-cargo test --locked --manifest-path desktop/Cargo.toml
+LIBCLANG_PATH="$(dirname "$(xcrun --find clang)")/../lib" \
+  cargo test --locked --manifest-path desktop/Cargo.toml
 android/gradlew -p android :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
 android/gradlew -p android -PdshUpdateChannel=store :app:generateReleaseBuildConfig :app:processReleaseManifest
+```
+
+桌面测试命令使用当前 Xcode 的 `libclang`。在 macOS 上运行 iOS 测试时，先用 `xcrun simctl list devices available` 选择本机可用的 iPhone 模拟器，替换下方的 `<SIMULATOR_UDID>`。
+
+```sh
 (cd ios && xcodegen generate && xcodebuild -project DSHApp.xcodeproj -scheme DSHApp \
-  -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:DSHAppTests test)
+  -destination 'platform=iOS Simulator,id=<SIMULATOR_UDID>' -only-testing:DSHAppTests test)
 ```
 
 真机覆盖升级、Developer ID 公证产物、真实 DSH Docker 运行等需要对应设备或发行凭据的验收项，在 `openspec/changes/*/tasks.md` 中保留未勾并注明原因。

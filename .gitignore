@@ -61,6 +61,8 @@ android/keystore.properties
 dist/
 android/dist/
 *.apk
+!android/app/src/test/resources/update-fixtures/signed-release.apk
+!android/app/src/androidTest/assets/update-fixtures/signed-release.apk
 *.dmg
 *.xcarchive/
 *.xcresult/
