@@ -26,17 +26,24 @@ use crate::appearance::Accent;
 use crate::locale::{Language, Preference};
 
 const APP_NAME: &str = "DSH Connect";
+const STATE_POLL_INTERVAL: Duration = Duration::from_secs(2);
 
 actions!(dsh_desktop, [CloseWindow, RefreshWorkspace]);
 #[cfg(target_os = "macos")]
 actions!(dsh_desktop, [QuitDesktop, Cut, Copy, Paste, SelectAll]);
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 struct Service {
     listen: SocketAddr,
     upstream: Option<SocketAddr>,
     urls: Vec<String>,
     dsh_version: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct StateProbe {
+    service: Option<Service>,
+    installed: Option<String>,
 }
 
 impl Service {
@@ -162,8 +169,106 @@ impl Home {
             }
         })
         .detach();
+        state.start_state_watch(cx);
         state.run(Work::Refresh, cx);
         state
+    }
+
+    /// Watch for changes made outside this window (for example a remote update
+    /// restarting the gateway). Poll only the lightweight service/version
+    /// probe; a full snapshot is run only when that fingerprint changed.
+    fn start_state_watch(&self, cx: &mut Context<Self>) {
+        let clock = cx.background_executor().clone();
+        cx.spawn(async move |home, cx| {
+            loop {
+                clock.timer(STATE_POLL_INTERVAL).await;
+
+                let current = home.update(cx, |home, _| {
+                    if home.busy.is_some() || home.editing_dialog {
+                        return None;
+                    }
+                    Some(StateProbe {
+                        service: home.service.clone(),
+                        installed: home.installed.clone(),
+                    })
+                });
+                let Ok(current) = current else { break };
+                let Some(current) = current else { continue };
+
+                let probe = clock.spawn(async { probe_state() }).await;
+                let Ok(probe) = probe else { continue };
+                if !state_probe_changed(&current, &probe) {
+                    continue;
+                }
+
+                match home.update(cx, |home, _| home.busy.is_none() && !home.editing_dialog) {
+                    Ok(true) => {}
+                    Ok(false) => continue,
+                    Err(_) => break,
+                }
+
+                let snapshot = clock.spawn(async { snapshot(None) }).await;
+                let Ok(Change::State {
+                    service,
+                    installed,
+                    external_address,
+                    saved_listener,
+                    error: _,
+                }) = snapshot
+                else {
+                    continue;
+                };
+
+                let applied = home.update(cx, |home, cx| {
+                    if home.busy.is_some() || home.editing_dialog {
+                        return false;
+                    }
+                    // A manual action may have refreshed the window while the
+                    // snapshot was running. Never overwrite newer UI state.
+                    let unchanged = StateProbe {
+                        service: home.service.clone(),
+                        installed: home.installed.clone(),
+                    };
+                    if unchanged != current {
+                        return false;
+                    }
+                    // The snapshot treats a failed `dsh version` or
+                    // `gateway listen` query as absent. For a silent refresh,
+                    // keep the last displayed value instead of blanking it.
+                    let installed = installed.or_else(|| home.installed.clone());
+                    let saved_listener = saved_listener.or(home.saved_listener);
+                    home.apply_state(service, installed, external_address, saved_listener);
+                    cx.notify();
+                    true
+                });
+                if applied.is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+    }
+
+    fn apply_state(
+        &mut self,
+        service: Option<Service>,
+        installed: Option<String>,
+        external_address: Option<String>,
+        saved_listener: Option<SocketAddr>,
+    ) {
+        if service.is_none() {
+            self.pairing = Pairing::Hidden;
+        } else if let Pairing::Showing(code) = &self.pairing
+            && !service.as_ref().is_some_and(|service| {
+                service.supports_phone_pairing() && service.urls.contains(&code.address)
+            })
+        {
+            self.pairing = Pairing::ChooseAddress;
+        }
+        self.service = service;
+        self.installed = installed;
+        self.external_address = external_address;
+        self.saved_listener = saved_listener;
     }
 
     #[cfg(target_os = "macos")]
@@ -303,20 +408,7 @@ impl Home {
                         saved_listener,
                         error,
                     }) => {
-                        if service.is_none() {
-                            home.pairing = Pairing::Hidden;
-                        } else if let Pairing::Showing(code) = &home.pairing
-                            && !service.as_ref().is_some_and(|service| {
-                                service.supports_phone_pairing()
-                                    && service.urls.contains(&code.address)
-                            })
-                        {
-                            home.pairing = Pairing::ChooseAddress;
-                        }
-                        home.service = service;
-                        home.installed = installed;
-                        home.external_address = external_address;
-                        home.saved_listener = saved_listener;
+                        home.apply_state(service, installed, external_address, saved_listener);
                         home.message = error.map(|error| {
                             format!(
                                 "{} {error}",
@@ -604,9 +696,33 @@ fn current_service() -> Result<Option<Service>> {
     Ok(serde_json::from_str(&cli(&["status", "--json"])?)?)
 }
 
+fn query_installed_version() -> Result<String> {
+    cli(&["dsh", "version"])
+}
+
+fn installed_version() -> Option<String> {
+    query_installed_version().ok()
+}
+
+/// The cheap part of a refresh: two queries instead of the full four-command
+/// snapshot. The full snapshot (including addresses and listener settings) is
+/// only fetched when this probe differs from what the window displays.
+fn probe_state() -> Result<StateProbe> {
+    let service = current_service()?;
+    let installed = query_installed_version()?;
+    Ok(StateProbe {
+        service,
+        installed: Some(installed),
+    })
+}
+
+fn state_probe_changed(current: &StateProbe, seen: &StateProbe) -> bool {
+    current != seen
+}
+
 fn snapshot(error: Option<String>) -> Result<Change> {
     let service = current_service()?;
-    let installed = cli(&["dsh", "version"]).ok();
+    let installed = installed_version();
     let external_address = serde_json::from_str(&cli(&["gateway", "address"])?)?;
     let saved_listener = cli(&["gateway", "listen"])
         .ok()
@@ -1076,4 +1192,62 @@ fn main() -> Result<()> {
     }
     application();
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn service(version: &str, listen: &str) -> Service {
+        Service {
+            listen: listen.parse().unwrap(),
+            upstream: Some("127.0.0.1:9000".parse().unwrap()),
+            urls: vec![format!("http://{listen}/")],
+            dsh_version: version.to_owned(),
+        }
+    }
+
+    fn probe(version: &str, installed: Option<&str>) -> StateProbe {
+        StateProbe {
+            service: Some(service(version, "127.0.0.1:8048")),
+            installed: installed.map(str::to_owned),
+        }
+    }
+
+    #[test]
+    fn probe_is_unchanged_when_running_and_installed_versions_match() {
+        let current = probe("0.3.0-rc.3", Some("0.3.0-rc.3"));
+        assert!(!state_probe_changed(&current, &current.clone()));
+    }
+
+    #[test]
+    fn probe_detects_installed_or_running_version_changes() {
+        let current = probe("0.3.0-rc.3", Some("0.3.0-rc.3"));
+        assert!(state_probe_changed(
+            &current,
+            &probe("0.3.0-rc.3", Some("0.3.0-rc.4"))
+        ));
+        assert!(state_probe_changed(
+            &current,
+            &probe("0.3.0-rc.4", Some("0.3.0-rc.3"))
+        ));
+        assert!(state_probe_changed(&current, &probe("0.3.0-rc.3", None)));
+    }
+
+    #[test]
+    fn probe_detects_service_presence_and_listener_changes() {
+        let current = probe("0.3.0-rc.3", Some("0.3.0-rc.3"));
+        let stopped = StateProbe {
+            service: None,
+            installed: Some("0.3.0-rc.3".to_owned()),
+        };
+        assert!(state_probe_changed(&current, &stopped));
+        assert!(state_probe_changed(&stopped, &current));
+
+        let moved = StateProbe {
+            service: Some(service("0.3.0-rc.3", "127.0.0.1:9048")),
+            installed: Some("0.3.0-rc.3".to_owned()),
+        };
+        assert!(state_probe_changed(&current, &moved));
+    }
 }
