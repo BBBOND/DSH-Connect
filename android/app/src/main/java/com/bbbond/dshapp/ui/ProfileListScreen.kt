@@ -7,6 +7,7 @@ import com.bbbond.dshapp.localization.AppStrings
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -38,6 +39,8 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
@@ -51,6 +54,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawBehind
@@ -69,6 +73,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -76,9 +82,19 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bbbond.dshapp.model.ConnectionMode
 import com.bbbond.dshapp.model.ConnectionProfile
+import com.bbbond.dshapp.token.displayName
 import com.bbbond.dshapp.model.ProfileStatus
+import com.bbbond.dshapp.remoteupdate.RemoteUpdateEvent
+import com.bbbond.dshapp.remoteupdate.RemoteUpdateState
+import com.bbbond.dshapp.remoteupdate.RemoteUpdateViewModel
 import com.bbbond.dshapp.store.MigrationIssue
 import com.bbbond.dshapp.store.ProfileRepository
 import com.bbbond.dshapp.store.ScannedConnectionResult
@@ -125,16 +141,55 @@ fun ProfileListScreen(
     onEdit: (String) -> Unit,
     onOpen: (String) -> Unit,
     onSettings: () -> Unit = {},
+    homeVisible: Boolean = true,
+    /** 分屏阵列运行中的窗口数；>0 时列表顶部显示「分屏运行中 · N 个工作区」状态条。 */
+    splitRunningCount: Int = 0,
+    onReturnToSplit: () -> Unit = {},
+    onAddToSplit: (ConnectionProfile) -> Unit = {},
+    /** 清理了某个连接的登录态：阵列里仍持有该连接的窗口（可能隐藏）需要被丢弃，避免旧页面复活。 */
+    onSessionCleared: (String) -> Unit = {},
+    /** 远程更新完成提示里的可选“重新加载工作区”：只由用户点击触发，不自动强刷。 */
+    onReloadWorkspace: ((String) -> Unit)? = null,
+    gridState: androidx.compose.foundation.lazy.LazyListState =
+        androidx.compose.foundation.lazy.rememberLazyListState(),
+    sidebarState: androidx.compose.foundation.lazy.LazyListState =
+        androidx.compose.foundation.lazy.rememberLazyListState(),
 ) {
     val resources = LocalResources.current
     val context = LocalContext.current
     val repo = remember { ProfileRepository.get(context) }
     val state by repo.state.collectAsState()
+    // 远程更新状态挂在 Activity 级 ViewModel 上：旋转/折叠/进出工作区不丢，重组/滚动不重复请求。
+    // 首页既可能在 NavHost 的列表路由里，也可能在分屏主窗里；两处都固定取 Activity 的同一个实例。
+    val remoteUpdateOwner: ViewModelStoreOwner =
+        (context as? ComponentActivity) ?: checkNotNull(LocalViewModelStoreOwner.current) {
+            "ProfileListScreen needs a ViewModelStoreOwner"
+        }
+    val remoteUpdates: RemoteUpdateViewModel = viewModel(viewModelStoreOwner = remoteUpdateOwner)
+    val remoteRecords by remoteUpdates.records.collectAsState()
+    val remoteNotices by remoteUpdates.notices.collectAsState()
+    val reloadWorkspace by rememberUpdatedState(onReloadWorkspace)
+    val uiSettings by remember(context) {
+        UiPreferences.settings(context.applicationContext)
+    }.collectAsState(initial = null)
+    val canToggleAddresses = uiSettings?.hideConnectionAddresses == true
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    var revealAddresses by remember(homeVisible, canToggleAddresses, lifecycle) { mutableStateOf(false) }
+    DisposableEffect(lifecycle, homeVisible, canToggleAddresses) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) revealAddresses = false
+        }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+    // No address (including a legacy host-derived title) while DataStore loads.
+    val hideAddresses = uiSettings == null || (canToggleAddresses && !revealAddresses)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     // 只保存连接 id：即使进程/配置重建，确认对话框也能按最新数据重新解析，不会保存过期快照。
     var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingClearSessionId by rememberSaveable { mutableStateOf<String?>(null) }
+    var pendingUpdateId by rememberSaveable { mutableStateOf<String?>(null) }
     var migrationIssue by remember { mutableStateOf<MigrationIssue?>(repo.lastMigrationIssue) }
     val fold = rememberFoldInfo()
     val foldSpan = rememberHomeFoldSpan(fold)
@@ -144,10 +199,29 @@ fun ProfileListScreen(
     }
     // 双栏选中项跨旋转/进程重建保留；默认连接作为初始选中。
     var selectedProfileId by rememberSaveable { mutableStateOf<String?>(null) }
-    val gridState = rememberLazyListState()
-    val sidebarState = rememberLazyListState()
+    // gridState/sidebarState 由调用方注入（RootNav 作用域），跨工作区进出保留。
     val orderedProfiles = state.orderedProfiles
     val profileIds = state.profiles.map { it.id }
+
+    // RootNav 管理前台生命周期，Activity 级 ViewModel 观察连接快照。
+    LaunchedEffect(remoteUpdates, resources) {
+        remoteUpdates.events.collect { event ->
+            when (event) {
+                is RemoteUpdateEvent.Started -> {
+                    // 确认后一旦 POST 被接受/采用已有任务：立即 Snackbar 反馈；持续进度由横幅承担。
+                    val message = if (!event.targetVersion.isNullOrBlank()) {
+                        resources.getString(R.string.remote_update_started_s, event.targetVersion)
+                    } else {
+                        resources.getString(R.string.remote_update_started)
+                    }
+                    snackbar.showSnackbar(message = message, duration = SnackbarDuration.Short)
+                }
+                // 完成/失败的持久提示由 notices 横幅负责（重组/后台回来仍在），
+                // 这里不再用一次性 Snackbar 重复弹同一条完成消息。
+                is RemoteUpdateEvent.Completed -> Unit
+            }
+        }
+    }
     LaunchedEffect(profileIds, state.defaultProfileId) {
         val current = selectedProfileId
         if (current == null || profileIds.none { it == current }) {
@@ -229,6 +303,24 @@ fun ProfileListScreen(
                             style = SType.AppBarTitle.copy(fontSize = 32.sp),
                             modifier = Modifier.weight(1f).semantics { heading() },
                         )
+                        if (canToggleAddresses) {
+                            SBarIcon(
+                                contentDescription = stringResource(
+                                    if (hideAddresses) R.string.profile_list_screen_show_connection_addresses
+                                    else R.string.profile_list_screen_hide_connection_addresses,
+                                ),
+                                onClick = { revealAddresses = !revealAddresses },
+                                modifier = Modifier.testTag("toggle_connection_addresses"),
+                            ) {
+                                Icon(
+                                    if (hideAddresses) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                    contentDescription = null,
+                                    tint = SColor.TextBody,
+                                    modifier = Modifier.size(22.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(6.dp))
+                        }
                         SBarIcon(contentDescription = stringResource(R.string.add_connection), onClick = onAdd,
                             modifier = Modifier.testTag("add_connection_toolbar"),
                             onLongClick = ::beginScan, onLongClickLabel = stringResource(R.string.scan_add_connection)) {
@@ -240,10 +332,27 @@ fun ProfileListScreen(
                         }
                     }
                 }
+                if (splitRunningCount > 0) {
+                    SplitRunningBar(count = splitRunningCount, onClick = onReturnToSplit)
+                }
+                // 持久更新提示：普通列表与分屏主窗共用此入口；在滚动区域之外，不会被滚动/菜单遮挡，
+                // 也占据自身布局高度而不覆盖已有按钮。
+                RemoteUpdateBannerHost(
+                    profiles = orderedProfiles,
+                    records = remoteRecords,
+                    notices = remoteNotices,
+                    onReloadWorkspace = reloadWorkspace,
+                    onRetryUpdate = { pendingUpdateId = it },
+                    onDismissNotice = { remoteUpdates.dismissNotice(it) },
+                )
                 Box(Modifier.weight(1f)) {
                     if (layout.isDualPane) {
                         ConnectionHomeDualPane(
                             layout = layout,
+                            hideAddresses = hideAddresses,
+                            showAddressToggle = canToggleAddresses,
+                            addressesHidden = hideAddresses,
+                            onToggleAddresses = { revealAddresses = !revealAddresses },
                             profiles = orderedProfiles,
                             defaultProfileId = state.defaultProfileId,
                             selectedProfileId = selectedProfileId,
@@ -271,6 +380,7 @@ fun ProfileListScreen(
                             onSettings = onSettings,
                             onAdd = onAdd,
                             onScan = ::beginScan,
+                            onAddToSplit = onAddToSplit,
                         )
                     } else {
                         // 通栏列表：与 iOS 一致的品牌方牌、分组边框与独立更多入口。
@@ -313,6 +423,7 @@ fun ProfileListScreen(
                                     if (hasDefault && index == 1) ConnectionListSectionTitle(stringResource(R.string.saved_connections_title))
                                     ConnectionRow(
                                         profile = profile,
+                                        hideAddresses = hideAddresses,
                                         featured = state.defaultProfileId == profile.id,
                                         isDefault = state.defaultProfileId == profile.id,
                                         isFirst = index == 0 || (hasDefault && index == 1),
@@ -332,6 +443,9 @@ fun ProfileListScreen(
                                         },
                                         onClearSession = { pendingClearSessionId = profile.id },
                                         onDelete = { pendingDeleteId = profile.id },
+                                        onAddToSplit = { onAddToSplit(profile) },
+                                        updateState = remoteRecords[profile.id]?.state ?: RemoteUpdateState.Unknown,
+                                        onRequestUpdate = { pendingUpdateId = profile.id },
                                     )
                                 }
                             }
@@ -360,7 +474,7 @@ fun ProfileListScreen(
         } else {
             SDialog(
                 title = resources.getString(R.string.profile_list_screen_clear_this_connection_s_session),
-                body = resources.getString(R.string.profile_list_screen_only_the_independent_webview_profile_for_s, target.name) +
+                body = resources.getString(R.string.profile_list_screen_only_the_independent_webview_profile_for_s, target.displayName(true)) +
                     resources.getString(R.string.profile_list_screen_other_connections_are_unaffected_the_connection_settings),
                 confirmText = resources.getString(R.string.profile_list_screen_clear),
                 dismissText = resources.getString(R.string.bind_screen_cancel),
@@ -368,9 +482,10 @@ fun ProfileListScreen(
                 onConfirm = {
                     pendingClearSessionId = null
                     val cleared = WebViewSessions.clearProfile(context, target.id, target.baseUrl)
+                    if (cleared) onSessionCleared(target.id)
                     scope.launch {
                         snackbar.showSnackbar(
-                            if (cleared) resources.getString(R.string.profile_list_screen_cleared_the_session_for_s_connection_settings, target.name)
+                            if (cleared) resources.getString(R.string.profile_list_screen_cleared_the_session_for_s_connection_settings, target.displayName(true))
                             else resources.getString(R.string.profile_list_screen_could_not_clear_this_connection_s_web),
                         )
                     }
@@ -384,7 +499,7 @@ fun ProfileListScreen(
     pendingDelete?.let { target ->
         SDialog(
             title = resources.getString(R.string.profile_list_screen_delete_connection),
-            body = resources.getString(R.string.profile_list_screen_only_the_settings_and_locally_saved_credentials, target.name) +
+            body = resources.getString(R.string.profile_list_screen_only_the_settings_and_locally_saved_credentials, target.displayName(true)) +
                 if (multiProfile) {
                     resources.getString(R.string.profile_list_screen_this_device_supports_independent_webview_profiles_this)
                 } else {
@@ -404,14 +519,53 @@ fun ProfileListScreen(
                             when {
                                 !multiProfile ->
                                     resources.getString(R.string.profile_list_screen_connection_deleted_shared_web_data_was_kept)
-                                cleared -> resources.getString(R.string.profile_list_screen_deleted_s_and_its_independent_webview_data, target.name)
-                                else -> resources.getString(R.string.profile_list_screen_deleted_the_settings_for_s_but_some, target.name)
+                                cleared -> resources.getString(R.string.profile_list_screen_deleted_s_and_its_independent_webview_data, target.displayName(true))
+                                else -> resources.getString(R.string.profile_list_screen_deleted_the_settings_for_s_but_some, target.displayName(true))
                             },
                         )
                     }
                 }
             },
             onDismiss = { pendingDeleteId = null },
+        )
+    }
+
+    // 远程 DSH 更新确认：只有 Available / Failed（重试）可弹；状态被别处刷新后自动收起。
+    val pendingUpdateProfile = state.profiles.firstOrNull { it.id == pendingUpdateId }
+    val pendingUpdateState = pendingUpdateId?.let { remoteRecords[it]?.state }
+    val pendingUpdateEligible = pendingUpdateProfile != null &&
+        (pendingUpdateState is RemoteUpdateState.Available || pendingUpdateState is RemoteUpdateState.Failed)
+    LaunchedEffect(pendingUpdateId, pendingUpdateProfile, pendingUpdateState) {
+        if (pendingUpdateId != null && !pendingUpdateEligible) pendingUpdateId = null
+    }
+    if (pendingUpdateEligible) {
+        val targetVersion = pendingUpdateState.latestVersion
+        val currentVersion = pendingUpdateState.currentVersion
+        val versionLine = when {
+            !targetVersion.isNullOrBlank() && !currentVersion.isNullOrBlank() ->
+                resources.getString(R.string.remote_update_confirm_target_current_s_s, targetVersion, currentVersion)
+            !targetVersion.isNullOrBlank() ->
+                resources.getString(R.string.remote_update_confirm_target_s, targetVersion)
+            !currentVersion.isNullOrBlank() ->
+                resources.getString(R.string.remote_update_menu_current_s, currentVersion)
+            else -> null
+        }
+        SDialog(
+            title = resources.getString(R.string.remote_update_confirm_title),
+            body = buildString {
+                append(resources.getString(R.string.remote_update_confirm_body))
+                if (versionLine != null) append('\n').append(versionLine)
+            },
+            confirmText = resources.getString(R.string.remote_update_confirm_action),
+            dismissText = resources.getString(R.string.bind_screen_cancel),
+            onConfirm = {
+                val id = pendingUpdateId
+                pendingUpdateId = null
+                if (id != null) remoteUpdates.triggerUpdate(id)
+            },
+            onDismiss = { pendingUpdateId = null },
+            confirmTag = "remote_update_confirm",
+            dismissTag = "remote_update_cancel",
         )
     }
 }
@@ -435,6 +589,7 @@ private fun Modifier.homeContentInsets(plan: HomeLayoutPlan): Modifier {
 @Composable
 fun ConnectionHomeDualPane(
     layout: HomeLayoutPlan,
+    hideAddresses: Boolean = false,
     profiles: List<ConnectionProfile>,
     defaultProfileId: String?,
     selectedProfileId: String?,
@@ -453,7 +608,11 @@ fun ConnectionHomeDualPane(
     onSettings: () -> Unit = {},
     onAdd: () -> Unit = {},
     onScan: (() -> Unit)? = null,
+    onAddToSplit: (ConnectionProfile) -> Unit = {},
     sidebarState: LazyListState = rememberLazyListState(),
+    showAddressToggle: Boolean = false,
+    addressesHidden: Boolean = true,
+    onToggleAddresses: () -> Unit = {},
 ) {
     val resources = LocalResources.current
     Row(
@@ -484,6 +643,23 @@ fun ConnectionHomeDualPane(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
+                    if (showAddressToggle) {
+                        SBarIcon(
+                            contentDescription = resources.getString(
+                                if (addressesHidden) R.string.profile_list_screen_show_connection_addresses
+                                else R.string.profile_list_screen_hide_connection_addresses,
+                            ),
+                            onClick = onToggleAddresses,
+                            modifier = Modifier.testTag("toggle_connection_addresses_sidebar"),
+                        ) {
+                            Icon(
+                                if (addressesHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                contentDescription = null,
+                                tint = SColor.TextTitle,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                    }
                     SBarIcon(contentDescription = resources.getString(R.string.add_connection), onClick = onAdd,
                         modifier = Modifier.testTag("add_connection_sidebar"),
                         onLongClick = onScan, onLongClickLabel = stringResource(R.string.scan_add_connection)) {
@@ -520,6 +696,7 @@ fun ConnectionHomeDualPane(
                 listItems(profiles, key = { it.id }) { profile ->
                     ConnectionSidebarRow(
                         profile = profile,
+                        hideAddresses = hideAddresses,
                         isDefault = defaultProfileId == profile.id,
                         isSelected = selectedProfileId == profile.id,
                         onClick = { onSelect(profile.id) },
@@ -559,6 +736,7 @@ fun ConnectionHomeDualPane(
                 } else {
                     ConnectionDetailContent(
                         profile = selected,
+                        hideAddresses = hideAddresses,
                         isDefault = defaultProfileId == selected.id,
                         onOpen = { onOpen(selected.id) },
                         onEdit = { onEdit(selected.id) },
@@ -567,6 +745,7 @@ fun ConnectionHomeDualPane(
                         onSetDefault = { onSetDefault(selected) },
                         onClearSession = { onClearSession(selected) },
                         onDelete = { onDelete(selected) },
+                        onAddToSplit = { onAddToSplit(selected) },
                     )
                 }
             }
@@ -592,9 +771,43 @@ private fun MigrationNoticeCardHost(
     isolationNotice?.let { SNotice(it) }
 }
 
+/**
+ * 连接地址显示：隐私开关开启时只画经过模糊处理的占位圆点，绝不把真实 URL 放进界面树或无障碍描述。
+ * 真实地址仍保留在编辑页与「复制地址」动作中。
+ */
+@Composable
+private fun ConnectionAddressText(
+    profile: ConnectionProfile,
+    hideAddresses: Boolean,
+    style: androidx.compose.ui.text.TextStyle,
+    maxLines: Int,
+    overflow: TextOverflow,
+) {
+    val resources = LocalResources.current
+    if (hideAddresses) {
+        Text(
+            text = resources.getString(R.string.profile_list_screen_connection_address_mask),
+            style = style,
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+            modifier = Modifier
+                .blur(2.5.dp)
+                .clearAndSetSemantics { contentDescription = resources.getString(R.string.profile_list_screen_connection_address_hidden) },
+        )
+    } else {
+        Text(
+            text = UrlNormalizer.displayAddress(profile.baseUrl) ?: resources.getString(R.string.profile_list_screen_invalid_address_edit_this_connection),
+            style = style,
+            maxLines = maxLines,
+            overflow = overflow,
+        )
+    }
+}
+
 @Composable
 private fun ConnectionSidebarRow(
     profile: ConnectionProfile,
+    hideAddresses: Boolean = false,
     isDefault: Boolean,
     isSelected: Boolean,
     onClick: () -> Unit,
@@ -632,7 +845,7 @@ private fun ConnectionSidebarRow(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        profile.name,
+                        profile.displayName(hideAddresses),
                         style = SType.RowTitle.copy(
                             fontSize = 15.sp,
                             color = SColor.TextBody,
@@ -652,8 +865,9 @@ private fun ConnectionSidebarRow(
                         )
                     }
                 }
-                Text(
-                    UrlNormalizer.displayAddress(profile.baseUrl) ?: resources.getString(R.string.profile_list_screen_invalid_address_edit_this_connection),
+                ConnectionAddressText(
+                    profile = profile,
+                    hideAddresses = hideAddresses,
                     style = SType.Hint.copy(
                         fontSize = 11.sp,
                         color = SColor.TextSubtitle,
@@ -675,6 +889,7 @@ private fun ConnectionSidebarRow(
 @Composable
 private fun ConnectionDetailContent(
     profile: ConnectionProfile,
+    hideAddresses: Boolean = false,
     isDefault: Boolean,
     onOpen: () -> Unit,
     onEdit: () -> Unit,
@@ -683,6 +898,7 @@ private fun ConnectionDetailContent(
     onSetDefault: () -> Unit,
     onClearSession: () -> Unit,
     onDelete: () -> Unit,
+    onAddToSplit: () -> Unit,
 ) {
     val resources = LocalResources.current
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -696,7 +912,7 @@ private fun ConnectionDetailContent(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        profile.name,
+                        profile.displayName(hideAddresses),
                         style = androidx.compose.ui.text.TextStyle(
                             fontSize = 20.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
@@ -720,8 +936,9 @@ private fun ConnectionDetailContent(
                 Icon(Icons.Default.ContentCopy, contentDescription = null, tint = SColor.TextTitle, modifier = Modifier.size(20.dp))
             }
         }
-        Text(
-            UrlNormalizer.displayAddress(profile.baseUrl) ?: resources.getString(R.string.profile_list_screen_invalid_address_edit_this_connection),
+        ConnectionAddressText(
+            profile = profile,
+            hideAddresses = hideAddresses,
             style = SType.RowSubtitle.copy(fontSize = 13.sp),
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -743,6 +960,12 @@ private fun ConnectionDetailContent(
             label = if (isDefault) resources.getString(R.string.profile_list_screen_remove_default) else resources.getString(R.string.profile_list_screen_set_as_default),
             tint = SColor.TextBody,
             onClick = onSetDefault,
+        )
+        DetailAction(
+            tag = "detail_add_split",
+            label = resources.getString(R.string.workspace_split_add_to_split),
+            tint = SColor.TextBody,
+            onClick = onAddToSplit,
         )
         DetailAction(
             tag = "detail_favorite",
@@ -812,6 +1035,7 @@ internal fun EmptyConnectionsCard() {
 @Composable
 internal fun ConnectionRow(
     profile: ConnectionProfile,
+    hideAddresses: Boolean = false,
     isDefault: Boolean,
     isFirst: Boolean,
     isLast: Boolean,
@@ -823,9 +1047,16 @@ internal fun ConnectionRow(
     onClearSession: () -> Unit,
     onDelete: () -> Unit,
     featured: Boolean = false,
+    onAddToSplit: (() -> Unit)? = null,
+    updateState: RemoteUpdateState = RemoteUpdateState.Unknown,
+    onRequestUpdate: () -> Unit = {},
 ) {
     val resources = LocalResources.current
     var menuOpen by rememberSaveable { mutableStateOf(false) }
+    val showUpdateBadge = updateState.showsUpdateBadge
+    val availableUpdate = updateState as? RemoteUpdateState.Available
+    val updatingUpdate = updateState as? RemoteUpdateState.Updating
+    val failedUpdate = updateState as? RemoteUpdateState.Failed
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val largeText = LocalDensity.current.fontScale >= 1.3f
@@ -874,7 +1105,7 @@ internal fun ConnectionRow(
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
-                            profile.name, style = SType.RowTitle.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium),
+                            profile.displayName(hideAddresses), style = SType.RowTitle.copy(fontSize = 17.sp, fontWeight = FontWeight.Medium),
                             maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false).testTag("profile_name_${profile.id}"),
                         )
@@ -883,8 +1114,9 @@ internal fun ConnectionRow(
                                 tint = SColor.BlueText, modifier = Modifier.size(12.dp))
                         }
                     }
-                    Text(
-                        UrlNormalizer.displayAddress(profile.baseUrl) ?: resources.getString(R.string.profile_list_screen_invalid_address_edit_this_connection),
+                    ConnectionAddressText(
+                        profile = profile,
+                        hideAddresses = hideAddresses,
                         style = SType.RowSubtitle.copy(fontSize = 13.sp, lineHeight = 18.sp, color = secondary),
                         maxLines = if (largeText) 5 else 1,
                         overflow = if (largeText) TextOverflow.Ellipsis else TextOverflow.MiddleEllipsis,
@@ -900,16 +1132,75 @@ internal fun ConnectionRow(
                 SPressable(
                     onClick = { menuOpen = true },
                     modifier = Modifier.size(48.dp).testTag("profile_menu_${profile.id}")
-                        .semantics { contentDescription = resources.getString(R.string.profile_list_screen_manage) },
+                        .semantics {
+                            // 蓝点不作为独立可点击节点：把“有可用更新”并入原 48dp 按钮的无障碍描述。
+                            this[SemanticsProperties.ContentDescription] = buildList {
+                                add(resources.getString(R.string.profile_list_screen_manage))
+                                if (showUpdateBadge) add(resources.getString(R.string.remote_update_available))
+                            }
+                        },
                 ) { menuPressed ->
                     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                         Icon(Icons.Default.MoreHoriz, null,
                             tint = if (menuPressed) SColor.BlueText else secondary, modifier = Modifier.size(23.dp))
+                        if (showUpdateBadge) {
+                            Box(
+                                Modifier.align(Alignment.TopEnd)
+                                    .padding(top = 10.dp, end = 9.dp)
+                                    .size(8.dp)
+                                    .clip(CircleShape)
+                                    .background(SColor.BlueTop)
+                                    .testTag("update_badge_${profile.id}"),
+                            )
+                        }
                     }
                 }
                 SMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    // 更新项按状态插入到菜单最上方；unknown/unsupported/upToDate/无令牌不显示任何更新入口。
+                    if (availableUpdate != null) {
+                        SMenuItem(
+                            text = resources.getString(R.string.remote_update_menu_update_to_s, availableUpdate.latestVersion),
+                            supportingText = availableUpdate.currentVersion?.takeIf { it.isNotBlank() }?.let {
+                                resources.getString(R.string.remote_update_menu_current_s, it)
+                            },
+                            tag = "menu_update",
+                            supportingTag = "menu_update_current",
+                        ) { menuOpen = false; onRequestUpdate() }
+                        SMenuDivider()
+                    } else if (updatingUpdate != null) {
+                        SMenuItem(
+                            text = resources.getString(R.string.remote_update_in_progress),
+                            supportingText = updateStageLabel(updatingUpdate.job.state),
+                            enabled = false,
+                            tag = "menu_update_progress",
+                            supportingTag = "menu_update_stage",
+                        ) {}
+                        SMenuDivider()
+                    } else if (failedUpdate != null) {
+                        SMenuItem(
+                            text = resources.getString(R.string.remote_update_failed_title),
+                            supportingText = failedUpdate.message,
+                            enabled = false,
+                            tag = "menu_update_error",
+                            supportingTag = "menu_update_error_detail",
+                        ) {}
+                        SMenuItem(
+                            text = failedUpdate.latestVersion?.takeIf { it.isNotBlank() }?.let {
+                                resources.getString(R.string.remote_update_menu_retry_to_s, it)
+                            } ?: resources.getString(R.string.remote_update_menu_retry),
+                            supportingText = failedUpdate.currentVersion?.takeIf { it.isNotBlank() }?.let {
+                                resources.getString(R.string.remote_update_menu_current_s, it)
+                            },
+                            tag = "menu_update_retry",
+                            supportingTag = "menu_update_retry_current",
+                        ) { menuOpen = false; onRequestUpdate() }
+                        SMenuDivider()
+                    }
                     SMenuItem(resources.getString(R.string.profile_list_screen_open), tag = "menu_open") { menuOpen = false; onOpen() }
                     SMenuItem(resources.getString(R.string.profile_list_screen_edit), tag = "menu_edit") { menuOpen = false; onEdit() }
+                    if (onAddToSplit != null) {
+                        SMenuItem(resources.getString(R.string.workspace_split_add_to_split), tag = "menu_add_split") { menuOpen = false; onAddToSplit() }
+                    }
                     SMenuItem(if (isDefault) resources.getString(R.string.profile_list_screen_remove_default) else resources.getString(R.string.profile_list_screen_set_as_default), tag = "menu_default") { menuOpen = false; onSetDefault() }
                     SMenuItem(if (profile.favorite) resources.getString(R.string.profile_list_screen_unfavorite) else resources.getString(R.string.profile_list_screen_favorite), tag = "menu_favorite") { menuOpen = false; onToggleFavorite() }
                     SMenuItem(resources.getString(R.string.profile_list_screen_copy_address), tag = "menu_copy") { menuOpen = false; onCopyAddress() }
@@ -928,6 +1219,15 @@ internal fun ConnectionRow(
             )
         }
     }
+}
+
+/** 进行中菜单的副文案：展示服务端任务阶段；未知阶段仍显示“正在处理…”。 */
+@Composable
+internal fun updateStageLabel(jobState: String): String = when (jobState) {
+    "queued" -> stringResource(R.string.remote_update_stage_queued)
+    "staging" -> stringResource(R.string.remote_update_stage_staging)
+    "switching" -> stringResource(R.string.remote_update_stage_switching)
+    else -> stringResource(R.string.remote_update_stage_working)
 }
 
 @Composable

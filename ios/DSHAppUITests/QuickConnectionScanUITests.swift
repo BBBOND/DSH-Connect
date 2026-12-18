@@ -25,6 +25,28 @@ final class QuickConnectionScanUITests: XCTestCase {
         return app
     }
 
+    func testLegacyHostNameIsHiddenFromAccessibilityAfterBackgrounding() {
+        let app = testApplication()
+        app.launchEnvironment["DSH_TEST_VAULT_RESET"] = "1"
+        app.launchEnvironment["DSH_TEST_SEED_PROFILE"] = #"{"name":"legacy.invalid","baseUrl":"http://legacy.invalid/"}"#
+        app.launchArguments += ["-privacy.hideConnectionAddresses", "YES", "-AppleLanguages", "(zh-Hans)"]
+        app.launch()
+        let toggle = app.buttons["toggleConnectionAddresses"]
+        XCTAssertTrue(toggle.waitForExistence(timeout: 12))
+        let exposed = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@ OR identifier CONTAINS %@", "legacy.invalid", "legacy.invalid")
+        ).firstMatch
+        XCTAssertFalse(exposed.exists)
+        let masked = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "连接地址已隐藏")).firstMatch
+        XCTAssertTrue(masked.exists)
+        toggle.tap()
+        XCTAssertTrue(exposed.waitForExistence(timeout: 5))
+        XCUIDevice.shared.press(.home)
+        app.activate()
+        XCTAssertTrue(masked.waitForExistence(timeout: 8))
+        XCTAssertFalse(exposed.exists)
+    }
+
     func testBothShortTapsStillOpenManualEditor() {
         for id in ["emptyAddProfile", "addProfile"] {
             let app = launch()
@@ -53,14 +75,14 @@ final class QuickConnectionScanUITests: XCTestCase {
         app.buttons["emptyAddProfile"].press(forDuration: 0.7)
         XCTAssertTrue(app.alerts["扫码添加连接"].waitForExistence(timeout: 8))
         app.alerts.buttons["确定"].tap()
-        let profile = app.buttons["open_qr-check.example.com"]
+        let profile = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "open_DSH ")).firstMatch
         XCTAssertTrue(profile.waitForExistence(timeout: 5))
         XCTAssertFalse(app.webViews.firstMatch.exists)
         XCTAssertFalse(app.textFields["urlField"].exists)
         app.buttons["addProfile"].press(forDuration: 0.7)
         XCTAssertTrue(app.staticTexts["此连接已存在，已保留原有配置。"].waitForExistence(timeout: 8))
         app.alerts.buttons["确定"].tap()
-        XCTAssertEqual(app.buttons.matching(identifier: "open_qr-check.example.com").count, 1)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "open_DSH ")).count, 1)
         app.terminate()
         app.launchEnvironment.removeValue(forKey: "DSH_TEST_VAULT_RESET")
         app.launch()
@@ -74,10 +96,10 @@ final class QuickConnectionScanUITests: XCTestCase {
         XCTAssertTrue(app.alerts["扫码添加连接"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "此地址使用 HTTP")).firstMatch.exists)
         app.alerts.buttons["确定"].tap()
-        XCTAssertTrue(app.buttons["open_public-scan.example.test"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "open_DSH ")).firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.webViews.firstMatch.exists)
-        app.buttons["menuRow_public-scan.example.test"].tap()
-        app.buttons["edit_public-scan.example.test"].tap()
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "menuRow_DSH ")).firstMatch.tap()
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "edit_DSH ")).firstMatch.tap()
         let toggle = app.switches["privateHTTPToggle"]
         for _ in 0..<6 where !toggle.isHittable { app.scrollViews.firstMatch.swipeUp() }
         XCTAssertTrue(toggle.isHittable)
@@ -101,7 +123,7 @@ final class QuickConnectionScanUITests: XCTestCase {
         app.buttons["emptyAddProfile"].press(forDuration: 0.7)
         XCTAssertTrue(app.alerts["扫码添加连接"].waitForExistence(timeout: 8))
         app.alerts.buttons["确定"].tap()
-        let open = app.buttons["open_127.0.0.1"]
+        let open = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "open_DSH ")).firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 5)); open.tap()
         XCTAssertTrue(app.webViews.staticTexts["DSH_OK"].waitForExistence(timeout: 15), "有效设备 Token 必须完成 Strict Cookie 登录")
         XCTAssertFalse(app.buttons["rebindAction"].exists)
@@ -122,7 +144,7 @@ final class QuickConnectionScanUITests: XCTestCase {
         app.buttons["emptyAddProfile"].press(forDuration: 0.7)
         XCTAssertTrue(app.alerts["扫码添加连接"].waitForExistence(timeout: 8))
         app.alerts.buttons["确定"].tap()
-        let open = app.buttons["open_127.0.0.1"]
+        let open = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "open_DSH ")).firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 5)); open.tap()
         XCTAssertTrue(app.buttons["rebindAction"].waitForExistence(timeout: 15))
         XCTAssertEqual(server.requests.filter { $0.contains("GET /?token=") }.count, 1)
@@ -143,7 +165,7 @@ final class QuickConnectionScanUITests: XCTestCase {
         app.buttons["emptyAddProfile"].press(forDuration: 0.7)
         XCTAssertTrue(app.alerts["扫码添加连接"].waitForExistence(timeout: 8))
         app.alerts.buttons["确定"].tap()
-        let open = app.buttons["open_127.0.0.1"]
+        let open = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "open_DSH ")).firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: 5)); open.tap()
         XCTAssertTrue(app.buttons["rebindAction"].waitForExistence(timeout: 15))
         server.setDeviceTokenAccepted(true)

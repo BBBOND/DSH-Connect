@@ -73,7 +73,7 @@ class HomeQuickScanInstrumentedTest {
         hold("add_connection_empty")
         TestSupport.waitForCondition { TestSupport.repo().profiles.size == 1 }
         val profile = TestSupport.repo().profiles.single()
-        assertEquals("scan.example.com", profile.name)
+        assertEquals("DSH " + profile.id.take(6).uppercase(), profile.name)
         assertEquals("https://scan.example.com/ui/", profile.baseUrl)
         assertNull(profile.token)
         assertNull(TestSupport.repo().state.value.defaultProfileId)

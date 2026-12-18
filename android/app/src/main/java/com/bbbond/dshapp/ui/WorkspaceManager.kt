@@ -12,6 +12,7 @@ import com.bbbond.dshapp.R
 import com.bbbond.dshapp.localization.AppStrings
 import com.bbbond.dshapp.model.ConnectionMode
 import com.bbbond.dshapp.model.ConnectionProfile
+import com.bbbond.dshapp.token.displayName
 import kotlin.jvm.JvmOverloads
 
 /** 分屏阵列上限：1 个主窗 + 3 个小窗。 */
@@ -708,7 +709,7 @@ class WorkspaceManager @JvmOverloads constructor(
      */
     fun reconcile(profiles: List<ConnectionProfile>) {
         val previousUrls = knownUrls
-        knownNames = profiles.associate { it.id to it.name }
+        knownNames = profiles.associate { it.id to it.displayName(true) }
         knownModes = profiles.associate { it.id to it.connectionMode }
         knownUrls = profiles.associate { it.id to it.baseUrl }
         val addressChanged = profiles.filter { profile ->

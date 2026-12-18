@@ -8,8 +8,19 @@ struct ScannedConnectionTests {
         let profile = try ScannedConnection.makeProfile("https://EXAMPLE.com/ui/?token=fixture%2Bkey&view=chat&password=discard#discard")
         #expect(profile.baseUrl == "https://example.com/ui/?view=chat")
         #expect(profile.token == "fixture+key")
-        #expect(profile.name == "example.com")
+        #expect(profile.name == ConnectionProfile.scanName(profile.id))
+        #expect(!profile.name.contains("example.com"))
         #expect(!profile.allowsHTTP)
+    }
+
+    @Test func hidingLegacyNamesDoesNotRewriteStoredNames() {
+        for host in ["example.com", "192.0.2.10", "[2001:db8::1]"] {
+            var profile = ConnectionProfile(name: host.uppercased(), baseUrl: "http://\(host):8080/")
+            #expect(profile.privateTitle == ConnectionProfile.scanName(profile.id))
+            #expect(profile.name == host.uppercased())
+            profile.name = "Work"
+            #expect(profile.privateTitle == "Work")
+        }
     }
 
     @Test(arguments: ["not a link", "https://example.com/", "https://example.com/?token=", "https://example.com/?token=a&TOKEN=b", "file:///tmp/a?token=a", "https://user:pass@example.com/?token=a"])

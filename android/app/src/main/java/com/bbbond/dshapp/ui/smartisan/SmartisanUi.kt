@@ -1742,21 +1742,33 @@ fun SMenu(
     }
 }
 
-/** 弹出菜单的一行：42dp、14sp，按下变浅灰，没有任何水波纹。 */
+/**
+ * 弹出菜单的一行：42dp、14sp，按下变浅灰，没有任何水波纹。
+ *
+ * [supportingText] 非空时显示副文案（如当前版本、任务阶段、错误摘要），
+ * 行高保持至少 42dp，主文案与副文案各最多两行，避免长版本名/错误撑破菜单。
+ */
 @Composable
 fun SMenuItem(
     text: String,
+    supportingText: String? = null,
     danger: Boolean = false,
     enabled: Boolean = true,
     tag: String? = null,
+    supportingTag: String? = null,
     onClick: () -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val mainColor = when {
+        !enabled -> SColor.TextDisabled
+        danger -> SColor.Danger
+        else -> SColor.TextBody
+    }
     Box(
         Modifier
             .width(220.dp)
-            .height(42.dp)
+            .heightIn(min = 42.dp)
             .then(if (tag == null) Modifier else Modifier.testTag(tag))
             .background(if (pressed) SColor.ActionBg else Color.Transparent)
             .clickable(
@@ -1765,20 +1777,36 @@ fun SMenuItem(
                 enabled = enabled,
                 onClick = onClick,
             )
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 18.dp, vertical = if (supportingText == null) 0.dp else 6.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
-        Text(
-            text,
-            style = SType.RowTitle.copy(
-                fontSize = 14.sp,
-                color = when {
-                    !enabled -> SColor.TextDisabled
-                    danger -> SColor.Danger
-                    else -> SColor.TextBody
-                },
-            ),
-        )
+        if (supportingText == null) {
+            Text(
+                text,
+                style = SType.RowTitle.copy(fontSize = 14.sp, color = mainColor),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text,
+                    style = SType.RowTitle.copy(fontSize = 14.sp, color = mainColor),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    supportingText,
+                    style = SType.Hint.copy(
+                        fontSize = 11.sp,
+                        color = if (enabled) SColor.TextSubtitle else SColor.TextDisabled,
+                    ),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (supportingTag == null) Modifier else Modifier.testTag(supportingTag),
+                )
+            }
+        }
     }
 }
 

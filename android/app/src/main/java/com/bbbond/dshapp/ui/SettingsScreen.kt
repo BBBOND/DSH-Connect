@@ -120,7 +120,7 @@ private val themeOptions: List<Pair<ThemeMode, String>>
  * （DataStore 写入、权限请求、图标 alias 切换、检查更新）与改造前完全一致。
  */
 @Composable
-fun SettingsScreen(onBack: () -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onAllWebDataCleared: () -> Unit = {}) {
     val resources = LocalResources.current
     val context = LocalContext.current
     val repo = remember { ProfileRepository.get(context) }
@@ -375,6 +375,14 @@ fun SettingsScreen(onBack: () -> Unit) {
                                 modifier = Modifier.testTag("settings_block_screenshots"),
                                 subtitle = resources.getString(R.string.settings_screen_hide_dsh_page_content_in_the_system),
                             )
+                            SSwitchRow(
+                                title = resources.getString(R.string.settings_screen_hide_connection_addresses),
+                                checked = settings.hideConnectionAddresses,
+                                onCheckedChange = { scope.launch { UiPreferences.setHideConnectionAddresses(context, it) } },
+                                modifier = Modifier.testTag("settings_hide_connection_addresses"),
+                                subtitle = resources.getString(R.string.settings_screen_hide_connection_addresses_description),
+                                showDivider = false,
+                            )
                             CardParagraph(resources.getString(R.string.settings_screen_this_clears_cookies_and_site_storage_shared))
                             CardActions {
                                 SSecondaryButton(
@@ -524,6 +532,7 @@ fun SettingsScreen(onBack: () -> Unit) {
             destructive = true,
             onConfirm = {
                 WebViewSessions.clearAllWebData(context)
+                onAllWebDataCleared()
                 confirmClear = false
                 scope.launch { snackbar.showSnackbar(resources.getString(R.string.settings_screen_cleared_all_web_data_connection_settings_were)) }
             },

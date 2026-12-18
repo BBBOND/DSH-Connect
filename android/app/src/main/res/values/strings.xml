@@ -410,6 +410,12 @@
     <string name="workspace_split_add_window">Add Window</string>
     <string name="workspace_split_add_title">Add to Split View</string>
     <string name="workspace_split_no_direct_connections">No other direct connections are available to add.</string>
+    <string name="settings_screen_hide_connection_addresses">Hide connection addresses</string>
+    <string name="settings_screen_hide_connection_addresses_description">Server addresses on Home and connection details are shown as a blurred placeholder. Use the eye button on Home to peek temporarily. Editing a connection or copying its address still uses the real address.</string>
+    <string name="profile_list_screen_connection_address_hidden">Connection address hidden</string>
+    <string name="profile_list_screen_connection_address_mask">••••••••••••••••••••</string>
+    <string name="profile_list_screen_show_connection_addresses">Show connection addresses</string>
+    <string name="profile_list_screen_hide_connection_addresses">Hide connection addresses</string>
     <string name="remote_update_available">Update available</string>
     <string name="remote_update_menu_update_to_s">Update desktop DSH to %1$s</string>
     <string name="remote_update_menu_current_s">Current version: %1$s</string>

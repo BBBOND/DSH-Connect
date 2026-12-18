@@ -409,6 +409,12 @@
     <string name="workspace_split_add_window">添加窗口</string>
     <string name="workspace_split_add_title">添加到分屏</string>
     <string name="workspace_split_no_direct_connections">没有其他可添加的直连连接</string>
+    <string name="settings_screen_hide_connection_addresses">隐藏连接地址</string>
+    <string name="settings_screen_hide_connection_addresses_description">首页和连接详情中的服务器地址将以模糊占位展示；首页的小眼睛可临时查看。编辑连接或复制地址时仍使用真实地址。</string>
+    <string name="profile_list_screen_connection_address_hidden">连接地址已隐藏</string>
+    <string name="profile_list_screen_connection_address_mask">••••••••••••••••••••</string>
+    <string name="profile_list_screen_show_connection_addresses">显示连接地址</string>
+    <string name="profile_list_screen_hide_connection_addresses">隐藏连接地址</string>
     <string name="remote_update_available">有可用更新</string>
     <string name="remote_update_menu_update_to_s">更新桌面端 DSH 至 %1$s</string>
     <string name="remote_update_menu_current_s">当前版本：%1$s</string>

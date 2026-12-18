@@ -283,8 +283,9 @@ class ProfileRepository private constructor(
             return ScannedConnectionResult.SaveFailed
         }
         val now = Instant.now().toString()
+        val id = newProfileId()
         val profile = ConnectionProfile(
-            id = newProfileId(), name = scanned.name, baseUrl = scanned.baseUrl,
+            id = id, name = ScannedConnection.defaultName(id), baseUrl = scanned.baseUrl,
             createdAt = now, updatedAt = now,
         )
         val saved = saveProfile(profile, makeDefault = false, credential = CredentialDecision.Replace(scanned.token))

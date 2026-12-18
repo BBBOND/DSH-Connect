@@ -8,6 +8,7 @@ import org.robolectric.annotation.GraphicsMode
 import com.bbbond.dshapp.crypto.VaultCipher
 import com.bbbond.dshapp.token.ScannedConnection
 import com.bbbond.dshapp.token.TokenUrl
+import com.bbbond.dshapp.token.displayName
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
@@ -25,7 +26,6 @@ class ScannedConnectionTest {
 
     @Test fun splitsCredentialsAndSanitizesAddressWithoutExposingTokenInDebugText() {
         val scanned = requireNotNull(ScannedConnection.parse("https://EXAMPLE.com/ui/?token=fixture%2Bkey&view=chat&password=discard#discard"))
-        assertEquals("example.com", scanned.name)
         assertEquals("https://EXAMPLE.com/ui/?view=chat", scanned.baseUrl)
         assertEquals("fixture+key", scanned.token)
         assertFalse(scanned.toString().contains("fixture+key"))
@@ -46,6 +46,7 @@ class ScannedConnectionTest {
         val result = repo.importScannedConnection("http://192.168.2.10/ui/?token=scan-fixture-secret%2B%2F%3D") as ScannedConnectionResult.Saved
         assertTrue(result.created)
         assertTrue(result.requiresHttpConsent)
+        assertEquals(ScannedConnection.defaultName(result.profile.id), result.profile.name)
         assertFalse(result.profile.allowPrivateHttp)
         assertNull(repo.state.value.defaultProfileId)
         assertNull(result.profile.token)
@@ -101,6 +102,10 @@ class ScannedConnectionTest {
             val repo = ProfileRepository.forTesting(storage, cipher)
             val result = repo.importScannedConnection("http://$host/ui/?token=fixture") as ScannedConnectionResult.Saved
             assertTrue(result.created && result.requiresHttpConsent)
+            val legacy = result.profile.copy(name = host.uppercase())
+            assertEquals(result.profile.name, legacy.displayName(true))
+            assertEquals(legacy.name, legacy.displayName(false))
+            assertEquals("Work", legacy.copy(name = "Work").displayName(true))
             assertFalse(result.profile.allowPrivateHttp)
             assertNull(repo.state.value.defaultProfileId)
             val allowed = result.profile.copy(allowPrivateHttp = true)

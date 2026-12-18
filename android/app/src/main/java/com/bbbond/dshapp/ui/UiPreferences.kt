@@ -5,7 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.preferencesOf
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +34,8 @@ data class UiSettings(
         com.bbbond.dshapp.ui.smartisan.SmartisanAccent.Blue,
     val reduceMotion: Boolean = false,
     val blockScreenshots: Boolean = false,
+    /** 首页/分屏主页中的连接地址以模糊占位展示，不暴露真实 URL。 */
+    val hideConnectionAddresses: Boolean = false,
 )
 
 private val Context.uiSettingsDataStore: DataStore<Preferences> by preferencesDataStore(name = "ui_settings")
@@ -44,17 +46,19 @@ object UiPreferences {
     private val accentKey = stringPreferencesKey("accent_color")
     private val reduceMotionKey = booleanPreferencesKey("reduce_motion")
     private val blockScreenshotsKey = booleanPreferencesKey("block_screenshots")
+    private val hideConnectionAddressesKey = booleanPreferencesKey("hide_connection_addresses")
 
-    /** 读取失败（文件损坏/IO）时回落到默认值，管理页仍可使用，不阻塞启动。 */
+    /** IO 读取失败时先遮蔽地址，其他偏好回落到默认值。 */
     fun settings(context: Context): Flow<UiSettings> =
         context.applicationContext.uiSettingsDataStore.data
-            .catch { error -> if (error is IOException) emit(emptyPreferences()) else throw error }
+            .catch { error -> if (error is IOException) emit(preferencesOf(hideConnectionAddressesKey to true)) else throw error }
             .map { prefs ->
                 UiSettings(
                     themeMode = ThemeMode.fromStorage(prefs[themeKey]),
                     accent = com.bbbond.dshapp.ui.smartisan.SmartisanAccent.fromStorage(prefs[accentKey]),
                     reduceMotion = prefs[reduceMotionKey] ?: false,
                     blockScreenshots = prefs[blockScreenshotsKey] ?: false,
+                    hideConnectionAddresses = prefs[hideConnectionAddressesKey] ?: false,
                 )
             }
 
@@ -63,6 +67,8 @@ object UiPreferences {
         edit(context) { it[accentKey] = accent.storage }
     suspend fun setReduceMotion(context: Context, enabled: Boolean) = edit(context) { it[reduceMotionKey] = enabled }
     suspend fun setBlockScreenshots(context: Context, enabled: Boolean) = edit(context) { it[blockScreenshotsKey] = enabled }
+    suspend fun setHideConnectionAddresses(context: Context, enabled: Boolean) =
+        edit(context) { it[hideConnectionAddressesKey] = enabled }
 
     private suspend fun edit(context: Context, block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
         context.applicationContext.uiSettingsDataStore.edit(block)

@@ -10,6 +10,7 @@ struct SettingsView: View {
     @AppStorage("appearance.accent") private var accent = DSHAccent.blue.rawValue
     @AppStorage("appearance.reduceMotion") private var reduceMotion = false
     @AppStorage("privacy.hidePreview") private var hidePreview = false
+    @AppStorage("privacy.hideConnectionAddresses") private var hideConnectionAddresses = false
     @Environment(\.scenePhase) private var scenePhase
     @State private var permissionEpoch = 0
     @State private var network = String(localized: "正在检查")
@@ -57,7 +58,7 @@ struct SettingsView: View {
 
             Section {
                 LabeledContent(String(localized: "连接数"), value: "\(repository.profiles.count)")
-                LabeledContent(String(localized: "默认连接"), value: repository.vault.defaultProfile?.name ?? String(localized: "未设置"))
+                LabeledContent(String(localized: "默认连接"), value: repository.vault.defaultProfile.map { hideConnectionAddresses ? $0.privateTitle : $0.name } ?? String(localized: "未设置"))
             } header: {
                 Text(String(localized: "连接"))
             } footer: {
@@ -67,6 +68,9 @@ struct SettingsView: View {
             Section(String(localized: "隐私")) {
                 Toggle(String(localized: "隐藏后台预览"), isOn: $hidePreview).accessibilityIdentifier("hidePreview")
                 Text(String(localized: "切换到后台时遮盖应用内容。此功能不会阻止 iOS 系统截屏。"))
+                    .font(.footnote).foregroundStyle(.secondary)
+                Toggle(String(localized: "隐藏连接地址"), isOn: $hideConnectionAddresses).accessibilityIdentifier("hideConnectionAddresses")
+                Text(String(localized: "首页、分屏主页和连接详情中的服务器地址将以模糊占位展示；首页的小眼睛可临时查看。编辑连接或复制地址时仍使用真实地址。"))
                     .font(.footnote).foregroundStyle(.secondary)
                 Text(String(localized: "不支持 HTTP Basic/Digest 密码认证。下载在应用内完成，保存界面只接收文件内容。"))
                     .font(.footnote).foregroundStyle(.secondary)

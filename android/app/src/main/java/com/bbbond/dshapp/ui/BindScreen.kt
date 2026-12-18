@@ -96,6 +96,7 @@ fun BindScreen(
     onAcceptShare: (String) -> Unit,
     onDismissShare: (String) -> Unit,
     onSaved: (id: String, openWorkspace: Boolean) -> Unit,
+    onCredentialChanged: (String) -> Unit = {},
     onCancel: () -> Unit,
 ) {
     val resources = LocalResources.current
@@ -323,6 +324,9 @@ fun BindScreen(
             if (decision is CredentialDecision.Replace) {
                 // 以仓库规范化后的地址组装，保证 TransientEntries 的 Origin 绑定一致。
                 TransientEntries.put(saved.id, TokenUrl.assemble(saved.baseUrl, TokenUrl.CREDENTIAL_PARAM, decision.token))
+            }
+            if (decision is CredentialDecision.Replace || decision == CredentialDecision.ClearSaved) {
+                onCredentialChanged(saved.id)
             }
             token = ""
             tokenOrigin = null
