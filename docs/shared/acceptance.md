@@ -219,3 +219,24 @@ Blob 的最后一次失败来自测试页面：内联事件中的 `URL` 解析�
 应用内校验、WebView 和下载使用一致的授权语义。HTTP 子资源与下载仍要求精确同源，跨端口、跨协议、跨主机的凭据和下载边界继续生效；HTTPS 证书错误仍拒绝。iOS 同时更新原生请求与 WebKit 的 ATS 能力，避免仅网页放行而原生校验失败。
 
 本次验证：Android JVM 224/224 通过，Debug / Release 构建通过；MI 6 隔离 debug 包完整定向回归 30/30，通过最终代码的 4/4 关键复测，覆盖公网 HTTP 的显式授权保存、扫码不自动授权、实际局域网访问、会话与下载。iPhone 13 Pro 运行单元测试 151/151 通过，独立直连调试包编译及签名校验通过。新增 iOS 公网 HTTP 扫码界面用例已编译，但两次尝试均在测试驱动启用自动化模式时超时，未执行到用例步骤，不计为通过。
+
+## 2026-12-18 发布前加固（分屏、地址隐私与远程更新）
+
+本轮按代码审查报告修复 3 个 High / 12 个 Medium / 6 个 Low 问题，覆盖 Rust 网关 worker/watchdog/回滚/超时与锁、Android 远程更新状态机与分屏生命周期、iOS 远程更新状态机与分屏无障碍/内存降级，以及地址隐私小眼睛复位。OpenSpec 对应 `add-remote-dsh-update`、`add-workspace-split-view`、`add-connection-address-privacy` 已补记加固任务并通过 strict validate。
+
+验证结果（当前工作树）：
+
+- Rust CLI：`cargo test --locked --offline --manifest-path cli/Cargo.toml` → **46 passed**。
+- 桌面端：`cargo test --locked --offline --manifest-path desktop/Cargo.toml` → **29 passed**。
+- 网关端到端：`python3 -B cli/tests/update_gateway.py cli/target/debug/dshctl` → **通过**（含 worker watchdog、锁竞争、显式 runtime 回滚与 npm 进程组超时）。
+- Android JVM：`:app:testDebugUnitTest` → **326 tests，0 failed / 0 errors / 0 skipped**；`:app:assembleRelease` 构建成功；`:app:compileDebugAndroidTestKotlin` 编译成功。
+- iOS：模拟器 `CD38F238-9484-49BD-8987-A15A559AB88D` 上 `DSHAppTests` → **221 tests in 20 suites passed**。
+- 本地化检查：`scripts/check-localizations.py` → 通过。
+- iOS UI：`WorkspaceSplitUITests` 4 个用例最终均至少通过一次，但首次全跑有 `testCornerSwipe…` 与 `testSwipeOut…` 超时，单独重跑通过；该套 SwiftUI 合成点击/拖动仍有非确定性，不把一次全绿作为稳定验收证据。
+
+证据边界与未完成项：
+
+- Android 设备本轮未连接，未重跑 `androidTest` 仪器用例；Activity 级轮询、状态栏颜色、真实进程回收恢复只做了编译/JVM 单测，需有设备后补设备回归。
+- iOS VoiceOver 未在开启 VoiceOver 的实体设备上验证；无障碍隔离由实现与单测覆盖。iOS 内存降级在单元测试验证了暂停/恢复状态，但未做真实物理设备内存警告注入。
+- 分屏任务 `5.2` 仍未完成：iPad Pro 11 与主流 Android 四窗的 **仪器化内存/渲染/切换帧率数据** 未采集，因此 `add-workspace-split-view` 保持未归档/未 100% 状态；上一轮仅完成功能与视觉走查，不把它记为性能验收。
+- 本轮未执行最终版本号变更、未重新发布安装包；仅用最新源码重建并覆盖安装了 iPad 直连预览包做启动冒烟，原连接数据保留。
