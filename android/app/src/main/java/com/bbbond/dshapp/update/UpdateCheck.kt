@@ -53,6 +53,12 @@ object UpdateCheck {
                 detail = AppStrings.get(R.string.update_check_unrecognized_version_s, release.tagName.take(40)),
             )
         if (latest <= current) return UpdateCheckResult.UpToDate(current.display())
+        if (!ReleaseAssets.isTrustedReleasePage(release.htmlUrl, release.tagName)) {
+            return UpdateCheckResult.Failed(
+                UpdateFailureKind.PARSE,
+                detail = AppStrings.get(R.string.release_redirect_location_is_not_a_release_tag_page),
+            )
+        }
         return UpdateCheckResult.UpdateAvailable(
             currentVersion = current.display(),
             latestVersion = latest.display(),
@@ -124,19 +130,24 @@ fun UpdateCheckResult.toUiState(): UpdateUiState = when (this) {
     is UpdateCheckResult.Failed -> UpdateUiState.Failed(kind, status, detail)
 }
 
-/** 四态在设置页「关于 → 版本更新」里的说明文案。 */
-fun updateStatusText(state: UpdateUiState): String = when (state) {
+/** 四态在设置页「关于 → 版本更新」里的说明文案；按构建渠道给出准确能力说明。 */
+fun updateStatusText(state: UpdateUiState, channel: UpdateChannel = UpdateChannels.current): String = when (state) {
     UpdateUiState.Idle -> AppStrings.get(R.string.update_check_get_the_latest_version_from_github_releases)
     UpdateUiState.Checking -> AppStrings.get(R.string.update_check_connecting_to_github_to_check_for_updates)
     is UpdateUiState.UpToDate -> AppStrings.get(R.string.update_check_you_are_up_to_date_s, state.currentVersion)
     is UpdateUiState.Available -> buildString {
         append(AppStrings.get(R.string.update_check_version_s_is_available_current_s, state.latestVersion, state.currentVersion))
-        if (state.download.directApk && state.download.sha256Url != null) {
-            append(AppStrings.get(R.string.update_check_in_app_download_and_system_installer))
-        } else if (state.download.directApk) {
-            append(AppStrings.get(R.string.update_check_release_missing_checksum_use_manual))
-        } else {
-            append(AppStrings.get(R.string.update_check_no_android_package_was_found_in_this))
+        when (channel) {
+            UpdateChannel.Store -> append(AppStrings.get(R.string.settings_screen_update_managed_by_store))
+            UpdateChannel.Unavailable -> append(AppStrings.get(R.string.update_check_build_does_not_support_in_app_install))
+            UpdateChannel.GitHub -> when {
+                state.download.directApk && state.download.sha256Url != null ->
+                    append(AppStrings.get(R.string.update_check_in_app_download_and_system_installer))
+                state.download.directApk ->
+                    append(AppStrings.get(R.string.update_check_release_missing_checksum_use_manual))
+                else ->
+                    append(AppStrings.get(R.string.update_check_no_android_package_was_found_in_this))
+            }
         }
         append(AppStrings.get(R.string.sentence_end))
     }

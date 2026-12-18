@@ -11,8 +11,10 @@ import java.net.URL
 /**
  * GitHub Release 更新源（公开仓库，无需鉴权）。
  *
- * 主路径是 `github.com/.../releases/latest` 的 HTML 302（不占 REST API 配额），
- * 从 Location 取 tag 后推导下载地址；只有主路径失败时才请求 REST API 兜底。
+ * 主路径是 GitHub REST API `releases/latest`，它返回真实的 tag 与实际资产列表，
+ * 只有元数据中精确存在且唯一的 APK 与同名 `.sha256` 才允许应用内下载。
+ * API 被限流或失败时退回 `releases/latest` 的 HTML 302：只取 tag 与发布页地址，
+ * 不根据 tag 猜测资产，下载能力退回发布页手工安装。
  * GitHub 强制要求 `User-Agent`；这里只用 `HttpURLConnection`，不引入额外网络依赖，
  * 并设置 10s 连接/读取超时。请求在 [Dispatchers.IO] 执行；所有失败都映射成
  * [FetchResult.Failure]，不向 UI 抛异常。
@@ -35,10 +37,12 @@ object GitHubReleaseClient {
     }
 
     suspend fun fetchLatestRelease(): FetchResult = withContext(Dispatchers.IO) {
+        // 实际资产只能由 Release 元数据确认；API 失败时退回只含 tag 的发布页信息。
+        val api = fetchViaApi()
+        if (api is FetchResult.Success) return@withContext api
         val redirect = fetchViaRedirect()
         if (redirect is FetchResult.Success) return@withContext redirect
-        // 主路径被代理改写、返回非 302 或网络异常时，才用 REST API 兜底。
-        fetchViaApi()
+        api
     }
 
     private fun fetchViaRedirect(): FetchResult {

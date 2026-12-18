@@ -489,4 +489,6 @@
     <string name="preflight_abi_incompatible">该 APK 不支持当前设备的 CPU 架构。</string>
     <string name="preflight_signature_mismatch">APK 签名与已安装应用不一致。</string>
     <string name="preflight_cross_channel_install">已安装应用来自应用商店，不能用 GitHub APK 覆盖更新。</string>
+    <string name="preflight_debug_or_test_apk">调试或测试 APK 不能作为正式更新安装。</string>
+    <string name="update_check_build_does_not_support_in_app_install">当前构建不支持应用内安装，请打开发布页查看手工说明</string>
 </resources>

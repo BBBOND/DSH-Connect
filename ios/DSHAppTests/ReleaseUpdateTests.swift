@@ -22,6 +22,20 @@ struct ReleaseUpdateTests {
         #expect(!ReleaseUpdate.isNewer("v0.6.14", than: "0.6.15"))
         #expect(!ReleaseUpdate.isNewer("v1.0.0-beta", than: "0.6.15"))
     }
+
+    @Test func buildNumberBreaksTiesOnlyWhenPresentInTag() {
+        #expect(ReleaseUpdate.isNewer("v0.6.19+27", than: "0.6.18", currentBuild: 18))
+        #expect(ReleaseUpdate.isNewer("v0.6.19+27", than: "0.6.19", currentBuild: 26))
+        #expect(!ReleaseUpdate.isNewer("v0.6.19+27", than: "0.6.19", currentBuild: 27))
+        #expect(!ReleaseUpdate.isNewer("v0.6.19+27", than: "0.6.19", currentBuild: 28))
+        #expect(!ReleaseUpdate.isNewer("v0.6.19+27", than: "0.6.19"))
+        #expect(!ReleaseUpdate.isNewer("v0.6.19", than: "0.6.19", currentBuild: 1))
+        #expect(!ReleaseUpdate.isNewer("v0.6.19+abc", than: "0.6.19", currentBuild: 1))
+        let release = ReleaseUpdate(tag: "v0.6.19+27", page: URL(string: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.19%2B27") ?? URL(string: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.19")!)
+        #expect(ReleaseUpdate.action(current: "0.6.19", release: release, distribution: .source, currentBuild: 26)
+                == .sourceInstructions(tag: "v0.6.19+27", page: release.page))
+        #expect(ReleaseUpdate.action(current: "0.6.19", release: release, distribution: .source, currentBuild: 27) == .upToDate)
+    }
     @Test func releasePagesAreRestrictedToThisRepository() throws {
         func json(_ page: String) -> Data {
             Data("{\"tag_name\":\"v1.0.0\",\"html_url\":\"\(page)\",\"draft\":false,\"prerelease\":false}".utf8)
@@ -48,17 +62,22 @@ struct ReleaseUpdateTests {
         let appStore = URL(string: "https://apps.apple.com/app/id1234567890")!
         #expect(ReleaseUpdate.validateOfficialURL(appStore, channel: .appStore))
         #expect(
-            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .appStore(appStore))
+            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .appStore(appStore, receiptPresent: true))
                 == .openChannel(channel: .appStore, url: appStore)
         )
         let testFlight = URL(string: "https://testflight.apple.com/join/abcdef")!
         #expect(ReleaseUpdate.validateOfficialURL(testFlight, channel: .testFlight))
         #expect(
-            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .testFlight(testFlight))
+            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .testFlight(testFlight, receiptPresent: true))
                 == .openChannel(channel: .testFlight, url: testFlight)
         )
+        // 没有商店安装凭据时只显示渠道不可用说明，不打开入口。
+        #expect(
+            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .appStore(appStore, receiptPresent: false))
+                == .channelUnavailable(channel: .appStore, reason: .missingStoreReceipt)
+        )
         // 返回或重启后已安装版本达到发布版本即视为已更新。
-        #expect(ReleaseUpdate.action(current: "0.6.19", release: release, distribution: .appStore(appStore)) == .upToDate)
+        #expect(ReleaseUpdate.action(current: "0.6.19", release: release, distribution: .appStore(appStore, receiptPresent: true)) == .upToDate)
     }
 
     @Test func invalidChannelURLsAreUnavailableAndNeverOpen() {
@@ -77,35 +96,42 @@ struct ReleaseUpdateTests {
         #expect(!ReleaseUpdate.validateOfficialURL(URL(string: "https://apps.apple.com/app/id1")!, channel: .testFlight))
         #expect(!ReleaseUpdate.validateOfficialURL(URL(string: "https://testflight.apple.com/join/x")!, channel: .appStore))
         #expect(
-            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .appStore(nil))
-                == .channelUnavailable(channel: .appStore)
+            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .appStore(nil, receiptPresent: true))
+                == .channelUnavailable(channel: .appStore, reason: .invalidURL)
         )
         #expect(
-            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .testFlight(nil))
-                == .channelUnavailable(channel: .testFlight)
+            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .testFlight(nil, receiptPresent: true))
+                == .channelUnavailable(channel: .testFlight, reason: .invalidURL)
         )
         #expect(
             ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .unavailable)
-                == .channelUnavailable(channel: nil)
+                == .channelUnavailable(channel: nil, reason: .unknownChannel)
         )
-        // Info.plist 配置解析：有效官方入口、缺失/非法入口与未知渠道。
+        // Info.plist 配置解析：有效官方入口、缺失/非法入口、凭据证据与未知渠道。
+        let receipt = URL(fileURLWithPath: "/fake/StoreKit/receipt")
         #expect(
             ReleaseDistribution.current(info: [
                 "DSHUpdateChannel": "appstore",
                 "DSHUpdateChannelURL": "https://apps.apple.com/app/id1",
-            ]) == .appStore(URL(string: "https://apps.apple.com/app/id1")!)
+            ], receiptURL: receipt) == .appStore(URL(string: "https://apps.apple.com/app/id1")!, receiptPresent: true)
+        )
+        #expect(
+            ReleaseDistribution.current(info: [
+                "DSHUpdateChannel": "appstore",
+                "DSHUpdateChannelURL": "https://apps.apple.com/app/id1",
+            ], receiptURL: nil) == .appStore(URL(string: "https://apps.apple.com/app/id1")!, receiptPresent: false)
         )
         #expect(
             ReleaseDistribution.current(info: [
                 "DSHUpdateChannel": "appstore",
                 "DSHUpdateChannelURL": "https://evil.example/app",
-            ]) == .appStore(nil)
+            ], receiptURL: receipt) == .appStore(nil, receiptPresent: true)
         )
         #expect(
             ReleaseDistribution.current(info: [
                 "DSHUpdateChannel": "testflight",
                 "DSHUpdateChannelURL": "https://testflight.apple.com/join/abc",
-            ]) == .testFlight(URL(string: "https://testflight.apple.com/join/abc")!)
+            ], receiptURL: receipt) == .testFlight(URL(string: "https://testflight.apple.com/join/abc")!, receiptPresent: true)
         )
         #expect(ReleaseDistribution.current(info: ["DSHUpdateChannel": "unknown"]) == .unavailable)
     }

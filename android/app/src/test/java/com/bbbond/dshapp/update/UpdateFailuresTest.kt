@@ -87,17 +87,19 @@ class UpdateFailuresTest {
             latestVersion = "0.6.14",
             download = DownloadTarget("https://example.com/a.apk", directApk = true, sha256Url = "https://example.com/a.apk.sha256"),
         )
-        assertTrue(updateStatusText(direct).contains("发现新版本 0.6.14"))
-        assertTrue(updateStatusText(direct).contains("当前 0.6.13"))
-        assertTrue(updateStatusText(direct).contains("安装包"))
-        assertFalse(updateStatusText(direct).contains("没有 .sha256"))
+        assertTrue(updateStatusText(direct, UpdateChannel.GitHub).contains("发现新版本 0.6.14"))
+        assertTrue(updateStatusText(direct, UpdateChannel.GitHub).contains("当前 0.6.13"))
+        assertTrue(updateStatusText(direct, UpdateChannel.GitHub).contains("安装包"))
+        assertFalse(updateStatusText(direct, UpdateChannel.GitHub).contains("没有 .sha256"))
 
         val page = UpdateUiState.Available(
             currentVersion = "0.6.13",
             latestVersion = "0.6.14",
             download = DownloadTarget("https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14", directApk = false),
         )
-        assertTrue(updateStatusText(page).contains("GitHub 发布页"))
+        assertTrue(updateStatusText(page, UpdateChannel.GitHub).contains("GitHub 发布页"))
+        assertTrue(updateStatusText(direct, UpdateChannel.Store).contains("应用商店"))
+        assertTrue(updateStatusText(direct, UpdateChannel.Unavailable).contains("不支持应用内安装"))
 
         val failed = UpdateUiState.Failed(UpdateFailureKind.RATE_LIMITED, 403)
         assertTrue(updateStatusText(failed).startsWith("检查失败："))

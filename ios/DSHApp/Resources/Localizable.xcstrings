@@ -5661,6 +5661,57 @@
           }
         }
       }
+    },
+    "当前构建缺少应用商店安装凭据，无法确认 %@ 更新，请查看发布说明。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build has no App Store installation receipt, so %@ updates cannot be confirmed. See the release notes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前构建缺少应用商店安装凭据，无法确认 %@ 更新，请查看发布说明。"
+          }
+        }
+      }
+    },
+    "当前构建的更新渠道配置不可用，请查看发布说明。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build's update channel configuration is unavailable. See the release notes."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前构建的更新渠道配置不可用，请查看发布说明。"
+          }
+        }
+      }
+    },
+    "更新检查先比较版本号；若发布 tag 带有 +构建号（例如 v0.6.19+27），同一版本号下还会比较当前 CFBundleVersion，只有更大的构建号才提示更新；没有构建号的同版本重建不会提示更新。": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update checks compare the marketing version first. If the release tag includes a +build number (for example v0.6.19+27), the current CFBundleVersion is compared when the marketing version is equal, and only a greater build is offered; rebuilding the same version without a build number is not reported as newer."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新检查先比较版本号；若发布 tag 带有 +构建号（例如 v0.6.19+27），同一版本号下还会比较当前 CFBundleVersion，只有更大的构建号才提示更新；没有构建号的同版本重建不会提示更新。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

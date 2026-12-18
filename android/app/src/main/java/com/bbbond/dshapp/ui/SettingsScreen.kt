@@ -105,6 +105,7 @@ import com.bbbond.dshapp.update.UpdateCenter
 import com.bbbond.dshapp.update.UpdateChannels
 import com.bbbond.dshapp.update.UpdatePolicy
 import com.bbbond.dshapp.update.UpdateUiState
+import com.bbbond.dshapp.update.canStartDownloadFor
 import com.bbbond.dshapp.update.updateStatusText
 import com.bbbond.dshapp.web.NetworkStatusReader
 import java.time.Instant
@@ -476,7 +477,7 @@ fun SettingsScreen(onBack: () -> Unit, onAllWebDataCleared: () -> Unit = {}) {
                             ) {
                                 Text(resources.getString(R.string.settings_screen_version_update), style = SType.RowTitle)
                                 Text(
-                                    updateStatusText(updateState),
+                                    updateStatusText(updateState, UpdateChannels.current),
                                     style = if (updateState is UpdateUiState.Failed) {
                                         SType.Hint.copy(color = SColor.Danger)
                                     } else {
@@ -505,7 +506,7 @@ fun SettingsScreen(onBack: () -> Unit, onAllWebDataCleared: () -> Unit = {}) {
                                     is UpdateUiState.Available -> when (val plan = action) {
                                         null -> Unit
                                         is UpdateAction.InAppApk -> {
-                                            if (installState is InstallUiState.Idle) {
+                                            if (installState.canStartDownloadFor(state.latestVersion)) {
                                                 SPrimaryButton(
                                                     resources.getString(R.string.settings_screen_download_and_install),
                                                     height = SDimen.InCardButton,
@@ -599,12 +600,15 @@ fun SettingsScreen(onBack: () -> Unit, onAllWebDataCleared: () -> Unit = {}) {
                                             },
                                         )
                                         is InstallUiState.Cancelled -> {
-                                            if (available != null && action is UpdateAction.InAppApk) {
+                                            if (ins.canRetryInstall) {
                                                 SPrimaryButton(
-                                                    resources.getString(R.string.settings_screen_retry_download),
+                                                    resources.getString(R.string.settings_screen_retry_install),
                                                     height = SDimen.InCardButton,
-                                                    modifier = Modifier.testTag("settings_retry_update"),
-                                                    onClick = { AppUpdateManager.startDownload(context.applicationContext, available) },
+                                                    modifier = Modifier.testTag("settings_retry_update_install"),
+                                                    onClick = {
+                                                        val target = activity
+                                                        if (target != null) AppUpdateManager.retryInstall(target)
+                                                    },
                                                 )
                                             }
                                         }

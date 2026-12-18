@@ -34,6 +34,9 @@ object ApkPreflight {
         val signerHistoryDigests: Set<String> = signerDigests,
         val abis: List<String>,
         val singleApk: Boolean,
+        val hasPastSigningCertificates: Boolean = false,
+        val debuggable: Boolean = false,
+        val testOnly: Boolean = false,
     )
 
     enum class Failure {
@@ -46,6 +49,7 @@ object ApkPreflight {
         ABI_INCOMPATIBLE,
         SIGNATURE_MISMATCH,
         CROSS_CHANNEL_INSTALL,
+        DEBUG_OR_TEST_APK,
     }
 
     sealed interface Result {
@@ -66,6 +70,9 @@ object ApkPreflight {
         if (channel == UpdateChannel.GitHub && installed.installerPackageName == "com.android.vending") {
             return Result.Rejected(Failure.CROSS_CHANNEL_INSTALL)
         }
+        if (candidate.debuggable || candidate.testOnly) {
+            return Result.Rejected(Failure.DEBUG_OR_TEST_APK)
+        }
         if (!candidate.singleApk) return Result.Rejected(Failure.SPLIT_APK)
         if (expectedVersionName != null) {
             val expected = expectedVersionName.trim().removePrefix("v").removePrefix("V")
@@ -80,24 +87,34 @@ object ApkPreflight {
         if (candidate.abis.isNotEmpty() && candidate.abis.none { it in installed.supportedAbis }) {
             return Result.Rejected(Failure.ABI_INCOMPATIBLE)
         }
-        val signatureOk = installed.signerDigests.all { digest ->
-            digest in candidate.signerDigests || digest in candidate.signerHistoryDigests
+        val exactSigners = candidate.signerDigests == installed.signerDigests
+        val rotationLineage = candidate.hasPastSigningCertificates &&
+            candidate.signerDigests.isNotEmpty() &&
+            installed.signerDigests.all { it in candidate.signerHistoryDigests } &&
+            candidate.signerDigests.all { it in candidate.signerHistoryDigests }
+        if (!exactSigners && !rotationLineage) {
+            return Result.Rejected(Failure.SIGNATURE_MISMATCH)
         }
-        if (!signatureOk) return Result.Rejected(Failure.SIGNATURE_MISMATCH)
         return Result.Compatible
     }
+
+    private data class SigningDigests(
+        val current: Set<String>,
+        val history: Set<String>,
+        val hasPast: Boolean,
+    )
 
     private fun CandidateApkInfo.signersEmpty(): Boolean = signerDigests.isEmpty()
 
     fun inspectInstalled(context: Context): InstalledAppInfo? = runCatching {
         val info = context.packageManager.getPackageInfo(context.packageName, signingFlags()) ?: return null
-        val (current, history) = signatureDigests(info)
+        val signing = signatureDigests(info)
         InstalledAppInfo(
             packageName = info.packageName,
             versionName = info.versionName,
             longVersionCode = PackageInfoCompat.getLongVersionCode(info),
-            signerDigests = current,
-            signerHistoryDigests = history,
+            signerDigests = signing.current,
+            signerHistoryDigests = signing.history,
             supportedAbis = Build.SUPPORTED_ABIS.toList(),
             installerPackageName = installerPackageName(context),
         )
@@ -107,16 +124,19 @@ object ApkPreflight {
         if (!apk.isFile || apk.length() <= 0L) return null
         val info = context.packageManager.getPackageArchiveInfo(apk.absolutePath, signingFlags()) ?: return null
         val application = info.applicationInfo ?: return null
-        val (current, history) = signatureDigests(info)
+        val signing = signatureDigests(info)
         CandidateApkInfo(
             packageName = info.packageName,
             versionName = info.versionName,
             longVersionCode = PackageInfoCompat.getLongVersionCode(info),
             minSdk = application.minSdkVersion.takeIf { it > 0 } ?: 1,
-            signerDigests = current,
-            signerHistoryDigests = history,
+            signerDigests = signing.current,
+            signerHistoryDigests = signing.history,
             abis = apkAbis(apk),
             singleApk = info.splitNames.isNullOrEmpty() && application.splitSourceDirs.isNullOrEmpty(),
+            hasPastSigningCertificates = signing.hasPast,
+            debuggable = (application.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0,
+            testOnly = (application.flags and android.content.pm.ApplicationInfo.FLAG_TEST_ONLY) != 0,
         )
     }.getOrNull()
 
@@ -128,20 +148,22 @@ object ApkPreflight {
             PackageManager.GET_SIGNATURES
         }
 
-    private fun signatureDigests(info: PackageInfo): Pair<Set<String>, Set<String>> {
+    private fun signatureDigests(info: PackageInfo): SigningDigests {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signing = info.signingInfo ?: return emptySet<String>() to emptySet()
+            val signing = info.signingInfo
+                ?: return SigningDigests(emptySet(), emptySet(), false)
             val current = signing.apkContentsSigners.orEmpty().map { digest(it) }.toSet()
-            val history = if (signing.hasPastSigningCertificates()) {
+            val hasPast = signing.hasPastSigningCertificates()
+            val history = if (hasPast) {
                 signing.signingCertificateHistory.orEmpty().map { digest(it) }.toSet() + current
             } else {
                 current
             }
-            return current to history
+            return SigningDigests(current, history, hasPast)
         }
         @Suppress("DEPRECATION")
         val current = info.signatures.orEmpty().map { digest(it) }.toSet()
-        return current to current
+        return SigningDigests(current, current, false)
     }
 
     private fun digest(signature: Signature): String {

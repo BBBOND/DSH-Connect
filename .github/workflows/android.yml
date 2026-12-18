@@ -30,6 +30,33 @@ jobs:
       - name: Unit tests & debug build
         working-directory: android
         run: ./gradlew :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify debug and GitHub release manifests
+        working-directory: android
+        run: |
+          set -euo pipefail
+          debug_manifest=app/build/intermediates/merged_manifests/debug/processDebugManifest/AndroidManifest.xml
+          test -f "$debug_manifest"
+          if grep -Eq 'REQUEST_INSTALL_PACKAGES|InstallResultReceiver' "$debug_manifest"; then
+            echo "debug manifest must not contain APK install permission or receiver" >&2
+            exit 1
+          fi
+          ./gradlew :app:processReleaseManifest
+          release_manifest=app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml
+          grep -q 'android.permission.REQUEST_INSTALL_PACKAGES' "$release_manifest"
+          grep -q 'InstallResultReceiver' "$release_manifest"
+      - name: Verify store manifest removes APK install entry
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew -PdshUpdateChannel=store :app:generateReleaseBuildConfig :app:processReleaseManifest
+          store_manifest=app/build/intermediates/merged_manifests/release/processReleaseManifest/AndroidManifest.xml
+          if grep -Eq 'REQUEST_INSTALL_PACKAGES|InstallResultReceiver|\.updates|update_file_paths|package-archive' "$store_manifest"; then
+            echo "store manifest still contains APK install components" >&2
+            cat "$store_manifest"
+            exit 1
+          fi
+          build_config=app/build/generated/source/buildConfig/release/com/bbbond/dshapp/BuildConfig.java
+          grep -q 'UPDATE_CHANNEL = "store"' "$build_config"
       - name: Leak check
         uses: gitleaks/gitleaks-action@v2
         env:

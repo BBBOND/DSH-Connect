@@ -12,12 +12,13 @@ sealed interface RedirectResult {
 }
 
 /**
- * 主更新路径：不占 GitHub REST API 配额的 HTML 302。
+ * 兜底更新路径：不占 GitHub REST API 配额的 HTML 302。
  *
  * `GET https://github.com/BBBOND/DSH-Connect/releases/latest` 会返回 302，Location 形如
  * `https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14`。这里只信任 GitHub 主机上
- * 本仓库的 tag 页面，并只从 URL 中提取 tag；APK / 校验文件 / 发布页地址都由 tag 推导，
- * 因此不需要额外请求，也不接受 Location 里夹带的其他主机或路径。
+ * 本仓库的 tag 页面，并只从 URL 中提取 tag 与发布页地址；不根据 tag 猜测或伪造
+ * APK / `.sha256` 资产（assets 为空），因此只能显示新版本并打开发布页手工安装。
+ * 真实资产是否存在、是否唯一由 REST API 元数据确认（见 [GitHubReleaseClient]）。
  */
 object ReleaseRedirect {
     const val REPO_URL = "https://github.com/BBBOND/DSH-Connect"
@@ -76,23 +77,14 @@ object ReleaseRedirect {
     }
 
     /**
-     * 由 tag 推导发布信息：
-     * - 发布页 `.../releases/tag/<tag>`；
-     * - APK `.../releases/download/<tag>/DSH-Connect-<version>-android-release.apk`
-     *   （<version> 为去掉前导 v 的 tag）；
-     * - 校验文件为 APK 地址 + `.sha256`。
+     * 由 tag 推导发布信息：只给出发布页地址，资产列表保持为空。
+     * 不从 tag 伪造 `DSH-Connect-<版本>-android-release.apk` 或 `.sha256`。
      */
     fun releaseForTag(tag: String): ReleaseInfo {
-        val version = tag.removePrefix("v").removePrefix("V")
-        val apkName = "DSH-Connect-$version-android-release.apk"
-        val apkUrl = "$REPO_URL/releases/download/$tag/$apkName"
         return ReleaseInfo(
             tagName = tag,
             htmlUrl = "$REPO_URL/releases/tag/$tag",
-            assets = listOf(
-                ReleaseAsset(apkName, apkUrl),
-                ReleaseAsset("$apkName.sha256", "$apkUrl.sha256"),
-            ),
+            assets = emptyList(),
         )
     }
 }

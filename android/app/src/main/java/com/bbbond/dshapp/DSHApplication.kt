@@ -10,5 +10,6 @@ class DSHApplication : Application() {
         AppStrings.initialize(this)
         // 进程重启后按实际安装版本与待安装记录对账（更新成功/中断清理）。
         AppUpdateManager.initialize(this)
+        AppUpdateManager.onForeground(this)
     }
 }

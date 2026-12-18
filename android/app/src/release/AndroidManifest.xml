@@ -1,5 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- GitHub Release 变体的应用内 APK 覆盖安装需要用户授权「安装未知应用」。 -->
+    <!-- 仅 GitHub Release 变体声明安装来源权限；store 变体使用 src/release-store 的清单。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- 只接收本应用显式 PendingIntent 发来的 PackageInstaller 结果。 -->
+    <application>
+        <receiver
+            android:name=".update.InstallResultReceiver"
+            android:exported="false" />
+    </application>
 </manifest>

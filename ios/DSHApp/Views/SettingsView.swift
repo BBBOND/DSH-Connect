@@ -132,9 +132,22 @@ struct SettingsView: View {
                             UIApplication.shared.open(url)
                         }
                         .accessibilityIdentifier("openUpdateChannel")
-                    case .channelUnavailable(let channel):
-                        if let channel {
-                            Text(String(localized: "当前构建未配置可用的 \(channel.displayName) 入口，请查看发布说明。"))
+                    case .channelUnavailable(let channel, let reason):
+                        switch reason {
+                        case .missingStoreReceipt:
+                            if let channel {
+                                Text(String(localized: "当前构建缺少应用商店安装凭据，无法确认 \(channel.displayName) 更新，请查看发布说明。"))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        case .invalidURL:
+                            if let channel {
+                                Text(String(localized: "当前构建未配置可用的 \(channel.displayName) 入口，请查看发布说明。"))
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                            }
+                        case .unknownChannel:
+                            Text(String(localized: "当前构建的更新渠道配置不可用，请查看发布说明。"))
                                 .font(.footnote)
                                 .foregroundStyle(.secondary)
                         }
@@ -147,6 +160,9 @@ struct SettingsView: View {
                 if case .source = ReleaseDistribution.current() {
                     DisclosureGroup(String(localized: "源码版重新签名安装说明")) {
                         Text(String(localized: "源码版不提供应用内 IPA 安装。请使用与当前安装相同的 Apple Team、Bundle ID（com.bbbond.dshapp）、App Group、Keychain 访问组、entitlements 以及 Share Extension、PacketTunnel 配置重新签名并安装新版本；从另一身份重签不会保留原有连接数据与凭据，需要重新绑定。"))
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        Text(String(localized: "更新检查先比较版本号；若发布 tag 带有 +构建号（例如 v0.6.19+27），同一版本号下还会比较当前 CFBundleVersion，只有更大的构建号才提示更新；没有构建号的同版本重建不会提示更新。"))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -198,9 +214,23 @@ struct SettingsView: View {
         }
     }
 
+    private func currentBundleVersion() -> Int? {
+        let raw = Bundle.main.infoDictionary?["CFBundleVersion"]
+        if let number = raw as? NSNumber { return number.intValue }
+        if let text = raw as? String {
+            return Int(text.trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        return nil
+    }
+
     private func present(release: ReleaseUpdate) {
         let current = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.0.0"
-        let action = ReleaseUpdate.action(current: current, release: release, distribution: ReleaseDistribution.current())
+        let action = ReleaseUpdate.action(
+            current: current,
+            release: release,
+            distribution: ReleaseDistribution.current(),
+            currentBuild: currentBundleVersion()
+        )
         self.release = release
         updateAction = action
         switch action {

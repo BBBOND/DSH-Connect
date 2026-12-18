@@ -7,70 +7,60 @@ import org.robolectric.annotation.Config
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/// 主更新路径：解析 github.com/.../releases/latest 的 302 Location，
-/// 由 tag 推导发布页 / APK / .sha256，不占 REST API 配额；畸形 Location 与非 302 都要可读失败。
+/// HTML 302 只是 API 失败时的兜底：只解析 tag 与发布页，不根据 tag 伪造 APK/.sha256。
+/// 真实资产是否存在由 REST API 元数据确认（见 ReleaseAssetsTest / ReleaseJsonTest）。
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN")
 class ReleaseRedirectTest {
     private val location = "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14"
-    private val apkUrl =
-        "https://github.com/BBBOND/DSH-Connect/releases/download/v0.6.14/DSH-Connect-0.6.14-android-release.apk"
 
     @Test
-    fun resolvesRedirectLocationToDerivedRelease() {
+    fun resolvesRedirectLocationToReleasePageWithoutInventingAssets() {
         val result = ReleaseRedirect.resolve(302, location)
         assertTrue(result is RedirectResult.Success)
         val release = (result as RedirectResult.Success).release
         assertEquals("v0.6.14", release.tagName)
         assertEquals("https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14", release.htmlUrl)
-        assertEquals(2, release.assets.size)
-        assertEquals("DSH-Connect-0.6.14-android-release.apk", release.assets[0].name)
-        assertEquals(apkUrl, release.assets[0].downloadUrl)
-        assertEquals("DSH-Connect-0.6.14-android-release.apk.sha256", release.assets[1].name)
-        assertEquals("$apkUrl.sha256", release.assets[1].downloadUrl)
+        assertTrue("redirect fallback must not fabricate assets", release.assets.isEmpty())
+        assertNull(ReleaseAssets.findApk(release.assets, release.tagName))
     }
 
     @Test
-    fun derivedAssetsAreChosenAsDirectApkTarget() {
+    fun redirectFallbackAlwaysUsesReleasePageManualTarget() {
         val release = (ReleaseRedirect.resolve(302, location) as RedirectResult.Success).release
-        val apk = ReleaseAssets.findApk(release.assets, release.tagName)!!
-        assertEquals(apkUrl, apk.apkUrl)
-        assertEquals("$apkUrl.sha256", apk.sha256Url)
-
         val target = ReleaseAssets.downloadTarget(release)
-        assertEquals(apkUrl, target.url)
-        assertTrue(target.directApk)
+        assertEquals(release.htmlUrl, target.url)
+        assertFalse(target.directApk)
+        assertNull(target.sha256Url)
     }
 
     @Test
-    fun tagWithoutVPrefixStillDerivesMatchingAssetName() {
+    fun tagWithoutVPrefixStillBuildsReleasePageAndNoAssets() {
         val release = ReleaseRedirect.releaseForTag("0.6.14")
         assertEquals("0.6.14", release.tagName)
         assertEquals(
             "https://github.com/BBBOND/DSH-Connect/releases/tag/0.6.14",
             release.htmlUrl,
         )
-        assertEquals(
-            "https://github.com/BBBOND/DSH-Connect/releases/download/0.6.14/DSH-Connect-0.6.14-android-release.apk",
-            release.assets[0].downloadUrl,
-        )
+        assertTrue(release.assets.isEmpty())
     }
 
     @Test
-    fun redirectReleaseFeedsUpdateDecision() {
+    fun redirectReleaseStillReportsNewVersionButOnlyManualPage() {
         val release = (ReleaseRedirect.resolve(302, location) as RedirectResult.Success).release
 
         val available = UpdateCheck.evaluate("0.6.13", release)
         assertTrue(available is UpdateCheckResult.UpdateAvailable)
         val update = available as UpdateCheckResult.UpdateAvailable
         assertEquals("0.6.14", update.latestVersion)
-        assertTrue(update.download.directApk)
-        assertEquals(apkUrl, update.download.url)
-        assertEquals("$apkUrl.sha256", update.download.sha256Url)
+        assertFalse(update.download.directApk)
+        assertEquals(release.htmlUrl, update.download.url)
+        assertNull(update.download.sha256Url)
 
         assertTrue(UpdateCheck.evaluate("0.6.14", release) is UpdateCheckResult.UpToDate)
     }

@@ -36,11 +36,32 @@ object ReleaseAssets {
     fun findApk(assets: List<ReleaseAsset>, tagName: String): ApkDownload? {
         val name = expectedApkName(tagName) ?: return null
         if (!safeAssetName(name)) return null
+        val tag = tagName.trim()
         val checksumName = name + CHECKSUM_SUFFIX
         val apks = assets.filter { it.name == name }
         val checksums = assets.filter { it.name == checksumName }
         if (apks.size != 1 || checksums.size != 1) return null
-        return ApkDownload(apks.single().downloadUrl, checksums.single().downloadUrl)
+        val apkUrl = apks.single().downloadUrl
+        val checksumUrl = checksums.single().downloadUrl
+        // 元数据中的下载地址必须是固定仓库、固定 tag、精确资产名的 GitHub HTTPS 路径。
+        if (!AssetDownloadPolicy.validateInitial(apkUrl, tag, name, checksum = false)) return null
+        if (!AssetDownloadPolicy.validateInitial(checksumUrl, tag, name, checksum = true)) return null
+        return ApkDownload(apkUrl, checksumUrl)
+    }
+
+    /** 发布页必须是本仓库固定 HTTPS release tag 地址（无凭据、查询串或片段）。 */
+    fun isTrustedReleasePage(htmlUrl: String, tagName: String): Boolean {
+        val tag = tagName.trim()
+        if (tag.isEmpty() || tag.contains('/')) return false
+        val expected = "${ReleaseRedirect.REPO_URL}/releases/tag/$tag"
+        if (htmlUrl.trim() != expected) return false
+        val uri = runCatching { java.net.URI(htmlUrl.trim()) }.getOrNull() ?: return false
+        return uri.scheme == "https" &&
+            (uri.host?.equals("github.com", ignoreCase = true) == true) &&
+            uri.userInfo.isNullOrEmpty() &&
+            uri.rawQuery == null &&
+            uri.rawFragment == null &&
+            (uri.port == -1 || uri.port == 443)
     }
 
     fun downloadTarget(release: ReleaseInfo): DownloadTarget {

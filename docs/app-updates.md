@@ -21,6 +21,7 @@
 - macOS 优先 Universal；只有 Universal 完全不存在时才回退到与当前进程架构一致的精确单架构名称（`arm64` 或 `x86_64`）。
 - `.sha256` 格式为 `<64 位十六进制摘要>  <文件名>`（`shasum -a 256` 默认输出；也接受 `*<文件名>`），文件名必须精确匹配所选资产。
 - 发布页必须是 `https://github.com/BBBOND/DSH-Connect/releases/tag/<tag>`（无凭据、查询串或片段）；资产下载起始地址必须是 `https://github.com/BBBOND/DSH-Connect/releases/download/<tag>/<精确资产名>`。
+- 资产列表必须来自 GitHub Release 真实元数据（Android 以 REST API `releases/latest` 为主；API 失败时退回 HTML 302 只取得 tag 与发布页，不根据 tag 伪造 APK/`.sha256`，只提供发布页手工安装）。元数据中精确资产与同名校验文件必须各出现且仅出现一次，浏览器下载 URL 也必须匹配固定仓库与 tag 路径；缺失、重复、错平台、预发行或不匹配时只给发布页。
 
 ## 下载安全边界
 
@@ -29,7 +30,7 @@ Android 与桌面端共用同样的受限下载策略（各自实现）：
 - 只允许 HTTPS；拒绝 HTTP 降级、带嵌入凭据的地址、非默认端口与片段。
 - 每一跳重定向都重新校验。只允许 GitHub 主站上的精确资产路径，以及 GitHub 资产 CDN 白名单主机：`objects.githubusercontent.com`、`release-assets.githubusercontent.com`、`github-releases.githubusercontent.com`。CDN 可携带带签名的查询串，但不会写入日志、错误文案或状态文件。
 - 独立网络客户端不携带 Cookie、工作区令牌、`Authorization` 或连接地址；不跟随系统浏览器/WebView 的登录态。
-- 限制跳转次数、响应体积（APK/DMG 上限 256 MiB / 512 MiB，校验文件 4 KiB）与总耗时（下载 15 分钟、校验文件 30 秒）。
+- 限制跳转次数、响应体积（APK/DMG 上限 256 MiB / 512 MiB，校验文件 4 KiB）与总耗时（Android 下载含校验文件共 10 分钟、连接 15 秒、单次读取 30 秒；桌面端校验文件 30 秒、DMG 下载 15 分钟）。
 - 写入应用私有临时文件；内容摘要匹配后才封存为候选并登记待安装记录。取消、失败、断线、磁盘满、摘要不匹配都会清理临时文件；未完成的文件不能进入安装流程。
 - 同一更新同时只允许一个下载或安装交接；重复点击不会重复下载。
 
@@ -38,21 +39,22 @@ Android 与桌面端共用同样的受限下载策略（各自实现）：
 ### 构建渠道与权限
 
 - 发行渠道由 Gradle `BuildConfig.UPDATE_CHANNEL` 固定，不从服务端或运行时配置改写：
-  - release 默认 `github`；传 `-PdshUpdateChannel=store` 可构建商店渠道配置（不提供应用内 APK 下载，交给应用商店更新）。
-  - debug 构建固定为 `debug`，不进入应用内安装（调试包有独立包名和测试签名，本就不能覆盖正式版）。
-- `REQUEST_INSTALL_PACKAGES` 只声明在 `android/app/src/release/AndroidManifest.xml`（debug 另有开发用声明），主 Manifest 不再无条件持有；未来真正的 Play 变体应移除该权限与 APK 交接入口。
-- 更新 APK 使用独立 FileProvider：authority 为 `${applicationId}.updates`，只暴露 `files/update-apk/`（`res/xml/update_file_paths.xml`），与普通工作区下载的 `${applicationId}.files` 缓存路径分离。待安装元数据存在 SharedPreferences，不在暴露目录中。
+  - release 默认 `github`：使用 `src/release/AndroidManifest.xml`，声明 `REQUEST_INSTALL_PACKAGES` 与未导出的 `InstallResultReceiver`。
+  - 传 `-PdshUpdateChannel=store` 构建商店渠道配置：Gradle sourceSets 切换为 `src/release-store/AndroidManifest.xml`，合并后的 release Manifest 不含 `REQUEST_INSTALL_PACKAGES`、`InstallResultReceiver`、`.updates` provider 或 APK 查询项，也不提供应用内 APK 下载，交给应用商店更新。
+  - debug 构建固定为 `debug`，主 Manifest 不包含安装权限、更新 provider 或接收器；debug 不进入应用内安装。
+- 不再提供更新专用 FileProvider 或 `ACTION_VIEW` 兜底：无法在各类 OEM 上可靠地只识别系统安装器，因此移除跨应用 URI 授权入口，只使用系统 `PackageInstaller`。普通工作区下载仍使用原有 `${applicationId}.files` FileProvider。
+- 已验证 APK 位于私有 `files/update-apk/`（仅最终文件）；临时下载位于独立私有 `files/update-tmp/`，不暴露给任何 FileProvider。待安装元数据与原因存在 SharedPreferences，关键状态用 `commit()` 持久化。
 
 ### 流程与校验
 
 1. 设置页「关于 → 版本更新」检查到新版本且 release 提供精确 APK + 同名 `.sha256` 时，显示「下载并安装」；否则只显示发布页与手工说明。
 2. 下载与校验在后台协程进行，状态脱离设置页 Composable：`Downloading(latestVersion, downloaded, total)`、`Verifying`、`ReadyToInstall`、`NeedPermission`、`Installing`、`Installed`、`Cancelled`、`Failed`。UI 提供进度、取消和重试。
 3. 校验文件先下载并解析，再流式下载 APK 到私有临时文件，核对 SHA-256 后改名为 `update-apk/<资产名>`。
-4. **安装前预检**（`ApkPreflight`）：包名必须等于已安装包名；必须是单个 APK（拒绝 split APK）；签名必须与已安装应用相同或来自候选 APK 的签名轮换谱系（已安装签名出现在候选签名或 `signingCertificateHistory` 中）；ABI 兼容（纯 Java 或无匹配 ABI 时分别处理）；`minSdk <= 当前系统 API`；`versionName` 与发布版本一致；`longVersionCode` 严格大于已安装版本；GitHub 渠道拒绝覆盖从 `com.android.vending`（Play）安装的同包应用。预检不能替代系统安装器的最终校验。
+4. **安装前预检**（`ApkPreflight`）：包名必须等于已安装包名；拒绝 debuggable / testOnly APK；必须是单个 APK（拒绝 split APK）；签名必须与已安装应用完全相同，或候选带签名轮换谱系（`hasPastSigningCertificates` 且已安装签名与候选当前签名都在 `signingCertificateHistory` 中），多签名/额外签名不能绕过；ABI 兼容（纯 Java 或无匹配 ABI 时分别处理）；`minSdk <= 当前系统 API`；`versionName` 与发布版本一致；`longVersionCode` 严格大于已安装版本；GitHub 渠道拒绝覆盖从 `com.android.vending`（Play）安装的同包应用。预检不能替代系统安装器的最终校验。
 5. 首次安装交接只在前台发起。`canRequestPackageInstalls()` 为 false 时持久化 `awaiting_permission` 并跳转 `ACTION_MANAGE_UNKNOWN_APP_SOURCES` 指向本包；返回设置页（`ON_RESUME`）时重新核验文件摘要、预检与授权，授权通过后由用户继续安装。
-6. 主路径使用 `PackageInstaller.Session` 以 `MODE_FULL_INSTALL` 流式写入并 `fsync` 后提交；结果通过显式 `PendingIntent` 发给未导出的 `InstallResultReceiver`，校验 session id 与本应用记录一致。`STATUS_PENDING_USER_ACTION` 时打开系统确认界面；`STATUS_SUCCESS` 不立即声称成功，下一次启动或回到前台时用 `PackageManager` 读取的实际 `versionName`/`longVersionCode` 对账后才显示成功；中止、失败、被设备策略阻止分别显示分类原因，有可重试文件时提供重试安装。
-7. 仅当 `PackageInstaller` 启动失败且 `PackageManager` 确认存在可处理 `application/vnd.android.package-archive` 的系统安装器时，才用独立 FileProvider 生成单个已验证 APK 的只读 `content://` 授权交给 `ACTION_VIEW` 兜底；记录并回收授予检查器的 URI 权限。
-8. 进程被系统更新替换或后台中断后，新进程启动和回到前台都会按 `PendingUpdate` 记录对账：目标版本已安装则清理候选并显示成功；未安装则重新核验文件摘要、预检与授权后允许继续；临时文件、过期候选（24 小时）和不再需要的 URI 授权会被清理。
+6. 仅使用 `PackageInstaller.Session` 以 `MODE_FULL_INSTALL` 流式写入并 `fsync` 后提交；结果通过显式 `PendingIntent` 发给仅 GitHub Release 清单声明的未导出 `InstallResultReceiver`，同时校验系统 session id 与本应用附带 session id 都与待安装记录一致（不匹配或非本接收器 action 直接忽略）。`STATUS_PENDING_USER_ACTION` 只允许打开系统安装器/权限控制器包（`android`、`com.android.packageinstaller`、`com.google.android.packageinstaller`、`com.android.permissioncontroller`、`com.google.android.permissioncontroller`）的确认界面，否则拒绝启动并记录失败；`STATUS_SUCCESS` 不立即声称成功，下一次启动或回到前台时用 `PackageManager` 读取的实际 `versionName`/`longVersionCode` 对账后才显示成功；中止/失败/被设备策略阻止分别持久化 `cancelled` 或 `failed` 原因（保留已验证文件供重试），`ON_RESUME` reconcile 不会把失败/取消回写为可安装。取消安装后可点「重试安装」；被策略阻止不可重试。
+7. 已移除 `ACTION_VIEW` + FileProvider 兜底；`PackageInstaller` 创建会话失败时保留已验证文件并显示可重试的安装器错误。悬挂的会话超过 30 分钟或重试前会被 `abandonSession` 清理。
+8. 进程被系统更新替换或后台中断后，新进程启动和回到前台都会按 `PendingUpdate` 记录对账（reconcile 串行化并用 generation 防止与下载/安装并发覆盖）：目标版本已安装则清理候选并显示成功；未安装则校验路径必须位于 `files/update-apk/` 且文件名与记录一致、重新核对摘要（缺失或损坏清理并失败）、预检与授权后允许继续；`failed`/`cancelled` phase 保留原失败/取消原因与重试安装入口。临时文件、过期候选（24 小时）会被清理。终态 Installed 或 Failed(retry=null) 不锁死后续新版本的下载入口。
 
 ### 发行 APK 签名与版本码
 
@@ -60,6 +62,7 @@ Android 与桌面端共用同样的受限下载策略（各自实现）：
 - 每次发布递增 `versionCode`（当前 25，下一次至少 26），`versionName` 与 Release tag 一致（如 `0.6.19`）。修复发版也使用更高 `versionCode`，Android 消费者版不允许降级覆盖。
 - 发布前用 `apksigner verify --print-certs <apk>` 核对证书摘要，并与已安装应用 `adb shell pm dump com.bbbond.dshapp | grep -A3 signatures` 或旧版预检结果比对；确认 `aapt2 dump badging` 的包名、versionCode、versionName、minSdk 与 ABI 列表。
 - 覆盖升级实测需在最低支持 API（26）和一台当前 Android 真机上，用相同测试签名安装上一版，再应用内下载并覆盖安装新版，验证原有连接库、加密凭据与偏好仍可读。旧进程被系统终止后重新启动应显示已更新并清理旧候选。
+- 发布前检查合并清单：GitHub release 含安装权限与接收器；`-PdshUpdateChannel=store` 的 release 合并清单与 debug 合并清单都不含 `REQUEST_INSTALL_PACKAGES`、`InstallResultReceiver` 或 `.updates`（CI 已断言）。
 
 ### 常见失败与用户指引
 
@@ -75,12 +78,12 @@ iOS 不能由应用自行下载 IPA 并覆盖已安装应用。应用只根据�
 
 - `Info.plist` 的 `DSHUpdateChannel`（在 `ios/project.yml` 中由 `DSH_UPDATE_CHANNEL` 生成）：
   - `source`（默认，也是缺失值）：源码构建。显示发布说明页和重新签名安装指引。
-  - `appstore`：配合 `DSHUpdateChannelURL`（`DSH_UPDATE_CHANNEL_URL`）指向官方 App Store 入口（仅接受 `https://apps.apple.com/...`，无凭据、非默认端口、片段）。
-  - `testflight`：配合官方 TestFlight 入口（仅接受 `https://testflight.apple.com/...`）。
+  - `appstore`：配合 `DSHUpdateChannelURL`（`DSH_UPDATE_CHANNEL_URL`）指向官方 App Store 入口（仅接受 `https://apps.apple.com/...`，无凭据、非默认端口、片段），并要求构建/安装具备 App Store 凭据（`Bundle.main.appStoreReceiptURL` 非空）作为渠道证据。
+  - `testflight`：配合官方 TestFlight 入口（仅接受 `https://testflight.apple.com/...`）并同样要求商店安装凭据。
   - 其他未知值：渠道不可用，只显示发布说明。
-- 配置了渠道但 URL 缺失、非法或不是官方主机时显示「当前构建未配置可用的入口」并保留发布说明页，不会打开不可信地址。
-- 通过 App Store / TestFlight 更新由系统核验资格与版本；应用在返回前台、重启后比较当前 `CFBundleShortVersionString` 与已检查的 release tag，版本达到后即显示已更新/最新。
-- 版本检查、发布说明页与打开渠道链接均不携带工作区凭据（`ReleaseUpdate` 使用无 Cookie、无凭据的临时会话）。
+- 渠道不可用时区分原因并提示：缺少商店安装凭据（`missingStoreReceipt`）、URL 缺失/非法/非官方主机（`invalidURL`）或未知渠道配置（`unknownChannel`），均保留发布说明页，不会打开不可信地址。
+- 版本比较：先比较 `CFBundleShortVersionString` 与 release tag 的营销版本（三段数字，预发行 tag 不视为更新）；若 release tag 带 `+构建号`（例如 `v0.6.19+27`），同一营销版本下再比较当前 `CFBundleVersion`，只有更大的构建号才提示更新；不带构建号的同版本重建不会提示更新。应用在返回前台、重启后以实际安装的 `CFBundleShortVersionString`/`CFBundleVersion` 重新判断是否已更新。
+- 通过 App Store / TestFlight 更新由系统核验资格与版本；版本检查、发布说明页与打开渠道链接均不携带工作区凭据（`ReleaseUpdate` 使用无 Cookie、无凭据的临时会话）。
 
 ### 源码版重新签名安装要求
 
@@ -144,6 +147,7 @@ iOS 不能由应用自行下载 IPA 并覆盖已安装应用。应用只根据�
 cargo test --locked --manifest-path cli/Cargo.toml
 cargo test --locked --manifest-path desktop/Cargo.toml
 android/gradlew -p android :app:testDebugUnitTest :app:compileDebugAndroidTestKotlin
+android/gradlew -p android -PdshUpdateChannel=store :app:generateReleaseBuildConfig :app:processReleaseManifest
 (cd ios && xcodegen generate && xcodebuild -project DSHApp.xcodeproj -scheme DSHApp \
   -destination 'platform=iOS Simulator,name=iPhone 17 Pro' -only-testing:DSHAppTests test)
 ```

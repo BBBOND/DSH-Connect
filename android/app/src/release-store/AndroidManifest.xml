@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- 商店渠道不声明安装来源权限，也不包含 PackageInstaller 结果接收器等 APK 交接组件。 -->
+</manifest>

@@ -32,6 +32,9 @@ class ApkPreflightTest {
         history: Set<String> = signers,
         abis: List<String> = listOf("arm64-v8a"),
         singleApk: Boolean = true,
+        hasPastSigningCertificates: Boolean = false,
+        debuggable: Boolean = false,
+        testOnly: Boolean = false,
     ) = ApkPreflight.CandidateApkInfo(
         packageName = packageName,
         versionName = versionName,
@@ -41,6 +44,9 @@ class ApkPreflightTest {
         signerHistoryDigests = history,
         abis = abis,
         singleApk = singleApk,
+        hasPastSigningCertificates = hasPastSigningCertificates,
+        debuggable = debuggable,
+        testOnly = testOnly,
     )
 
     private fun rejected(
@@ -83,7 +89,30 @@ class ApkPreflightTest {
         assertEquals(
             null,
             rejected(
-                candidate(signers = setOf("bb"), history = setOf("bb", "aa")),
+                candidate(
+                    signers = setOf("bb"),
+                    history = setOf("bb", "aa"),
+                    hasPastSigningCertificates = true,
+                ),
+                installed(signers = setOf("aa")),
+            ),
+        )
+        // 没有签名轮换谱系标记时，多签名/加签名不能绕过。
+        assertEquals(
+            ApkPreflight.Failure.SIGNATURE_MISMATCH,
+            rejected(
+                candidate(signers = setOf("aa", "bb"), history = setOf("aa", "bb")),
+                installed(signers = setOf("aa")),
+            ),
+        )
+        assertEquals(
+            ApkPreflight.Failure.SIGNATURE_MISMATCH,
+            rejected(
+                candidate(
+                    signers = setOf("bb"),
+                    history = setOf("bb", "aa"),
+                    hasPastSigningCertificates = false,
+                ),
                 installed(signers = setOf("aa")),
             ),
         )
@@ -91,10 +120,20 @@ class ApkPreflightTest {
         assertEquals(
             ApkPreflight.Failure.SIGNATURE_MISMATCH,
             rejected(
-                candidate(signers = setOf("bb"), history = setOf("bb", "cc")),
+                candidate(
+                    signers = setOf("bb"),
+                    history = setOf("bb", "cc"),
+                    hasPastSigningCertificates = true,
+                ),
                 installed(signers = setOf("aa")),
             ),
         )
+    }
+
+    @Test
+    fun debugAndTestOnlyApksAreRejected() {
+        assertEquals(ApkPreflight.Failure.DEBUG_OR_TEST_APK, rejected(candidate(debuggable = true)))
+        assertEquals(ApkPreflight.Failure.DEBUG_OR_TEST_APK, rejected(candidate(testOnly = true)))
     }
 
     @Test

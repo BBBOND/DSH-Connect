@@ -490,4 +490,6 @@
     <string name="preflight_abi_incompatible">This APK does not support this device CPU architecture.</string>
     <string name="preflight_signature_mismatch">APK signature does not match the installed app.</string>
     <string name="preflight_cross_channel_install">The installed app came from an app store and cannot be updated with the GitHub APK.</string>
+    <string name="preflight_debug_or_test_apk">Debug or test APK cannot be installed as a release update.</string>
+    <string name="update_check_build_does_not_support_in_app_install">This build does not support in-app installation; open the release page for manual instructions</string>
 </resources>

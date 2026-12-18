@@ -79,6 +79,19 @@ android {
     }
     testOptions { unitTests.isIncludeAndroidResources = true }
 
+    sourceSets {
+        // store 渠道使用不含安装权限/APK 安装组件的清单；GitHub 渠道使用 release 清单。
+        getByName("release") {
+            manifest.srcFile(
+                if (releaseUpdateChannel == "store") {
+                    "src/release-store/AndroidManifest.xml"
+                } else {
+                    "src/release/AndroidManifest.xml"
+                }
+            )
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true

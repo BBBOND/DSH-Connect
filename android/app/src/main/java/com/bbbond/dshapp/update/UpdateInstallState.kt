@@ -23,7 +23,10 @@ sealed interface InstallUiState {
 
     data class Installed(val version: String) : InstallUiState
 
-    data class Cancelled(val latestVersion: String?) : InstallUiState
+    data class Cancelled(
+        val latestVersion: String?,
+        val canRetryInstall: Boolean = false,
+    ) : InstallUiState
 
     data class Failed(
         val latestVersion: String?,
@@ -36,6 +39,22 @@ sealed interface InstallUiState {
 }
 
 enum class RetryKind { DOWNLOAD, INSTALL, PERMISSION }
+
+/**
+ * 是否允许为某个目标版本启动新的下载。终态 Installed 或 Failed(retry=null) 不能
+ * 锁死后续版本的下载入口；同版本正在下载/等待安装/安装中时不重复下载。
+ */
+fun InstallUiState.canStartDownloadFor(targetVersion: String?): Boolean = when (this) {
+    InstallUiState.Idle -> true
+    is InstallUiState.Installed -> targetVersion != null && version != targetVersion
+    is InstallUiState.Failed -> retry == null && targetVersion != null && latestVersion != targetVersion
+    is InstallUiState.Cancelled -> !canRetryInstall
+    is InstallUiState.Downloading,
+    is InstallUiState.Verifying,
+    is InstallUiState.ReadyToInstall,
+    is InstallUiState.NeedPermission,
+    is InstallUiState.Installing -> false
+}
 
 enum class InstallFailureKind {
     NETWORK,
@@ -88,6 +107,7 @@ object InstallFailures {
         ApkPreflight.Failure.ABI_INCOMPATIBLE -> AppStrings.get(R.string.preflight_abi_incompatible)
         ApkPreflight.Failure.SIGNATURE_MISMATCH -> AppStrings.get(R.string.preflight_signature_mismatch)
         ApkPreflight.Failure.CROSS_CHANNEL_INSTALL -> AppStrings.get(R.string.preflight_cross_channel_install)
+        ApkPreflight.Failure.DEBUG_OR_TEST_APK -> AppStrings.get(R.string.preflight_debug_or_test_apk)
     }
 }
 
@@ -104,6 +124,14 @@ object InstallResultPolicy {
     const val STATUS_FAILURE_INCOMPATIBLE = 7
     const val STATUS_FAILURE_TIMEOUT = 8
 
+    private val TRUSTED_CONFIRMATION_PACKAGES = setOf(
+        "android",
+        "com.android.packageinstaller",
+        "com.google.android.packageinstaller",
+        "com.android.permissioncontroller",
+        "com.google.android.permissioncontroller",
+    )
+
     sealed interface Outcome {
         data object PendingUserAction : Outcome
         data object Success : Outcome
@@ -119,4 +147,19 @@ object InstallResultPolicy {
         STATUS_FAILURE_TIMEOUT -> Outcome.Failure(InstallFailureKind.TIMEOUT)
         else -> Outcome.Failure(InstallFailureKind.INSTALLER)
     }
+
+    /** 安装结果必须绑定到待安装记录里的 session；缺失或任一提供的身份不匹配都拒绝。 */
+    fun matchesSession(pendingSessionId: Int?, systemSessionId: Int, appSessionId: Int): Boolean {
+        if (pendingSessionId == null) return false
+        val systemProvided = systemSessionId >= 0
+        val appProvided = appSessionId >= 0
+        if (!systemProvided && !appProvided) return false
+        if (systemProvided && systemSessionId != pendingSessionId) return false
+        if (appProvided && appSessionId != pendingSessionId) return false
+        return true
+    }
+
+    /** 仅允许打开系统安装器/权限控制器包返回的确认界面。 */
+    fun isTrustedConfirmationPackage(packageName: String?): Boolean =
+        packageName != null && packageName in TRUSTED_CONFIRMATION_PACKAGES
 }

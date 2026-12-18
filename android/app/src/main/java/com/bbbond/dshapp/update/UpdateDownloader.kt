@@ -26,9 +26,9 @@ sealed interface DownloadOutcome {
  *   通过后才改名为候选 APK；失败/取消删除临时文件。
  */
 object UpdateDownloader {
-    private const val CONNECT_TIMEOUT_MS = 15_000
-    private const val READ_TIMEOUT_MS = 30_000
-    private const val TOTAL_TIMEOUT_MS = 10 * 60 * 1000L
+    internal const val CONNECT_TIMEOUT_MS = 15_000
+    internal const val READ_TIMEOUT_MS = 30_000
+    internal const val TOTAL_TIMEOUT_MS = 10 * 60 * 1000L
     private const val BUFFER_SIZE = 64 * 1024
 
     private class DownloadAbort(val kind: InstallFailureKind, val detail: String? = null) : Exception()
@@ -48,19 +48,26 @@ object UpdateDownloader {
         tag: String,
         assetName: String,
         updatesDir: File,
+        tempDir: File,
         cancel: AtomicBoolean,
         onProgress: (downloaded: Long, total: Long?) -> Unit,
         connectionFactory: (URL) -> HttpURLConnection = { it.openConnection() as HttpURLConnection },
+        maxApkBytes: Long = AssetDownloadPolicy.MAX_APK_BYTES,
+        maxChecksumBytes: Long = AssetDownloadPolicy.MAX_CHECKSUM_BYTES,
+        totalTimeoutMs: Long = TOTAL_TIMEOUT_MS,
     ): DownloadOutcome {
         val started = System.nanoTime()
         fun checkCancelAndDeadline() {
             if (cancel.get()) throw DownloadAbort(InstallFailureKind.CANCELLED)
             val elapsedMs = (System.nanoTime() - started) / 1_000_000
-            if (elapsedMs > TOTAL_TIMEOUT_MS) throw DownloadAbort(InstallFailureKind.TIMEOUT)
+            if (elapsedMs > totalTimeoutMs) throw DownloadAbort(InstallFailureKind.TIMEOUT)
         }
         var temp: File? = null
         try {
             if (!updatesDir.isDirectory && !updatesDir.mkdirs()) {
+                return DownloadOutcome.Failed(InstallFailureKind.IO)
+            }
+            if (!tempDir.isDirectory && !tempDir.mkdirs()) {
                 return DownloadOutcome.Failed(InstallFailureKind.IO)
             }
             if (!AssetDownloadPolicy.validateInitial(checksumUrl, tag, assetName, checksum = true) ||
@@ -69,7 +76,7 @@ object UpdateDownloader {
                 return DownloadOutcome.Failed(InstallFailureKind.REDIRECT)
             }
             val expected = fetchChecksum(
-                checksumUrl, tag, assetName, connectionFactory, cancel, ::checkCancelAndDeadline,
+                checksumUrl, tag, assetName, connectionFactory, cancel, ::checkCancelAndDeadline, maxChecksumBytes,
             ) ?: return DownloadOutcome.Failed(InstallFailureKind.CHECKSUM)
 
             val connection = openStream(
@@ -78,11 +85,11 @@ object UpdateDownloader {
             )
             try {
                 val contentLength = connection.contentLengthLong.takeIf { it >= 0 }
-                if (contentLength != null && contentLength > AssetDownloadPolicy.MAX_APK_BYTES) {
+                if (contentLength != null && contentLength > maxApkBytes) {
                     return DownloadOutcome.Failed(InstallFailureKind.TOO_LARGE)
                 }
                 val partial = try {
-                    File.createTempFile(".part-", "-$assetName", updatesDir)
+                    File.createTempFile(".part-", "-$assetName", tempDir)
                 } catch (error: java.io.IOException) {
                     return DownloadOutcome.Failed(fileFailure(error))
                 }
@@ -109,7 +116,7 @@ object UpdateDownloader {
                             if (read < 0) break
                             if (read == 0) continue
                             downloaded += read
-                            if (downloaded > AssetDownloadPolicy.MAX_APK_BYTES) {
+                            if (downloaded > maxApkBytes) {
                                 throw DownloadAbort(InstallFailureKind.TOO_LARGE)
                             }
                             try {
@@ -176,6 +183,7 @@ object UpdateDownloader {
         connectionFactory: (URL) -> HttpURLConnection,
         cancel: AtomicBoolean,
         check: () -> Unit,
+        maxChecksumBytes: Long,
     ): String? {
         val connection = openStream(
             url, tag, assetName, checksum = true, "text/plain",
@@ -183,7 +191,7 @@ object UpdateDownloader {
         )
         try {
             val contentLength = connection.contentLengthLong.takeIf { it >= 0 }
-            if (contentLength != null && contentLength > AssetDownloadPolicy.MAX_CHECKSUM_BYTES) return null
+            if (contentLength != null && contentLength > maxChecksumBytes) return null
             val bytes = java.io.ByteArrayOutputStream()
             connection.inputStream.use { input ->
                 val buffer = ByteArray(1024)
@@ -191,7 +199,7 @@ object UpdateDownloader {
                     check()
                     val read = input.read(buffer)
                     if (read < 0) break
-                    if (bytes.size().toLong() + read > AssetDownloadPolicy.MAX_CHECKSUM_BYTES) return null
+                    if (bytes.size().toLong() + read > maxChecksumBytes) return null
                     bytes.write(buffer, 0, read)
                 }
             }
