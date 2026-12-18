@@ -2,7 +2,12 @@ import Foundation
 
 /// Uses monotonic time supplied by the view; a menu or held touch suspends hiding.
 struct WebControlsState {
-    static let idleInterval: TimeInterval = 4
+    /// UI 测试注入 `DSH_TEST_DISABLE_CONTROLS_IDLE=1` 时停用 4 秒自动收起，
+    /// 避免 XCTest 快照节奏与收起动画竞速（仅测试环境生效）。
+    /// `Duration` 不支持无穷值（`Task.sleep` 会触发断言），用一天作为“永不收起”。
+    static var idleInterval: TimeInterval {
+        ProcessInfo.processInfo.environment["DSH_TEST_DISABLE_CONTROLS_IDLE"] == "1" ? 86_400 : 4
+    }
     private(set) var isExpanded = true
     private(set) var menuPresented = false
     private(set) var isTouching = false
