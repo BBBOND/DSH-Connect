@@ -5,6 +5,7 @@
 ios/*.xcodeproj
 ios/**/*.xcuserdatad/
 ios/DerivedData/
+ios/build/
 *.ipa
 *.dSYM.zip
 
