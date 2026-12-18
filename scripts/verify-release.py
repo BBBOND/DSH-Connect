@@ -775,10 +775,16 @@ def verify_apk(
 def expected_assets(
     component: str, version: str
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Return (required, optional) asset specifications."""
+    """Return (required, optional) asset specifications.
+
+    The migration release vX.Y.Z carries the same legacy-named batch of
+    CLI + Desktop + Android binaries (7 files + 7 .sha256) as the component
+    releases so old <=0.6.18 clients using repository-level releases/latest can
+    migrate without rebuilding or re-uploading old 0.6.18 packages.
+    """
     required: dict[str, dict[str, Any]] = {}
     optional: dict[str, dict[str, Any]] = {}
-    if component == "cli":
+    if component in ("cli", "migration"):
         required.update(
             {
                 f"DSH-Connect-{version}-cli-macos-universal.tar.gz": {
@@ -798,7 +804,7 @@ def expected_assets(
                 },
             }
         )
-    elif component == "desktop":
+    if component in ("desktop", "migration"):
         required.update(
             {
                 f"DSH-Connect-{version}-macos-universal.dmg": {
@@ -820,16 +826,16 @@ def expected_assets(
         )
         # Older/single-architecture DMGs remain supported by the updater as an
         # explicit fallback only when universal is absent; if uploaded, verify them.
-        for arch in ("arm64", "x86_64"):
-            optional[f"DSH-Connect-{version}-macos-{arch}.dmg"] = {
-                "kind": "dmg",
-                "arch_label": arch,
-                "arches": {arch},
-            }
-    elif component == "android":
+        if component == "desktop":
+            for arch in ("arm64", "x86_64"):
+                optional[f"DSH-Connect-{version}-macos-{arch}.dmg"] = {
+                    "kind": "dmg",
+                    "arch_label": arch,
+                    "arches": {arch},
+                }
+    if component in ("android", "migration"):
         required[f"DSH-Connect-{version}-android-release.apk"] = {"kind": "apk"}
     return required, optional
-
 
 def verify_assets(
     v: Verification,
@@ -840,7 +846,7 @@ def verify_assets(
 ) -> list[dict[str, Any]]:
     required, optional = expected_assets(component, version)
     if not required and not optional:
-        # iOS source releases and the migration release publish no binary assets.
+        # iOS source releases publish no binary assets.
         if args.assets_dir:
             entries = sorted(p.name for p in Path(args.assets_dir).iterdir() if p.is_file())
             v.check(

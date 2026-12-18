@@ -8,7 +8,7 @@
 | Desktop | `desktop-v0.7.0` | DSH Connect Desktop 0.7.0 | macOS Universal DMG、Linux x86_64/aarch64 桌面包与 `.sha256` |
 | Android | `android-v0.7.0` | DSH Connect Android 0.7.0 | 通用签名 APK 与 `.sha256` |
 | iOS | `ios-v0.7.0` | DSH Connect iOS 0.7.0 | 仅源码发布，不提供 IPA/预编译包 |
-| 旧版迁移 | `v0.7.0` | DSH Connect 0.7.0 迁移说明 | 仅迁移说明与组件链接，不携带二进制资产 |
+| 旧版迁移 | `v0.7.0` | DSH Connect 0.7.0 迁移说明 | 与 CLI/Desktop/Android 同批的 7 个旧命名二进制 + 7 个 `.sha256`（共 14 个，旧客户端兼容） |
 
 发布顺序：四个组件先完成 tag/Release，`v0.7.0` 迁移 Release **最后**创建（确保旧客户端访问 `releases/latest` 时看到迁移说明）。每份发布说明在发布前把 `<SHA-256>` 占位替换为实际摘要，并用 `scripts/verify-release.py` 校验。
 

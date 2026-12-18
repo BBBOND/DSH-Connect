@@ -2,7 +2,7 @@
 
 ## 分组件发布（0.7.0 起）
 
-从 0.7.0 起，CLI、Desktop、Android、iOS 使用各自的 tag 与 GitHub Release，不再把所有安装包放进一个 `vX.Y.Z` Release。所有 tag 指向执行发布的 main 提交；组件版本均为稳定 `X.Y.Z`（不发布 `-rc`/`-beta` 等预发布资产）。本地没有 Docker 时不要声称镜像已发布：**Docker 只调研/提供本地部署文档，本次不发布 GHCR 或其它镜像仓库制品**。
+从 0.7.0 起，CLI、Desktop、Android、iOS 使用各自的 tag 与 GitHub Release；`v0.7.0` 迁移卡仅作为旧客户端兼容入口，携带与 CLI/Desktop/Android 组件同批的旧命名 7 个二进制与 7 个 `.sha256` 供只认仓库级 latest 的老客户端迁移，新客户端忽略该卡。所有 tag 指向执行发布的 main 提交；组件版本均为稳定 `X.Y.Z`（不发布 `-rc`/`-beta` 等预发布资产）。本地没有 Docker 时不要声称镜像已发布：**Docker 只调研/提供本地部署文档，本次不发布 GHCR 或其它镜像仓库制品**。
 
 ### Tag、Release 与资产命名
 
@@ -12,7 +12,7 @@
 | Desktop | `desktop-v0.7.0` | `desktop` 0.7.0 / macOS `CFBundleVersion=7000` | `DSH-Connect-0.7.0-macos-universal.dmg`、`DSH-Connect-0.7.0-linux-x86_64.tar.gz`、`DSH-Connect-0.7.0-linux-aarch64.tar.gz` |
 | Android | `android-v0.7.0` | `versionName=0.7.0` / `versionCode=26` | `DSH-Connect-0.7.0-android-release.apk` |
 | iOS（源码渠道） | `ios-v0.7.0` | `MARKETING_VERSION=0.7.0` / `CURRENT_PROJECT_VERSION=19` | 无二进制资产（仅源码与发布说明，不提供 IPA） |
-| 旧版迁移 | `v0.7.0`（最后创建） | `0.7.0` | 无二进制资产（仅迁移说明，见 [迁移模板](releases/v0.7.0-migration.md)） |
+| 旧版迁移 | `v0.7.0`（最后创建） | `0.7.0` | 与 CLI/Desktop/Android 组件同批的 7 个旧命名二进制 `DSH-Connect-0.7.0-*` + 7 个 `.sha256`（共 14 个，见 [迁移模板](releases/v0.7.0-migration.md)） |
 
 资产名与 `docs/app-updates.md` 的客户端契约一致：CLI 包内只有 `dshctl`、`LICENSE`、`THIRD_PARTY_NOTICES.md`；Linux 桌面包顶层目录为 `DSH-Connect-0.7.0-linux-<arch>/`；macOS 通用包只发布 `macos-universal.dmg`（`arm64`/`x86_64` 单架构 DMG 只在确有需要时作为回退资产，且需逐项校验）；Android 包为四 ABI 通用签名 APK。
 
@@ -57,22 +57,25 @@
      --assets-dir release-assets/android --release-notes release-notes/android-v0.7.0.md \
      --android-cert-sha256 "$ANDROID_CERT_SHA256"
 
-   # iOS 源码发布与旧版迁移卡（无二进制资产）
+   # iOS 源码发布（无二进制资产）
    python3 scripts/verify-release.py --component ios --tag ios-v0.7.0 \
      --repo . --commit "$(git rev-parse ios-v0.7.0^{commit})" --source-only
+
+   # 旧版迁移卡：与 CLI/Desktop/Android 同批的 7 个二进制 + 7 个 .sha256（共 14 个资产）
    python3 scripts/verify-release.py --component migration --tag v0.7.0 \
      --repo . --commit "$(git rev-parse v0.7.0^{commit})" \
+     --assets-dir release-assets/migration --android-cert-sha256 "$ANDROID_CERT_SHA256" \
      --release-notes release-notes/v0.7.0-migration.md
    ```
    脚本还支持 `--source-only`（构建前只查 tag/提交/源码版本/构建号/发布说明模板）、`--json`（机器可读结果）、`--require-developer-id` / `--expected-team-id` / `--require-notarized`（Desktop DMG 的签名/公证门槛）；失败返回 1，参数错误返回 2。Desktop 在非 macOS 主机上无法挂载 DMG，应只在 macOS 做完整校验。
-6. **最后**创建 `v0.7.0` 迁移 Release（非预发布、非 draft、正文用 `docs/releases/v0.7.0-migration.md`、不上传二进制资产）。这样旧客户端访问 `releases/latest` 会先看到迁移说明，而不是某个组件 tag 或缺失资产；四个组件 Release 已存在并可被新版组件发现逻辑按前缀找到。发布后核对 `releases/latest` 重定向到 `v0.7.0`、四个组件 tag 的 commit 与资产清单。
+6. **最后**创建 `v0.7.0` 迁移 Release（非预发布、非 draft、正文用 `docs/releases/v0.7.0-migration.md`），并上传与 CLI/Desktop/Android 组件 Release **同一批**的 7 个旧命名二进制 `DSH-Connect-0.7.0-*` 及各自 `.sha256`（共 14 个；不要重新构建或使用 0.6.18 旧包）。这样旧客户端访问 `releases/latest` 会先看到迁移说明并可下载精确旧命名资产；四个组件 Release 已存在并可被新版组件发现逻辑按前缀找到。发布后核对 `releases/latest` 重定向到 `v0.7.0`、四个组件 tag 的 commit 与资产清单，以及迁移卡 14 个资产的摘要与组件卡同批文件一致。
 
 ### 旧版迁移 Release 与白名单
 
 旧客户端（<=0.6.18）使用 `releases/latest` / `vX.Y.Z` 路径，无法理解 `cli-v0.7.0` 等组件 tag。迁移方案：
 
 - **旧 tag 白名单**：`v0.7.0`（本次迁移卡）与 `v0.6.18`（最后历史稳定版）是旧版兼容入口；不使用其它 `v*` tag 承载组件包，0.7.0 之后不再发布新的 `v*` 资产 Release。
-- `v0.7.0` 迁移 Release 只承载迁移说明，**不携带 APK/DMG/tar.gz/IPA 等二进制资产**；旧客户端缺少精确资产时只显示可信发布页/手工指引，不会下载错误包。用户按迁移说明到 `cli-v0.7.0` / `desktop-v0.7.0` / `android-v0.7.0` / `ios-v0.7.0` 手动安装。
+- `v0.7.0` 迁移 Release 携带**与 CLI/Desktop/Android 组件 Release 同批**的 7 个旧命名二进制 `DSH-Connect-0.7.0-*` 及 7 个同名 `.sha256`（共 14 个，不重新构建、不使用 0.6.18 旧包），供只认仓库级 latest 的旧客户端按自身平台/架构下载迁移；不包含 IPA。旧客户端缺少精确匹配资产/校验文件或校验不通过时只显示可信发布页/手工指引，不会下载错误包。用户也可按迁移说明到 `cli-v0.7.0` / `desktop-v0.7.0` / `android-v0.7.0` / `ios-v0.7.0` 手动安装。
 - 新客户端只按 `cli-v` / `desktop-v` / `android-v` / `ios-v` 前缀读取组件 Release，忽略 `v0.7.0` 迁移卡、其它组件与预发布/draft；旧 tag 白名单用于限定的兼容回退。
 
 ### 更新发现与资产规则
@@ -133,4 +136,4 @@ iOS 在 `ios/` 中运行 `xcodegen generate`，再以 `DSHApp` Scheme 构建并�
 - **Android 真机**：覆盖安装、安装授权、取消/失败/策略阻止、进程替换对账、最低 API 26 与当前真机实机验证未执行；instrumented APK fixture 测试仅编译未在设备运行。
 - **macOS 发行**：Developer ID 证书、Hardened Runtime、公证/装订、Gatekeeper、真实 DMG 挂载+Finder 拖入/旧版备份恢复与菜单栏驻留退出未在发行凭据环境验证；当前公开仓库历史产物为 ad hoc 签名。
 - **iOS Apple 渠道**：App Store/TestFlight 真实收据、签名真机渠道跳转与扩展权限未验证；0.7.0 只提供源码渠道，无预编译 IPA。
-- **迁移 Release `v0.7.0`**：只作为旧客户端白名单迁移卡，不含二进制资产；旧客户端会自动显示发布页并需人工按四个组件 Release 安装，不能把组件包重复上传到迁移卡。
+- **迁移 Release `v0.7.0`**：作为旧客户端白名单迁移卡，携带与 CLI/Desktop/Android 组件 Release 同一批的 7 个旧命名二进制与 7 个 `.sha256`（共 14 个，不重新构建）；iOS 无二进制资产，组件客户端忽略迁移卡。旧客户端缺少精确匹配资产或校验失败时仍需按发布页手工安装。
