@@ -41,7 +41,7 @@ COPY docker/package.json docker/package-lock.json /opt/dsh/
 # DSH_VERSION 必须与 docker/package.json 及 package-lock.json 一致；升级 DSH 需同步更新
 # package.json、重新生成 package-lock.json，并保持 ARG/compose/文档版本一致。
 # package.json#allowScripts 显式批准 npm 安装脚本（dsh-subprocess-local、koffi、node-pty、
-# protobufjs）；构建期断言 spawn-helper 可执行、koffi 可加载、node-pty 可创建 PTY。
+# protobufjs）；构建期断言 koffi 可加载且 node-pty 能创建 PTY（Linux 不使用 spawn-helper）。
 RUN cd /opt/dsh \
  && test "$(node -p "require('/opt/dsh/package.json').dependencies['@deepseek-ai/dsh']")" = "${DSH_VERSION}" \
     || { echo "DSH_VERSION=${DSH_VERSION} must match docker/package.json and docker/package-lock.json; update package.json and regenerate the lockfile" >&2; exit 1; } \
@@ -49,8 +49,6 @@ RUN cd /opt/dsh \
  && mkdir -p /opt/dsh/bin \
  && ln -s ../node_modules/.bin/dsh /opt/dsh/bin/dsh \
  && test "$(/opt/dsh/bin/dsh --version)" = "${DSH_VERSION}" \
- && helper="/opt/dsh/node_modules/node-pty/prebuilds/$(node -p 'process.platform + "-" + process.arch')/spawn-helper" \
- && test -x "$helper" \
  && node -e "const koffi = require('/opt/dsh/node_modules/koffi'); const libc = koffi.load('libc.so.6'); if (typeof libc.func('int getpid()') !== 'function') process.exit(1);" \
  && node -e "const pty = require('/opt/dsh/node_modules/node-pty'); const p = pty.spawn('/bin/sh', ['-c', 'exit 0'], { name: 'xterm', cols: 80, rows: 24, cwd: '/tmp', env: process.env }); p.onExit(({ exitCode }) => process.exit(exitCode === 0 ? 0 : 1)); setTimeout(() => process.exit(2), 5000);" \
  && npm cache clean --force \

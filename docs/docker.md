@@ -8,7 +8,7 @@
 
 - 构建工具链：`rust:1.90.0-bookworm`（固定摘要，`Dockerfile` 顶部）；使用 `cargo build --locked --release --features container`。
 - 运行层：`node:24.22.3-bookworm-slim`（固定摘要），满足 `@deepseek-ai/dsh@0.3.0-rc.4` 的 `node ^24.22.3 || >=26.13.1` 要求。
-- DSH：`@deepseek-ai/dsh@0.3.0-rc.4`（上游 npm 包许可证为 MIT），由 `docker/package.json` + `docker/package-lock.json` 锁定全部传递依赖与 integrity。`docker/package.json#allowScripts` 显式批准了带安装脚本的四个精确版本（`@deepseek-ai/dsh-subprocess-local@0.3.0-rc.4`、`koffi@3.1.1`、`node-pty@1.2.0-beta.15`、`protobufjs@7.6.6`），`npm ci --omit=dev` 会执行这些脚本；构建期随后断言 `dsh --version` 等于固定版本、`node-pty` 的 `spawn-helper` 可执行、`koffi` 可加载（`libc.so.6`）且 `node-pty` 能创建 PTY。运行时不会在线安装。
+- DSH：`@deepseek-ai/dsh@0.3.0-rc.4`（上游 npm 包许可证为 MIT），由 `docker/package.json` + `docker/package-lock.json` 锁定全部传递依赖与 integrity。`docker/package.json#allowScripts` 显式批准了带安装脚本的四个精确版本（`@deepseek-ai/dsh-subprocess-local@0.3.0-rc.4`、`koffi@3.1.1`、`node-pty@1.2.0-beta.15`、`protobufjs@7.6.6`），`npm ci --omit=dev` 会执行这些脚本；构建期随后断言 `dsh --version` 等于固定版本、`koffi` 可加载（`libc.so.6`）且 `node-pty` 能创建 PTY（Linux 的 node-pty 预编译包不含 `spawn-helper`，因此不对其做断言）。运行时不会在线安装。
 - 版本一致性：`Dockerfile` 的 `DSH_VERSION` 构建参数、`compose.yaml` 默认值、`docker/package.json` 与 `docker/package-lock.json` 必须一致；构建开始会用 `DSH_VERSION` 核对 `docker/package.json` 中的依赖版本，不一致直接失败。升级 DSH 时同步修改 `docker/package.json` 的版本与 `allowScripts` 精确版本（如上游依赖版本变化）、运行 `npm install --package-lock-only --ignore-scripts --no-audit --no-fund --prefix docker` 重新生成锁文件，并更新 `Dockerfile` ARG、`compose.yaml` 默认值与本文档版本。
 - 运行时布局：`dshctl` 在 `/usr/local/bin/dshctl`，DSH 固定在 `/opt/dsh/bin/dsh`（镜像管理模式下只允许该前缀的覆盖值）。非 root 运行用户 UID/GID 为 `10001`，HOME 为 `/home/dsh`。
 

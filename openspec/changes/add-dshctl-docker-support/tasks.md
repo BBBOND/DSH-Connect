@@ -12,7 +12,7 @@
 ## 2. Docker 构建、Compose 和持久化
 
 - [ ] 2.1 实现 Dockerfile 与精确构建上下文，固定基础镜像、Rust 锁文件及 npm 依赖。验收两架构构建、CLI/DSH 版本、非 root UID、无运行时 npm 安装及镜像层/构建日志无秘密，记录版本与上游许可。
-  - `Dockerfile`、`.dockerignore`、`docker/package.json`+lock 已实现（固定 Rust/Node 镜像摘要与 DSH 版本，`npm ci` 校验 integrity；`allowScripts` 显式批准 dsh-subprocess-local/koffi/node-pty/protobufjs 四个精确版本；构建期核对 DSH_VERSION 与 package.json 一致、`dsh --version`、spawn-helper 可执行、koffi 可加载、node-pty 可建 PTY；UID 10001、`--features container`；声明文件随镜像复制）。本机 npm 11 已验证同版本依赖可安装及断言命令，但无 Docker，两架构实际构建与镜像层验收未执行，保留未勾。
+  - `Dockerfile`、`.dockerignore`、`docker/package.json`+lock 已实现（固定 Rust/Node 镜像摘要与 DSH 版本，`npm ci` 校验 integrity；`allowScripts` 显式批准 dsh-subprocess-local/koffi/node-pty/protobufjs 四个精确版本；构建期核对 DSH_VERSION 与 package.json 一致、`dsh --version`、koffi 可加载、node-pty 可建 PTY（Linux 不检查 spawn-helper）；UID 10001、`--features container`；声明文件随镜像复制）。本机 npm 11 已验证同版本依赖可安装及断言命令，但无 Docker，两架构实际构建与镜像层验收未执行，保留未勾。
 - [ ] 2.2 实现 Compose 前台启动、init、私有默认端口和对外 URL 配置。用 `docker compose config` 和 `docker compose ps` 核对默认只发布回环，验证改宿主端口、显式 TLS 代理、配对二维码及 WebSocket。记录旧 Docker Engine 的网络限制和替代配置。
   - `compose.yaml` 与 HTTPS/工作区示例、旧 Engine 限制说明已实现；容器内禁用网卡自动广告、显式要求 `DSHCTL_PUBLIC_URL` 且忽略旧 `gateway-address.json`（集成测试验证只广告显式地址）；HTTPS 示例用 `!override` 替换 ports、改用 `DSH_HTTPS_PORT`，文档反代示例用 `!override []`，避免追加发布 8048 与变量冲突。本机无 Docker，`docker compose config/ps` 与真实端口/代理/WebSocket 验收未执行，保留未勾。
 - [ ] 2.3 实现网关和 DSH 独立命名卷、独立工作区路径及可选 bind mount、文件型秘密注入。用新卷和已有卷实测权限、UID 不符、重复实例，以及容器重建后令牌签发与撤销、登录及工作区数据保留。文档记录备份范围及访问控制。

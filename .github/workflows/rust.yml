@@ -4,9 +4,29 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ['cli/**', 'desktop/**', '.github/workflows/rust.yml']
+    paths:
+      - 'cli/**'
+      - 'desktop/**'
+      - '.github/workflows/rust.yml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.yaml'
+      - 'docker/**'
+      - 'docs/docker.md'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES*.md'
   pull_request:
-    paths: ['cli/**', 'desktop/**', '.github/workflows/rust.yml']
+    paths:
+      - 'cli/**'
+      - 'desktop/**'
+      - '.github/workflows/rust.yml'
+      - 'Dockerfile'
+      - '.dockerignore'
+      - 'compose.yaml'
+      - 'docker/**'
+      - 'docs/docker.md'
+      - 'LICENSE'
+      - 'THIRD_PARTY_NOTICES*.md'
 
 jobs:
   test:
