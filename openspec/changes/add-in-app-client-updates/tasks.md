@@ -3,9 +3,9 @@
 ## 1. 发行资产与更新状态
 
 - [x] 1.1 固定 Android 和 macOS 发行渠道的资产命名、校验格式和来源匹配规则，兼容当前 CLI JSON。用已有发行样本与缺失、重复、错平台、预发行或失效资产 fixture 验证。
-  - 完成：Android 以 REST API 真实 Release 元数据确认精确且唯一的 APK + 同名 `.sha256`（HTML 302 兜底不推导资产，只给发布页），并校验资产 URL 固定仓库路径与可信发布页（`ReleaseMetadataTest`/`ReleaseAssetsTest`/`ReleaseRedirectTest` 覆盖缺失/重复/错平台/预发行/伪造资产/非法 URL）；桌面 `self_install::select_macos_asset`/`parse_checksum_file`/重定向策略单测覆盖对应 fixture（macOS CLI 契约问题由桌面/CLI 分支另行修复，本分支未改 desktop/cli selfupdate）。
+  - 完成：Android 以 REST API 真实 Release 元数据确认精确且唯一的 APK + 同名 `.sha256`（HTML 302 兜底不推导资产，只给发布页），并校验资产 URL 固定仓库路径与可信发布页（`ReleaseMetadataTest`/`ReleaseAssetsTest`/`ReleaseRedirectTest` 覆盖缺失/重复/错平台/预发行/伪造资产/非法 URL）；集成桌面/CLI 修复后 `cli/src/selfupdate.rs` 的 `derived_assets` 同时推导 macOS Universal DMG 与同名 `.sha256`，桌面 `self_install::select_macos_asset`/`parse_checksum_file`/重定向策略与 `desktop/tests/fixtures/self-check-v0.6.14.json` 黄金契约测试覆盖命名、配对与非法/缺失/错平台/预发行 fixture。
 - [ ] 1.2 为两端实现独立的下载、校验和待安装状态，加入体积上限、总时限、受限重定向、取消、错误文案与临时文件清理。用慢响应、断线、磁盘满、错误摘要、跨域跳转和重复操作回归；核对网络请求与日志无工作区凭据。
-  - 已实现两端受限下载、体积/时限、重定向白名单、取消、分类错误、临时文件/过期候选清理与待安装记录；Android 新增 `UpdateDownloaderTest`（假 HttpURLConnection：302/CDN、非法跳转与降级、Content-Length/流式上限、读取超时/总时限、取消、摘要错误、404/网络错误、临时文件清理、无 Cookie/Authorization）、`UpdateStatePolicyTest`/`UpdatePendingStoreTest`/`InstallResultReceiverTest` 与真实签名 APK fixture 测试；桌面侧由桌面/CLI 分支处理。磁盘满故障注入与真机/真实慢响应端到端未在本机执行，保留未勾。
+  - 已实现两端受限下载、体积/时限、重定向白名单、取消、分类错误、临时文件/过期候选清理与待安装记录；Android 新增 `UpdateDownloaderTest`（假 HttpURLConnection：302/CDN、非法跳转与降级、Content-Length/流式上限、读取超时/总时限、取消、摘要错误、404/网络错误、临时文件清理、无 Cookie/Authorization）、`UpdateStatePolicyTest`/`UpdatePendingStoreTest`/`InstallResultReceiverTest` 与真实签名 APK fixture 测试；集成桌面/CLI 修复后桌面 `self_install`/`self_update` 单测（60 通过）覆盖受限下载、校验、挂载清理与状态机。磁盘满故障注入、真实慢响应/断线与真机端到端未在本机执行，保留未勾。
 
 ## 2. Android GitHub APK 更新
 
@@ -26,15 +26,15 @@
 ## 4. macOS 下载和安装交接
 
 - [ ] 4.1 补齐发行端 Developer ID、Hardened Runtime、嵌套签名、公证及装订。核对签名身份、Gatekeeper、Universal 两架构、镜像内完整 .app 与最终文件的 SHA-256。用最早支持的 macOS 与当前 macOS 验证产物。
-  - `desktop/package-macos.sh` 已实现 Developer ID/Hardened Runtime、由内向外签名、应用与 DMG 公证/装订、`spctl`/`stapler` 校验、DMG 内完整 .app 两架构与签名复核、单调 `CFBundleVersion` 与 `.sha256` 校验（`bash -n` 通过）。本机没有 Developer ID 证书/公证账号，真实签名、公证与跨 macOS 实测未执行，保留未勾。
+  - `desktop/package-macos.sh` 已实现 Developer ID/Hardened Runtime、由内向外签名、`DSH_EXPECTED_TEAM_ID` 固定 Team 与 designated requirement 校验、应用与 DMG 公证/装订、`stapler`（/usr/bin 或 xcrun）/`spctl` 校验、DMG 内完整 .app 两架构与签名复核、单调 `CFBundleVersion`（拒绝预发布与 minor/patch>=1000）与 `.sha256` 校验（`bash -n` 通过）。本机没有 Developer ID 证书/公证账号，真实签名、公证与跨 macOS 实测未执行，保留未勾。
 - [ ] 4.2 实现已验证 DMG 的挂载、确认、加载器视图、Finder 交接和应用完整退出，补拖入 Applications 后推出的说明。实测取消、挂载失败、Finder 错误、非可写目录、拖动复制和安装后保留原连接。
-  - 代码与可测逻辑已完成（受限下载/校验、确认与加载器视图、只读私有挂载、设备标识清理、镜像唯一 .app/签名/公证/架构/版本校验、Finder 交接成功后才退出、失败保留进程、单实例单交接），`desktop` 49 个单测通过，说明已补。真实签名/公证 DMG 的 hdiutil 挂载、Finder 拖入复制与退出后的 GUI 端到端未在本机实测，保留未勾。
+  - 代码与可测逻辑已完成（受限下载/校验、确认与加载器视图、只读私有挂载、设备标识清理、镜像唯一 .app/Team/designated requirement/签名/公证/架构/版本校验、旧版备份与 install-transaction 启动版本核对、Finder 交接成功后才退出、失败保留进程、单实例单交接与跨实例锁、外部命令超时、手动恢复入口与说明），集成后 `desktop` 60 个单测通过，说明已补。真实签名/公证 DMG 的 hdiutil 挂载、Finder 拖入复制与退出后的 GUI 端到端未在本机实测，保留未勾。
 - [ ] 4.3 用签名预发行包验证 Sparkle 2 桥接、更新签名与 appcast、单调构建号及先验包后确认的交互。通过已安装目录的自动替换、实际重启和版本确认测试才启用该路径，验证签名异常或不兼容位置回落到对应手工路径。
-  - 已评估并实现启用条件门（`SparkleConfig`/`choose_install_path` 单测）；首期未内嵌 Sparkle 框架、无签名 appcast/EdDSA/公证预发行包，未启用自动路径，详见 `docs/sparkle-evaluation.md`。保留未勾。
+  - 改为后续独立变更（本次不适用）：桌面范围已收敛为已验证的手工 DMG + Finder 路径，spec/design/proposal 已同步更新并移除了未接线的 Sparkle 条件门/死代码；Sparkle 2 自动替换不在本次实现范围，未来启用条件见 `docs/sparkle-evaluation.md`。保留未勾。
 - [ ] 4.4 验证替换过程中失败、首次启动失败和旧 ad hoc 安装迁移，记录原包恢复、旧签名安装资产与数据兼容的恢复步骤。其中菜单栏驻留与运行中 DSH 网关需单独验证进程行为。
-  - 手工路径失败清理/重试/退出保留网关的代码与单测、恢复说明已做准备；Sparkle 未启用，真实签名预发行包替换失败、菜单栏驻留退出与运行中网关的 GUI 实测未执行，保留未勾。
+  - 手工路径已实现旧版备份（`updates/backup/DSH Connect.app`）、install-transaction 记录与新版启动版本核对、失败清理/重试/退出保留网关及手动恢复说明，相关桌面单测通过；Sparkle 未启用，真实签名预发行包替换失败、首次启动失败、菜单栏驻留退出与运行中网关的 GUI 实测未执行，保留未勾。
 
 ## 5. 系统回归
 
 - [ ] 5.1 使用同一份预发行候选逐端验证更新、手工回落、中文与英文错误提示，以及已有 DSH 工作区和令牌状态。复跑 CLI 自更新、桌面自动检查节流和 Linux 手工入口的测试。
-  - 已复跑 CLI 全部单测/集成测试、桌面单测（含自动检查节流、Linux 手工渠道与错误文案）与 Android/iOS 单测；同一份预发行候选的逐端真机安装与中文/英文实机提示未执行，保留未勾。
+  - 集成后已复跑 `openspec validate --all --strict`（22 passed）、CLI 56 tests（默认与 --features container）、update_runtime.py/update_gateway.py、桌面 60 tests（含自动检查节流、Linux 手工渠道与错误文案）、Android 368 tests + debug/store manifest 断言、iOS 228 tests；同一份预发行候选的逐端真机安装与中文/英文实机提示未执行，保留未勾。
