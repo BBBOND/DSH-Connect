@@ -33,6 +33,7 @@ import com.bbbond.dshapp.model.ProfileStatus
 import com.bbbond.dshapp.store.ProfileRepository
 import com.bbbond.dshapp.token.TokenUrl
 import com.bbbond.dshapp.token.TransientEntries
+import com.bbbond.dshapp.ui.SharedPreferencesWorkspaceStore
 import com.bbbond.dshapp.ui.WebViewHostTestHooks
 import com.bbbond.dshapp.ui.WebViewSessions
 import java.io.File
@@ -80,6 +81,8 @@ object TestSupport {
         ProfileRepository.clearAllForTesting(target)
         TransientEntries.clear()
         WebViewSessions.resetForTesting()
+        // 分屏阵列/开关属于测试包私有偏好：每个用例都从“未使用过分屏”的默认态开始。
+        SharedPreferencesWorkspaceStore.clear(target)
         sessionPrefix = UUID.randomUUID().toString()
         val done = CountDownLatch(1)
         instrumentation.runOnMainSync {
@@ -201,6 +204,48 @@ object TestSupport {
         return result
     }
 
+    /** 当前 Activity 窗口里的全部 WebView（分屏时每个窗口一个）。 */
+    fun allWebViews(): List<WebView> {
+        val found = mutableListOf<WebView>()
+        instrumentation.runOnMainSync {
+            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED).firstOrNull()
+            fun walk(view: View) {
+                if (view is WebView) found += view
+                if (view is ViewGroup) for (index in 0 until view.childCount) walk(view.getChildAt(index))
+            }
+            activity?.window?.decorView?.let(::walk)
+        }
+        return found
+    }
+
+    /** 分屏/工作区里的 WebView 带 `workspace_web_<profileId>` tag，用于按连接定位实例。 */
+    fun webViewFor(profileId: String): WebView? =
+        allWebViews().firstOrNull { it.tag == "workspace_web_$profileId" }
+
+    fun jsOn(profileId: String, script: String): String? {
+        val done = CountDownLatch(1)
+        var value: String? = null
+        var started = false
+        // allWebViews 自带 runOnMainSync；不能在主线程块里重入，先在当前线程取 WebView 引用。
+        val web = webViewFor(profileId)
+        instrumentation.runOnMainSync {
+            if (web == null) return@runOnMainSync
+            started = true
+            web.evaluateJavascript(script) { result -> value = result; done.countDown() }
+        }
+        return if (started && done.await(4, TimeUnit.SECONDS)) value else null
+    }
+
+    /** 在指定连接的 WebView 上轮询 JS 结果（页面加载是异步的）。 */
+    fun waitForJs(profileId: String, script: String, expected: String, timeout: Long = 20_000) {
+        waitForCondition(timeout) { jsOn(profileId, script) == expected }
+    }
+
+    fun workspaceManager(): com.bbbond.dshapp.ui.WorkspaceManager? =
+        com.bbbond.dshapp.ui.WorkspaceTestHooks.current()
+
+    fun onMain(block: () -> Unit) = instrumentation.runOnMainSync(block)
+
     fun webViewUrl(): String? = withWebView { it.url }
     fun webViewCanGoBack(): Boolean? = withWebView { it.canGoBack() }
 
@@ -208,6 +253,13 @@ object TestSupport {
         val list = view.copyBackForwardList()
         (0 until list.size).mapNotNull { list.getItemAtIndex(it)?.url }
     }
+
+    fun documentsUiVisible(timeout: Long): Boolean = device().wait(
+        androidx.test.uiautomator.Until.hasObject(
+            androidx.test.uiautomator.By.pkg(Regex("com\\.(google\\.)?android\\.documentsui").toPattern()),
+        ),
+        timeout,
+    )
 
     fun js(script: String): String? {
         val done = CountDownLatch(1)
@@ -228,9 +280,10 @@ object TestSupport {
 
     /** 返回键从工作台退出需要二次确认；确认后等待连接列表出现。 */
     fun ComposeTestRule.confirmExitToConnections() {
-        waitForText("返回连接列表？")
-        onNodeWithText("确认返回").performClick()
-        waitForText("连接")
+        waitForTag("web_exit_confirm")
+        onNodeWithTag("web_exit_confirm").performClick()
+        // 标题随系统语言变化；连接列表的 testTag 是稳定判据。
+        waitForTag("profile_grid")
     }
 
     fun triggerRendererGone(): Boolean {

@@ -14,7 +14,10 @@ final class ProfileRepository {
             if let load { vault = try load() }
             else {
                 #if DEBUG
-                if ProcessInfo.processInfo.environment["DSH_TEST_VAULT_RESET"] == "1" { try VaultStore.clearForTesting() }
+                if ProcessInfo.processInfo.environment["DSH_TEST_VAULT_RESET"] == "1" {
+                    try VaultStore.clearForTesting()
+                    WorkspaceLayoutPreference.clearForTesting()
+                }
                 #endif
                 try VaultStore.prepareInstallation()
                 vault = try VaultStore.load()

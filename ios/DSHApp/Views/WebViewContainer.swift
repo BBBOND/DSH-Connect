@@ -4,7 +4,7 @@ import Security
 import AVFoundation
 
 @Observable @MainActor
-final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver, WKScriptMessageHandler {
+final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCookieStoreObserver, WKScriptMessageHandler, UIGestureRecognizerDelegate {
     let id = UUID()
     let profile: ConnectionProfile
     let webView: WKWebView
@@ -27,6 +27,16 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
     private var savingCookies = false
     private var cookiesDirty = false
     var onExit: (() -> Void)?
+    /// 分屏中当前是否为主窗：非主窗（小窗 / 背景托架）的网页交互被抑制，只保留原生遮罩的点击切换。
+    var isInteractiveWindow = true {
+        didSet { if oldValue != isInteractiveWindow { applyInteractionState() } }
+    }
+    /// 分屏小窗命中受抑制的网页交互请求时回调（用于提示「请先切换为主窗后操作」）。
+    var onSuppressedInteraction: (() -> Void)?
+    /// 右上角轻划：切换分屏 / 全屏。
+    var onToggleSplit: (() -> Void)?
+    private var inactiveUIDelegate: InactiveWorkspaceUIDelegate?
+    private var cornerSwipeRecognizer: UIPanGestureRecognizer?
 
     init(profile: ConnectionProfile) {
         self.profile = profile
@@ -35,7 +45,7 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
         // Keep the renderer store in memory; encrypted vault snapshots provide cold-start persistence.
         config.websiteDataStore = .nonPersistent()
         config.defaultWebpagePreferences.preferredContentMode = profile.usesDesktopSite ? .desktop : .mobile
-        webView = WKWebView(frame: .zero, configuration: config)
+        webView = WorkspaceWebView(frame: .zero, configuration: config)
         super.init()
         // WebKit can update its history after didFinish; SwiftUI must observe those changes too.
         navigationObservations = [
@@ -56,6 +66,15 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
         webView.isInspectable = false
         let edge = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(edgeBack(_:)))
         edge.edges = .left; webView.addGestureRecognizer(edge)
+        let inactive = InactiveWorkspaceUIDelegate()
+        inactive.onSuppressedInteraction = { [weak self] in self?.onSuppressedInteraction?() }
+        inactiveUIDelegate = inactive
+        // 右上角轻划切换分屏：只在右上角起手才识别，与左边缘返回手势互不冲突。
+        let corner = UIPanGestureRecognizer(target: self, action: #selector(cornerSwipe(_:)))
+        corner.maximumNumberOfTouches = 1
+        corner.delegate = self
+        webView.addGestureRecognizer(corner)
+        cornerSwipeRecognizer = corner
         Self.sessions.add(self)
         startupTask = Task { @MainActor [weak self] in
             guard let self else { return }
@@ -89,8 +108,34 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
     }
 
     @objc private func edgeBack(_ gesture: UIScreenEdgePanGestureRecognizer) {
+        guard isInteractiveWindow else { return }
         if gesture.state == .ended && gesture.translation(in: webView).x > 70 && !webView.canGoBack { onExit?() }
     }
+
+    @objc private func cornerSwipe(_ gesture: UIPanGestureRecognizer) {
+        guard isInteractiveWindow, gesture.state == .ended else { return }
+        let translation = gesture.translation(in: webView)
+        if SplitToggleGesture.isToggle(CGSize(width: translation.x, height: translation.y)) { onToggleSplit?() }
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === cornerSwipeRecognizer else { return true }
+        guard active, isInteractiveWindow, onToggleSplit != nil else { return false }
+        return SplitToggleGesture.isCornerStart(gestureRecognizer.location(in: webView), in: webView.bounds.size)
+    }
+
+    /// 主窗：恢复完整交互。小窗：禁用网页触摸与焦点，媒体权限 / 文件选择交给拒绝用的代理。
+    private func applyInteractionState() {
+        webView.isUserInteractionEnabled = isInteractiveWindow
+        // A non-main split window is represented by its native switch mask; its page
+        // must not remain focusable/activatable through VoiceOver either.
+        webView.accessibilityElementsHidden = !isInteractiveWindow
+        webView.uiDelegate = isInteractiveWindow ? self : inactiveUIDelegate
+        webView.allowsBackForwardNavigationGestures = isInteractiveWindow
+        (webView as? WorkspaceWebView)?.allowsFocus = isInteractiveWindow
+        if !isInteractiveWindow { webView.endEditing(true) }
+    }
+
     private func updateNavigationState() {
         guard active else { return }
         canGoBack = webView.canGoBack
@@ -257,6 +302,10 @@ final class WebSession: NSObject, WKNavigationDelegate, WKUIDelegate, WKHTTPCook
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
                  initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
                  decisionHandler: @escaping (WKPermissionDecision) -> Void) {
+        // 非主窗（小窗 / 背景托架）的媒体采集请求一律拒绝并提示先切换主窗。
+        guard isInteractiveWindow else {
+            decisionHandler(.deny); onSuppressedInteraction?(); return
+        }
         guard active, acceptsOrigin(origin), acceptsOrigin(frame.securityOrigin) else { decisionHandler(.deny); return }
         let media: [AVMediaType]
         switch type {
@@ -319,6 +368,10 @@ struct WebViewContainer: View {
     var onExit: () -> Void
     /// 清理后回连接页，只有用户再次打开连接时才重新交换 token。
     var onSessionCleared: () -> Void = {}
+    /// 浮动菜单「分屏工作区」：把当前会话纳入分屏阵列并进入分屏。
+    var onSplit: (() -> Void)?
+    /// 右上角轻划切换分屏 / 全屏。
+    var onToggleSplit: (() -> Void)?
     @State private var repository = ProfileRepository.shared
     @State private var notice: String?
     @State private var clearing = false
@@ -349,7 +402,10 @@ struct WebViewContainer: View {
                     .accessibilityIdentifier("webNotice")
             }
         }
-        .onAppear { session.onExit = onExit }
+        .onAppear {
+            session.onExit = onExit
+            session.onToggleSplit = onToggleSplit
+        }
 
     }
 
@@ -376,7 +432,10 @@ struct WebViewContainer: View {
             WebControlAction(id: "refreshWeb", title: String(localized: "刷新"), symbol: "arrow.clockwise") { session.refresh() },
             WebControlAction(id: "copyAddress", title: String(localized: "复制当前地址"), symbol: "doc.on.doc") { copyAddress() },
             WebControlAction(id: "openInSafari", title: String(localized: "用 Safari 打开"), symbol: "safari") { openInSafari() },
-            WebControlAction(id: "goHome", title: String(localized: "连接主页"), symbol: "square.grid.2x2", beginsGroup: true) { onConnections() },
+        ] + (onSplit.map { split in
+            [WebControlAction(id: "splitWorkspace", title: String(localized: "分屏工作区"), symbol: "rectangle.split.3x1", beginsGroup: true) { split() }]
+        } ?? []) + [
+            WebControlAction(id: "goHome", title: String(localized: "连接主页"), symbol: "square.grid.2x2", beginsGroup: onSplit == nil) { onConnections() },
             WebControlAction(id: "clearSession", title: String(localized: "清理此连接的登录状态"), symbol: "trash", destructive: true) { clearWebSession() },
         ]
     }
@@ -421,7 +480,7 @@ struct WebViewContainer: View {
     }
 }
 
-private struct WebSurface: UIViewRepresentable {
+struct WebSurface: UIViewRepresentable {
     let webView: WKWebView
     func makeUIView(context: Context) -> WKWebView { webView }
     func updateUIView(_ uiView: WKWebView, context: Context) {}

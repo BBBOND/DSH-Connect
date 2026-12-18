@@ -96,8 +96,28 @@ import java.util.WeakHashMap
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+/**
+ * 工作区路由入口：解析连接并渲染原生 WebView 工作台。
+ *
+ * 单窗全屏与分屏共用同一实现；[active]/[pausedByMemory] 由根级 [WorkspaceHost] 按窗口角色传入，
+ * 分屏里小窗不获得焦点、不弹权限/文件选择；内存压力时对副窗调用 WebView.onPause 并显示暂停角标。
+ */
 @Composable
-fun WebViewScreen(profileId: String, onRebind: (String) -> Unit, onExit: () -> Unit) {
+fun WebViewScreen(
+    profileId: String,
+    onRebind: (String) -> Unit,
+    onExit: () -> Unit,
+    active: Boolean = true,
+    pausedByMemory: Boolean = false,
+    splitMode: Boolean = false,
+    onEnterSplit: (() -> Unit)? = null,
+    onExitSplit: (() -> Unit)? = null,
+    onInactiveInteraction: () -> Unit = {},
+    /** 根容器整体被表单页/列表页盖住（离屏保活）；只影响状态栏恢复，不销毁窗口。 */
+    hidden: Boolean = false,
+    /** 外层 Compose 缩放比例；AndroidView 的原生触摸分发不含这层变换，需要手动逆变换。 */
+    renderScale: Float = 1f,
+) {
     val resources = LocalResources.current
     val repo = ProfileRepository.get(LocalContext.current)
     val state by repo.state.collectAsState()
@@ -123,10 +143,39 @@ fun WebViewScreen(profileId: String, onRebind: (String) -> Unit, onExit: () -> U
         if (profile.connectionMode == ConnectionMode.direct ||
             !CleartextGate.allowed(profile.baseUrl, profile.allowPrivateHttp)
         ) {
-            HostedWebView(profile, state.profiles, repo, onRebind, onExit)
+            HostedWebView(
+                p = profile,
+                allProfiles = state.profiles,
+                repo = repo,
+                onRebind = onRebind,
+                onExit = onExit,
+                active = active,
+                pausedByMemory = pausedByMemory,
+                splitMode = splitMode,
+                onEnterSplit = onEnterSplit,
+                onExitSplit = onExitSplit,
+                onInactiveInteraction = onInactiveInteraction,
+                hidden = hidden,
+                renderScale = renderScale,
+            )
         } else {
             VpnWorkspaceGate(profile, onEdit = { onRebind(profile.id) }, onExit = onExit) { network ->
-                HostedWebView(profile, state.profiles, repo, onRebind, onExit, network)
+                HostedWebView(
+                    p = profile,
+                    allProfiles = state.profiles,
+                    repo = repo,
+                    onRebind = onRebind,
+                    onExit = onExit,
+                    downloadNetwork = network,
+                    active = active,
+                    pausedByMemory = pausedByMemory,
+                    splitMode = splitMode,
+                    onEnterSplit = onEnterSplit,
+                    onExitSplit = onExitSplit,
+                    onInactiveInteraction = onInactiveInteraction,
+                    hidden = hidden,
+                    renderScale = renderScale,
+                )
             }
         }
     }
@@ -187,9 +236,23 @@ private fun HostedWebView(
     onRebind: (String) -> Unit,
     onExit: () -> Unit,
     downloadNetwork: Network? = null,
+    active: Boolean = true,
+    pausedByMemory: Boolean = false,
+    splitMode: Boolean = false,
+    onEnterSplit: (() -> Unit)? = null,
+    onExitSplit: (() -> Unit)? = null,
+    onInactiveInteraction: () -> Unit = {},
+    hidden: Boolean = false,
+    renderScale: Float = 1f,
 ) {
     val resources = LocalResources.current
     val context = LocalContext.current
+    // WebView 的客户端回调在 factory 里只绑定一次，用 State 读取最新的窗口角色/暂停态，
+    // 避免切换主窗或内存降级后仍用创建时的旧值。
+    val activeNow = rememberUpdatedState(active)
+    val pausedNow = rememberUpdatedState(pausedByMemory)
+    val onInactiveInteractionNow = rememberUpdatedState(onInactiveInteraction)
+    val renderScaleNow = rememberUpdatedState(renderScale)
     val scope = remember(p.baseUrl) { TrustScope.from(p.baseUrl) }
     val capability = remember { WebViewSessions.capability(context) }
     var isolationFallback by remember { mutableStateOf(false) }
@@ -370,6 +433,12 @@ private fun HostedWebView(
     val fileLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val callback = pendingFileCallback
         pendingFileCallback = null
+        if (!activeNow.value) {
+            // 选择期间该窗口已不是主窗：不把文件交给非活跃窗口。
+            callback?.onReceiveValue(null)
+            onInactiveInteractionNow.value()
+            return@rememberLauncherForActivityResult
+        }
         val uris = if (result.resultCode == Activity.RESULT_OK) collectDocumentUris(result.data) else null
         callback?.onReceiveValue(uris)
     }
@@ -381,6 +450,10 @@ private fun HostedWebView(
         pendingDownloadAgent = null
         val target = result.data?.data
         if (spec == null) return@rememberLauncherForActivityResult
+        if (!activeNow.value) {
+            onInactiveInteractionNow.value()
+            return@rememberLauncherForActivityResult
+        }
         if (result.resultCode != Activity.RESULT_OK || target == null) {
             downloadMessage = resources.getString(R.string.web_view_screen_download_canceled)
             return@rememberLauncherForActivityResult
@@ -393,6 +466,10 @@ private fun HostedWebView(
         blobInbox.pending.value = null
         if (pending == null) return@rememberLauncherForActivityResult
         val target = result.data?.data
+        if (!activeNow.value) {
+            onInactiveInteractionNow.value()
+            return@rememberLauncherForActivityResult
+        }
         if (result.resultCode != Activity.RESULT_OK || target == null) {
             downloadMessage = resources.getString(R.string.web_view_screen_download_canceled)
             return@rememberLauncherForActivityResult
@@ -444,6 +521,34 @@ private fun HostedWebView(
         }
     }
 
+    // 非活跃窗口（分屏小窗、被隐藏的阵列窗口）不成为输入/焦点目标；权限与文件选择回调在客户端里拒绝。
+    LaunchedEffect(active, host.generation) {
+        val web = host.webView ?: return@LaunchedEffect
+        web.isFocusable = active
+        web.isFocusableInTouchMode = active
+        web.descendantFocusability = if (active) ViewGroup.FOCUS_BEFORE_DESCENDANTS else ViewGroup.FOCUS_BLOCK_DESCENDANTS
+        web.importantForAccessibility = if (active) {
+            android.view.View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        } else {
+            android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        }
+        if (!active) {
+            runCatching { web.clearFocus() }
+            // 窗口在文件选择期间失去主窗身份：立即以 null 结束等待，页面不会卡在“选择文件中”。
+            pendingFileCallback?.onReceiveValue(null)
+            pendingFileCallback = null
+        }
+    }
+
+    // 只暂停该副窗，不调用全局 pauseTimers，不保证画面冻结或脚本停止。
+    LaunchedEffect(pausedByMemory, host.generation) {
+        val web = host.webView ?: return@LaunchedEffect
+        runCatching {
+            if (pausedByMemory) web.onPause() else web.onResume()
+            WebViewHostTestHooks.memoryPauseObserver?.invoke(web, pausedByMemory)
+        }
+    }
+
     val owner = LocalLifecycleOwner.current
     DisposableEffect(owner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -452,7 +557,8 @@ private fun HostedWebView(
                     host.webView?.onPause()
                     WebViewSessions.flush(host.webView)
                 }
-                Lifecycle.Event.ON_RESUME -> host.webView?.onResume()
+                // 内存降级中的副窗不因宿主回前台而恢复渲染，直到切为主窗或退出分屏。
+                Lifecycle.Event.ON_RESUME -> if (!pausedNow.value) host.webView?.onResume()
                 else -> Unit
             }
         }
@@ -460,21 +566,32 @@ private fun HostedWebView(
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
 
-    BackHandler(enabled = !host.confirmExit) {
+    BackHandler(enabled = active && !host.confirmExit) {
         val web = host.webView
         if (host.entryToken == null && web != null && web.canGoBack()) {
             web.goBack()
+        } else if (splitMode && onExitSplit != null) {
+            // 分屏里网页历史到根：退出分屏回主窗全屏（其余窗口继续运行）。
+            onExitSplit.invoke()
         } else {
             host.confirmExit = true
         }
     }
     if (host.confirmExit) {
-        // 锤子对话框：标题 18sp 居中，主操作在最右（确认返回），次操作在左（留在页面）。
+        // 锤子对话框：标题 18sp 居中，主操作在最右（确认返回），次操作在左（留在页面），
+        // 中间一项进入「分屏工作区」（仅全屏工作区；分屏内返回先退出分屏）。
+        val canEnterSplit = !splitMode && onEnterSplit != null
         SDialog(
             title = resources.getString(R.string.web_view_screen_return_to_connections),
             body = resources.getString(R.string.web_view_screen_opening_this_connection_again_reloads_the_page),
             confirmText = resources.getString(R.string.web_view_screen_return),
+            confirmTag = "web_exit_confirm",
             dismissText = resources.getString(R.string.web_view_screen_stay_on_page),
+            neutralText = if (canEnterSplit) resources.getString(R.string.workspace_split_entry) else null,
+            onNeutral = if (canEnterSplit) {
+                { host.confirmExit = false; onEnterSplit?.invoke() }
+            } else null,
+            neutralTag = if (canEnterSplit) "web_enter_split" else null,
             onConfirm = {
                 host.confirmExit = false
                 onExit()
@@ -490,10 +607,11 @@ private fun HostedWebView(
     val appDarkForBars = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val hostView = LocalView.current
     // 底色变化时同步状态栏图标的明暗，避免浅色底配白字、深色底配黑字。
-    LaunchedEffect(barColor, hostView) {
+    // 根容器被表单页/列表页盖住时主动恢复应用主题；分屏保活不会触发下面的 onDispose。
+    LaunchedEffect(barColor, hostView, hidden, appDarkForBars) {
         val window = hostView.context.findActivity()?.window ?: return@LaunchedEffect
         WindowCompat.getInsetsController(window, hostView).isAppearanceLightStatusBars =
-            barColor.luminance() > 0.5f
+            if (hidden) !appDarkForBars else barColor.luminance() > 0.5f
     }
     // 离开工作台时恢复应用主题的默认状态栏图标颜色。
     DisposableEffect(hostView, appDarkForBars) {
@@ -543,7 +661,10 @@ private fun HostedWebView(
                             host.blobBridge = BlobDownload.attach(
                                 this, NavigationPolicy.origin(p.baseUrl),
                                 onReady = {
-                                    if (blobInbox.offer(it)) {
+                                    if (!activeNow.value) {
+                                        // 小窗网页生成的文件下载同样被抑制，提示先切为主窗。
+                                        onInactiveInteractionNow.value()
+                                    } else if (blobInbox.offer(it)) {
                                         WebViewHostTestHooks.recordBlobDownload(it)
                                     }
                                 },
@@ -559,6 +680,11 @@ private fun HostedWebView(
                             runCatching { cookies.setAcceptCookie(true) }
                             runCatching { cookies.setAcceptThirdPartyCookies(this, false) }
                             setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                                if (!activeNow.value) {
+                                    // 小窗里的下载请求不弹系统保存界面。
+                                    onInactiveInteractionNow.value()
+                                    return@setDownloadListener
+                                }
                                 val spec = DownloadPolicy.plan(url, contentDisposition, mimeType, scope)
                                 when (spec.action) {
                                     DownloadAction.SAVE -> {
@@ -588,6 +714,12 @@ private fun HostedWebView(
                             }
                             webChromeClient = object : WebChromeClient() {
                                 override fun onPermissionRequest(request: android.webkit.PermissionRequest) {
+                                    if (!activeNow.value) {
+                                        // 小窗不呈现权限请求：直接拒绝并提示切为主窗，避免后台网页卡在等待授权。
+                                        runCatching { request.deny() }
+                                        onInactiveInteractionNow.value()
+                                        return
+                                    }
                                     // 只对可信 Origin 放行，且依赖系统运行时权限；拒绝时回调一次，不留悬挂请求。
                                     val trustedOrigin = scope?.sameOrigin(request.origin.toString()) == true
                                     val grants = if (trustedOrigin) permissionsForWebOrigin(request.resources.toList()) else emptyList()
@@ -602,6 +734,12 @@ private fun HostedWebView(
                                     filePathCallback: ValueCallback<Array<Uri>>,
                                     fileChooserParams: FileChooserParams,
                                 ): Boolean {
+                                    if (!activeNow.value) {
+                                        // 小窗不打开系统文档选择器：立即以 null 回调结束请求并提示。
+                                        runCatching { filePathCallback.onReceiveValue(null) }
+                                        onInactiveInteractionNow.value()
+                                        return true
+                                    }
                                     pendingFileCallback?.onReceiveValue(null)
                                     pendingFileCallback = null
                                     pendingFileCallback = filePathCallback
@@ -799,6 +937,16 @@ private fun HostedWebView(
                                 }
                             }
                             WebViewHostTestHooks.attach(this) { handleRendererGone(it) }
+                            // 诊断/测试按连接定位分屏里的具体 WebView；不影响网页内容。
+                            tag = "workspace_web_${p.id}"
+                            // 非活跃窗口默认不可聚焦：小窗点击只用于交换主窗，不唤起键盘/输入。
+                            isFocusable = activeNow.value
+                            isFocusableInTouchMode = activeNow.value
+                            descendantFocusability = if (activeNow.value) {
+                                ViewGroup.FOCUS_BEFORE_DESCENDANTS
+                            } else {
+                                ViewGroup.FOCUS_BLOCK_DESCENDANTS
+                            }
                             host.webView = this
                             val transient = TransientEntries.take(p.id, p.baseUrl)?.takeIf { scope?.isTrusted(it) == true }
                             // 保存的令牌不主动拼到每次入口；先走稳定 baseUrl，只有 401 时才用一次。
@@ -819,8 +967,19 @@ private fun HostedWebView(
                             // 避免每次打开都重复交换令牌，也避免服务端把令牌当一次性凭据时误用。
                             loadUrl(transient ?: restored ?: p.baseUrl)
                         }
+                        ScaledTouchWebViewContainer(ctx, web).also {
+                            it.setRenderScale(renderScaleNow.value)
+                        }
                     },
-                    modifier = Modifier.fillMaxSize().safeDrawingPadding().testTag("web_content"),
+                    update = { container -> container.setRenderScale(renderScaleNow.value) },
+                    modifier = Modifier.fillMaxSize()
+                        .then(
+                            // 分屏里 IME 只让整个分屏页上移，不压缩 WebView 的布局视口；
+                            // 全屏工作区保持原来的 adjustResize 行为。
+                            if (splitMode) Modifier.windowInsetsPadding(WindowInsets.systemBars.union(WindowInsets.displayCutout))
+                            else Modifier.safeDrawingPadding(),
+                        )
+                        .testTag("web_content"),
                 )
             }
         }
@@ -1293,6 +1452,9 @@ internal class BlobDownloadInbox {
 
 object WebViewHostTestHooks {
     @Volatile
+    var memoryPauseObserver: ((WebView, Boolean) -> Unit)? = null
+
+    @Volatile
     private var attached: Pair<WebView, (WebView) -> Unit>? = null
 
     fun attach(view: WebView, trigger: (WebView) -> Unit) {
@@ -1317,5 +1479,40 @@ object WebViewHostTestHooks {
         val current = attached ?: return false
         current.second(current.first)
         return true
+    }
+}
+
+
+/**
+ * AndroidView 跑在 Compose 的 AndroidViewsHandler 里，触摸分发走 Android 原生 View 坐标；
+ * 外层的 Compose graphicsLayer 缩放（workspaceViewport）只参与绘制，不会出现在
+ * View.dispatchTouchEvent 的坐标里。这里在把事件交给 WebView 前按当前缩放比例逆变换，
+ * 让点击命中的位置与屏幕上看到的位置一致。只在分屏缩放时生效，全屏 scale=1 原样透传。
+ */
+private class ScaledTouchWebViewContainer(
+    context: android.content.Context,
+    val web: WebView,
+) : android.widget.FrameLayout(context) {
+    private var inverseScale = 1f
+
+    init {
+        addView(web, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    fun setRenderScale(scale: Float) {
+        inverseScale = if (scale > 0.0001f && scale != 1f) 1f / scale else 1f
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (inverseScale == 1f) return super.dispatchTouchEvent(event)
+        val copy = android.view.MotionEvent.obtain(event)
+        try {
+            copy.transform(android.graphics.Matrix().apply {
+                setScale(inverseScale, inverseScale)
+            })
+            return super.dispatchTouchEvent(copy)
+        } finally {
+            copy.recycle()
+        }
     }
 }
