@@ -23,6 +23,7 @@ use url::Url;
 use crate::{
     proxy::{self, Proxy},
     state::{Service, State},
+    update::{self, UpdateContext},
 };
 
 const STARTUP_TIMEOUT: Duration = Duration::from_secs(30);
@@ -127,6 +128,9 @@ pub async fn status(state: &State) -> Result<Option<Service>> {
 }
 
 pub async fn stop(state: &State) -> Result<()> {
+    let _guard = state
+        .lock("switch.lock", true)
+        .context("DSH switch in progress")?;
     if control(state, b"stop\n").await?.is_some() {
         time::timeout(Duration::from_secs(8), async {
             loop {
@@ -221,6 +225,9 @@ async fn control_request(state: &State, request: &[u8]) -> Result<Option<Vec<u8>
 }
 
 pub async fn start(state: &State, dir: &Path, binary: &Path, options: Options) -> Result<Service> {
+    let _guard = state
+        .lock("switch.lock", true)
+        .context("DSH switch in progress")?;
     if let Some(service) = status(state).await? {
         return Ok(service);
     }
@@ -333,103 +340,114 @@ pub async fn serve(state: State, binary: &Path, options: Options) -> Result<()> 
     let saved_address = saved_gateway_address(&state)?;
     let urls = advertised_urls(&base_urls, saved_address.as_ref(), lan_port)?;
 
-    let dsh_version = version(binary).await?;
-    let mut child = Command::new(binary)
-        .args([
-            "--profile",
-            "web",
-            "--host",
-            "127.0.0.1",
-            "--port",
-            "0",
-            "--no-open",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        .spawn()
-        .context("start dsh --profile web")?;
-    let (sender, mut receiver) = mpsc::channel(1);
-    tokio::spawn(read_startup(
-        child.stdout.take().expect("piped stdout"),
-        sender.clone(),
-    ));
-    tokio::spawn(read_startup(
-        child.stderr.take().expect("piped stderr"),
-        sender,
-    ));
-
-    let result = async {
-        let launch = tokio::select! {
-            result = time::timeout(STARTUP_TIMEOUT, receiver.recv()) => {
-                result.context("timed out waiting for the DSH startup URL")?
-                    .context("DSH closed its output without reporting a startup URL")?
-            }
-            result = child.wait() => bail!("DSH exited before startup ({})", result?),
-            _ = interrupt.recv() => return Ok(()),
-            _ = terminate_signal.recv() => return Ok(()),
-        };
-        drop(receiver);
-        let upstream = SocketAddr::from(([127, 0, 0, 1], launch.port().expect("explicit port")));
-        let cookie = proxy::bootstrap(upstream, &launch).await?;
-        let report = Service {
-            listen: addr,
-            urls: urls.iter().map(ToString::to_string).collect(),
-            dsh_version,
-            upstream: Some(upstream),
-        };
-        let proxy = Proxy::new(state.clone(), urls, upstream, cookie)?;
-        let mut gateway = GatewayControl {
-            report,
-            state: &state,
-            proxy: &proxy,
-            base_urls: &base_urls,
-            manual_address: saved_address,
-            lan_port,
-        };
-        let _socket_file = SocketFile(state.socket());
-        let control = control_listener(&_socket_file.0)?;
-        if supplied && listen.port() != 0 {
-            options.listen = Some(listen);
-            state.save_gateway_options(&options)?;
-        }
-        drop(settings_lock);
-        let refresh = proxy.refresh_cookie(&launch);
-        tokio::pin!(refresh);
-        println!("{}", serde_json::to_string(&gateway.report)?);
-        loop {
-            tokio::select! {
-                _ = &mut refresh => unreachable!("session refresh runs until shutdown"),
-                exit = child.wait() => bail!("DSH exited ({})", exit?),
-                _ = interrupt.recv() => break,
-                _ = terminate_signal.recv() => break,
-                stream = listener.accept() => {
-                    let (stream, _) = stream.context("accept gateway connection")?;
-                    let proxy = proxy.clone();
-                    let tls = tls.clone();
-                    tokio::spawn(async move {
-                        if let Some(tls) = tls {
-                            if let Ok(Ok(stream)) = time::timeout(Duration::from_secs(10), tls.accept(stream)).await {
+    let mut backend = tokio::select! {
+        result = Backend::launch(&state, binary, addr, urls) => result?,
+        _ = interrupt.recv() => return Ok(()),
+        _ = terminate_signal.recv() => return Ok(()),
+    };
+    backend.publish(&state);
+    if let Err(error) = update::recover_interrupted(&state).await {
+        eprintln!("Could not recover DSH update task: {error:#}");
+    }
+    tokio::spawn(update::watchdog(state.clone()));
+    let _socket_file = SocketFile(state.socket());
+    let control = control_listener(&_socket_file.0)?;
+    if supplied && listen.port() != 0 {
+        options.listen = Some(listen);
+        state.save_gateway_options(&options)?;
+    }
+    options.listen = Some(addr);
+    drop(settings_lock);
+    let mut manual_address = saved_address;
+    println!("{}", serde_json::to_string(&backend.report)?);
+    // Keep the listener, service lock, control socket and launch environment
+    // alive across switches. A disconnected worker cannot cancel this loop.
+    'supervisor: loop {
+        let mut connections = tokio::task::JoinSet::new();
+        let (request, mut reply) = {
+            let mut gateway = GatewayControl {
+                report: &mut backend.report,
+                state: &state,
+                proxy: &backend.proxy,
+                base_urls: &base_urls,
+                manual_address: &mut manual_address,
+                lan_port,
+                instance: &backend.instance,
+            };
+            let refresh = backend.proxy.refresh_cookie(&backend.launch);
+            let monitor = update::monitor(state.clone(), gateway.report.dsh_version.clone());
+            tokio::pin!(refresh, monitor);
+            loop {
+                tokio::select! {
+                    _ = &mut refresh => unreachable!(),
+                    _ = &mut monitor => unreachable!(),
+                    _ = connections.join_next(), if !connections.is_empty() => (),
+                    exit = backend.child.wait() => bail!("DSH exited ({})", exit?),
+                    _ = interrupt.recv() => break 'supervisor,
+                    _ = terminate_signal.recv() => break 'supervisor,
+                    stream = listener.accept() => {
+                        let (stream, _) = stream.context("accept gateway connection")?;
+                        let proxy = backend.proxy.clone();
+                        let tls = tls.clone();
+                        connections.spawn(async move {
+                            if let Some(tls) = tls {
+                                if let Ok(Ok(stream)) = time::timeout(Duration::from_secs(10), tls.accept(stream)).await {
+                                    proxy.connection(stream).await;
+                                }
+                            } else {
                                 proxy.connection(stream).await;
                             }
-                        } else {
-                            proxy.connection(stream).await;
+                        });
+                    }
+                    stream = control.accept() => {
+                        let (stream, _) = stream.context("accept local control connection")?;
+                        match time::timeout(Duration::from_secs(1), gateway.handle(stream)).await {
+                            Ok(Ok(Control::Stop)) => break 'supervisor,
+                            Ok(Ok(Control::Switch(request, stream))) => break (request, stream),
+                            _ => (),
                         }
-                    });
-                }
-                stream = control.accept() => {
-                    let (stream, _) = stream.context("accept local control connection")?;
-                    if let Ok(Ok(true)) = time::timeout(Duration::from_secs(1), gateway.handle(stream)).await {
-                        break;
                     }
                 }
             }
+        };
+        let result = backend
+            .switch(
+                &state,
+                &options,
+                &listener,
+                tls.as_ref(),
+                &mut connections,
+                &request,
+            )
+            .await;
+        let response = result
+            .as_ref()
+            .map(|_| &backend.report)
+            .map_err(|error| format!("{error:#}"));
+        // The worker may have exited. Its response is never part of the commit.
+        let _ = time::timeout(
+            Duration::from_secs(1),
+            reply.write_all(&serde_json::to_vec(&response)?),
+        )
+        .await;
+        if backend.child.try_wait()?.is_some() {
+            return result.context("could not restore DSH");
         }
-        Ok(())
-    }.await;
-    terminate(&mut child).await;
-    result
+    }
+    terminate(&mut backend.child).await;
+    Ok(())
+}
+
+#[path = "switch.rs"]
+mod switching;
+pub use switching::switch_runtime;
+use switching::{Backend, Control, SwitchRequest};
+
+pub async fn update_instance(state: &State) -> Result<(String, Service)> {
+    let data = control_request(state, b"instance\n")
+        .await?
+        .context("restart the gateway with this version of dshctl before updating")?;
+    Ok(serde_json::from_slice(&data)?)
 }
 
 async fn read_startup(input: impl AsyncRead + Unpin, sender: mpsc::Sender<Url>) {
@@ -582,18 +600,29 @@ fn validate_saved_gateway(options: &Options, address: Option<&Url>) -> Result<()
 }
 
 struct GatewayControl<'a> {
-    report: Service,
+    report: &'a mut Service,
+    instance: &'a str,
     state: &'a State,
     proxy: &'a Proxy,
     base_urls: &'a [Url],
-    manual_address: Option<Url>,
+    manual_address: &'a mut Option<Url>,
     lan_port: Option<u16>,
 }
 
 impl GatewayControl<'_> {
-    async fn handle(&mut self, mut stream: UnixStream) -> Result<bool> {
+    async fn handle(&mut self, mut stream: UnixStream) -> Result<Control> {
         let mut command = Vec::new();
         (&mut stream).take(4096).read_to_end(&mut command).await?;
+        if command == b"instance\n" {
+            stream
+                .write_all(&serde_json::to_vec(&(self.instance, &self.report))?)
+                .await?;
+            return Ok(Control::Continue);
+        }
+        if let Some(data) = command.strip_prefix(b"switch ") {
+            let request: SwitchRequest = serde_json::from_slice(data)?;
+            return Ok(Control::Switch(request, stream));
+        }
         let stop = command == b"stop\n";
         let status = command == b"status\n";
         if status && self.lan_port.is_some() {
@@ -609,7 +638,11 @@ impl GatewayControl<'_> {
                 .map_err(|error| format!("{error:#}"));
             stream.write_all(&serde_json::to_vec(&reply)?).await?;
         }
-        Ok(stop)
+        Ok(if stop {
+            Control::Stop
+        } else {
+            Control::Continue
+        })
     }
 
     fn set_address(&mut self, value: &[u8]) -> Result<Option<String>> {
@@ -623,7 +656,7 @@ impl GatewayControl<'_> {
         let saved = address.as_ref().map(ToString::to_string);
         self.state.save_gateway_address(saved.as_deref())?;
         self.update_urls(urls)?;
-        self.manual_address = address;
+        *self.manual_address = address;
         Ok(saved)
     }
 

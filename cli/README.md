@@ -91,7 +91,7 @@ dshctl dsh install 0.2.3-alpha.2 # 只安装并选中，要求服务已停止
 dshctl start
 ```
 
-`dsh update` 先在旧服务继续运行时把目标版本装进 `~/.dshctl/runtimes/<版本>/`（`npm install --prefix`，不碰旧的全局 `dsh`），校验 `dsh --version` 后再停止网关、选中新运行时并重新启动；安装耗时在服务在线期间完成，切换只有一次重启（通常几秒）。新版本启动失败会自动切回原版本并重启。服务未运行时只安装并选中，不启动。`--json` 输出 `{"updated","previous","version","restarted"}`；目标已是当前版本时不重启。
+`dsh update` 先在旧服务继续运行时把目标版本装进 `~/.dshctl/runtimes/<版本>/`（`npm install --prefix`，不碰旧的全局 `dsh`），校验 `dsh --version` 后由运行中的网关重启 DSH 子进程。监听端口、启动环境和网关地址保持不变。新版本启动失败会自动切回原版本并重启。服务未运行时只安装并选中，不启动。`--json` 输出 `{"updated","previous","version","restarted"}`；目标已是当前版本时不重启。
 
 `dsh install <version>` 仍要求服务已停止；它把版本装进同一个运行时目录并设为选中版本，不再改写全局 npm 前缀。未用 `dshctl dsh install/update` 安装过版本时仍使用 `PATH` 上的 `dsh`；`--dsh-bin` / `DSHCTL_DSH_BIN` 显式指定的路径优先。
 
@@ -101,4 +101,22 @@ dshctl start
 cargo build --locked --manifest-path cli/Cargo.toml
 python3 cli/tests/real_dsh.py
 python3 cli/tests/update_runtime.py cli/target/debug/dshctl   # 假 npm/假 DSH：staging、切换、回滚
+python3 cli/tests/update_gateway.py cli/target/debug/dshctl   # 假 npm/假 DSH：远程更新接口、重启恢复
 ```
+
+## 远程 DSH 更新
+
+运行中的网关会在启动后立即、之后每 30 分钟在后台执行一次 `npm view @deepseek-ai/dsh versions --json`，不阻塞代理或 HTTP 响应。渠道与桌面端规则一致：无 prerelease 为 `stable`，`rc`/`beta`/`alpha` 前缀分别为同名渠道，其余为 `other`；`latest` 只取当前运行版本所属渠道中 semver 最大的已发布版本，仅当它严格高于当前版本时 `updateAvailable` 为 `true`。
+
+最近一次成功检查缓存在 `~/.dshctl/update-status.json`（原子替换，权限 0600），字段为 `protocol`、`current`、`channel`、`latest`、`updateAvailable`、`checkedAt`（Unix 秒）。检查失败会保留上次成功结果；从未成功时 `latest` 为 `null`、`updateAvailable` 为 `false`、`checkedAt` 为 `null`。网关启动时会按实际运行版本校正 `current` 和 `updateAvailable`，因此完成切换或回滚后无需等待下一次 npm 查询。文件只含版本和状态，不含令牌、Cookie、地址或 URL。
+
+网关在把请求转发给 DSH Web 之前处理同源控制接口：
+
+- `GET /__dshctl/v1/dsh/update`：只读取本地状态和任务文件，不访问 npm、不启动更新。返回 `protocol`(1)、`supported`、`current`、`channel`、`latest`、`updateAvailable`、`checkedAt`、`job`（`null` 或任务对象）。以自定义 `--dsh-bin`/`DSHCTL_DSH_BIN` 启动、dshctl 无法管理运行时，`supported` 为 `false` 并附 `reason`，此时 `updateAvailable` 恒为 `false`。
+- `POST /__dshctl/v1/dsh/update`：请求体为空或 `{}`，目标始终由服务端按当前渠道最新版本决定，客户端指定的版本参数会被忽略。已有未结束任务或 `dsh-install.lock` 被占用优先返回 `409 {"accepted":false,"job":...,"error":"..."}`；无可用更新返回 `200 {"accepted":false,"reason":"up_to_date","current":"...","latest":"..."}`；接受请求返回 `202 {"accepted":true,"job":{...}}`，不等待安装完成。
+
+两个接口都只接受有效的 `Authorization: Bearer <dshctl 设备令牌>`。只有 `dshctl_session` Cookie、缺失/重复/非 Bearer/非法 Authorization、已撤销令牌均返回 401；请求仍先经过网关现有 Host/Origin 校验，不匹配返回 403。响应为 `application/json`，带 `Cache-Control: private, no-store` 与 `Referrer-Policy: no-referrer`。普通 DSH 页面仍保持原有的 Cookie/Bearer 双通道。
+
+任务文件 `~/.dshctl/update-job.json` 同样原子写入且权限为 0600，字段为 `id`、`state`、`target`、`previous`、`updated`、`restarted`、`error`、`startedAt`、`finishedAt`；`state` 为 `queued`、`staging`、`switching`、`completed`、`failed` 之一。接受 POST 后，独立 worker 在安装锁内预装目标版本，安装超时为 15 分钟。常驻网关仅接受与当前实例、任务和目标版本相符的交接。它将实际运行路径、所选版本、监听地址、启动参数和目标写入私有的 `runtime-switch.json`，写入 `switching` 成功后才停止旧子进程。此后即使 worker 退出，网关仍会独立完成切换或回滚。网关核对实际启动版本，在原监听端口验证 HTTP 或 TLS 鉴权响应，并用已建立的会话检查 DSH 首页。失败时优先恢复原进程，即使保存旧版本选择失败也会尝试启动。旧版网关请手工停止并使用新版 CLI 重新启动。
+
+远程和本地更新共用 `dsh-install.lock`，切换期间 `switch.lock` 阻止并发启停和看门狗误判。任务在交接前中断且超过 5 秒无人持锁，网关会标记失败并允许重试。worker 日志 `update-worker.log` 和切换记录仅限本机用户读取。若整个网关进程或主机意外退出，请核对切换记录和 `runtime.json`，手工启动并通过 `status --json` 核对实际版本和监听地址。

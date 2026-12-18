@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 DSHCTL = Path(sys.argv[1] if len(sys.argv) > 1 else "cli/target/debug/dshctl").resolve()
@@ -20,7 +21,8 @@ FAKE_DSH = r'''#!/usr/bin/env python3
 import http.server, os, socketserver, sys
 VERSION = "__VERSION__"
 if "--version" in sys.argv:
-    print(VERSION); sys.exit(0)
+    print("0.0.1" if VERSION == "0.8.0" and "runtime-switch.json" in
+          os.listdir(os.environ["FAKE_STATE"]) else VERSION); sys.exit(0)
 if os.environ.get("FAKE_DSH_FAIL_VERSION") == VERSION:
     print("boom: cannot start " + VERSION, file=sys.stderr); sys.exit(3)
 port_arg = sys.argv[sys.argv.index("--port") + 1] if "--port" in sys.argv else "0"
@@ -33,7 +35,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
         else:
             body = ("<html><body>fake dsh " + VERSION + "</body></html>").encode()
-            self.send_response(200)
+            self.send_response(503 if VERSION == "0.7.0" else 200)
             self.send_header("Content-Type", "text/html")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
@@ -55,6 +57,10 @@ FAKE_NPM = r'''#!/bin/bash
 set -e
 if [ "$1" = "view" ]; then echo "${FAKE_NPM_LATEST:-0.2.0}"; exit 0; fi
 if [ "$1" = "install" ]; then
+  if [ -n "$STAGE_GATE" ]; then
+    touch "$STAGE_GATE"
+    while [ ! -e "$STAGE_GATE.go" ]; do sleep 0.05; done
+  fi
   shift
   prefix=""; pkg=""
   while [ $# -gt 0 ]; do
@@ -93,8 +99,13 @@ def main():
     os.chmod(bin_dir / "npm", 0o755)
     env = dict(os.environ)
     env["PATH"] = str(bin_dir) + os.pathsep + env.get("PATH", "")
+    env["FAKE_STATE"] = str(state)
     env["FAKE_DSH_TEMPLATE"] = str(template)
     env["FAKE_NPM_LATEST"] = "0.2.0"
+    # The stable supervisor launches both the candidate and the rollback.
+    env["FAKE_DSH_FAIL_VERSION"] = "0.9.0"
+    env.pop("DSHCTL_LISTEN", None)
+    env.pop("DSHCTL_PUBLIC_URL", None)
     env.pop("DSHCTL_DSH_BIN", None)
     env.pop("DSHCTL_STATE_DIR", None)
 
@@ -138,13 +149,40 @@ def main():
         assert latest["updated"] is False, latest
 
         # A version that installs fine but fails to boot must roll back to 0.2.0.
-        failed = run("dsh", "update", "0.9.0", "--json", check=False,
-                     extra_env={"FAKE_DSH_FAIL_VERSION": "0.9.0"})
+        failed = run("dsh", "update", "0.9.0", "--json", check=False)
         assert failed.returncode != 0, failed
         assert "restored" in failed.stderr, failed.stderr
         rolled = status()
         assert rolled["dsh_version"] == "0.2.0", rolled
         assert active()["version"] == "0.2.0", active()
+
+        # A different launch-time version or a broken authenticated root
+        # must never be reported as successfully updated.
+        for target in ("0.8.0", "0.7.0"):
+            failed = run("dsh", "update", target, "--json", check=False)
+            assert failed.returncode and "restored" in failed.stderr
+            assert status()["dsh_version"] == "0.2.0"
+            assert active()["version"] == "0.2.0"
+            assert status()["listen"] == listen
+
+        # A replacement instance (even with identical version and listen
+        # address) must not be stopped by a stale local CLI update.
+        gate = root / "stage.gate"
+        proc = subprocess.Popen([str(DSHCTL), "--state-dir", str(state), "dsh", "update", "0.4.0"],
+                                env={**env, "STAGE_GATE": str(gate)}, stderr=subprocess.PIPE)
+        try:
+            deadline = time.monotonic() + 10
+            while not gate.exists() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert gate.exists()
+            run("stop")
+            replacement = json.loads(run("start").stdout)
+        finally:
+            (root / "stage.gate.go").touch()
+        _, err = proc.communicate(timeout=15)
+        assert proc.returncode and b"gateway changed" in err
+        assert status() == replacement
+        assert active()["version"] == "0.2.0"
 
         # Per-version install keeps requiring a stopped service.
         while_running = run("dsh", "install", "0.2.0", check=False)

@@ -3,16 +3,17 @@
 //! `dshctl dsh update` never installs into the live global npm prefix while the
 //! service is running: a release is first installed into a private, versioned
 //! directory under the state dir, verified, and only then does the service
-//! switch over. The switch itself is a stop → start of the gateway (a few
+//! switch over. The supervisor restarts only the upstream on the same gateway listener (a few
 //! seconds), not the minutes an `npm install` can take.
 
 use std::{
     fs,
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
-use anyhow::{Context, Result, anyhow, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use semver::Version;
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
@@ -21,6 +22,9 @@ use crate::{
     DSH_PACKAGE, service,
     state::{ActiveDsh, State},
 };
+
+const INSTALL_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+const GROUP_KILL_WAIT: Duration = Duration::from_secs(5);
 
 /// Summary printed by `dshctl dsh update --json`.
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -31,6 +35,78 @@ pub struct UpdateReport {
     pub restarted: bool,
 }
 
+struct ProcessGroupGuard {
+    pgid: libc::pid_t,
+    armed: bool,
+}
+
+impl ProcessGroupGuard {
+    fn kill(&self) {
+        if self.armed {
+            // Negative pid addresses the whole process group. The tracked
+            // command is its own session and process-group leader.
+            unsafe {
+                libc::kill(-self.pgid, libc::SIGKILL);
+            }
+        }
+    }
+}
+
+impl Drop for ProcessGroupGuard {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+/// Run a command as its own session/process-group leader so a timeout kills
+/// npm *and* any lifecycle scripts or other descendants it started. On timeout
+/// the direct child is still reaped before returning; the guard retries the
+/// group kill on every error/cancellation unwind path.
+async fn run_grouped_command(
+    mut command: Command,
+    timeout: Duration,
+    label: &str,
+) -> Result<std::process::ExitStatus> {
+    command.kill_on_drop(true);
+    unsafe {
+        command.pre_exec(|| {
+            if libc::setsid() == -1 {
+                Err(std::io::Error::last_os_error())
+            } else {
+                Ok(())
+            }
+        });
+    }
+    let mut child = command.spawn().with_context(|| format!("run {label}"))?;
+    let pid = child.id().context("running command has no process id")?;
+    let mut group = ProcessGroupGuard {
+        pgid: pid as libc::pid_t,
+        armed: true,
+    };
+    match tokio::time::timeout(timeout, child.wait()).await {
+        Ok(result) => {
+            let status = result.with_context(|| format!("wait for {label}"))?;
+            group.armed = false;
+            Ok(status)
+        }
+        Err(_) => {
+            group.kill();
+            let reaped = tokio::time::timeout(GROUP_KILL_WAIT, child.wait()).await;
+            let suffix = if matches!(reaped, Ok(Ok(_))) {
+                ""
+            } else {
+                " (direct child did not exit within 5s)"
+            };
+            // Keep the guard armed until function exit to retry the group kill
+            // if a process appeared just after the first signal.
+            bail!(
+                "{label} timed out after {}s; killed its process group{suffix}",
+                timeout.as_secs()
+            );
+        }
+    }
+}
+
 fn runtimes_dir(state: &State) -> PathBuf {
     state.dir().join("runtimes")
 }
@@ -39,7 +115,7 @@ fn runtime_dir(state: &State, version: &str) -> PathBuf {
     runtimes_dir(state).join(version)
 }
 
-fn runtime_binary(state: &State, version: &str) -> PathBuf {
+pub(crate) fn runtime_binary(state: &State, version: &str) -> PathBuf {
     runtime_dir(state, version).join("node_modules/.bin/dsh")
 }
 
@@ -98,14 +174,13 @@ pub async fn stage_runtime(state: &State, version: &Version) -> Result<PathBuf> 
         .context("create DSH staging directory")?;
 
     let installed = async {
-        let status = Command::new("npm")
+        let mut command = Command::new("npm");
+        command
             .args(["install", "--prefix"])
             .arg(&staging)
             .args(["--no-audit", "--no-fund"])
-            .arg(format!("{DSH_PACKAGE}@{version_text}"))
-            .status()
-            .await
-            .context("run npm install")?;
+            .arg(format!("{DSH_PACKAGE}@{version_text}"));
+        let status = run_grouped_command(command, INSTALL_TIMEOUT, "npm install").await?;
         ensure!(status.success(), "npm install failed ({status})");
         let staged = staging.join("node_modules/.bin/dsh");
         let actual = service::version(&staged)
@@ -138,103 +213,103 @@ pub fn select_runtime(state: &State, version: &Version, binary: &Path) -> Result
     }))
 }
 
-/// Install (or reuse) `target`, switch the selected runtime, and restart the
-/// service if it was running. On a failed start, the previous runtime is
-/// restored and started again; an error is returned describing the rollback.
+/// The worker only stages. Once handed off, the existing supervisor owns
+/// shutdown, restart, health verification, rollback and the terminal job write.
 pub async fn update(
     state: &State,
-    state_dir: &Path,
     effective_bin: &Path,
     target: Option<Version>,
+    remote: Option<(&str, &str)>,
 ) -> Result<UpdateReport> {
-    let _lock = state
+    let _install = state
         .lock("dsh-install.lock", true)
         .context("another DSH install or update is already running")?;
+    let running = service::status(state).await?;
+    let _stopped = if running.is_none() {
+        ensure!(
+            remote.is_none(),
+            "the original gateway is no longer running"
+        );
+        Some(
+            state
+                .lock("service.lock", true)
+                .context("service is starting or stopping")?,
+        )
+    } else {
+        None
+    };
+    let instance = if running.is_some() {
+        let (instance, current) = service::update_instance(state).await?;
+        ensure!(
+            running
+                .as_ref()
+                .is_some_and(|initial| initial.upstream == current.upstream
+                    && initial.listen == current.listen
+                    && initial.dsh_version == current.dsh_version),
+            "the original gateway changed"
+        );
+        if let Some((_, expected)) = remote {
+            ensure!(instance == expected, "the original gateway changed");
+        }
+        Some(instance)
+    } else {
+        None
+    };
     let target = match target {
         Some(version) => version,
         None => latest_published().await?,
     };
-    let target_text = target.to_string();
-    let running = service::status(state).await?;
-    let previous_runtime = state.active_dsh()?;
-    let previous_version = match &running {
-        Some(service) => Some(service.dsh_version.clone()),
+    let version = target.to_string();
+    let previous = match running {
+        Some(report) => Some(report.dsh_version),
         None => service::version(effective_bin).await.ok(),
     };
-
-    if running
-        .as_ref()
-        .is_some_and(|service| service.dsh_version == target_text)
-    {
+    if previous.as_deref() == Some(version.as_str()) {
+        ensure!(remote.is_none(), "remote update requires a newer target");
         return Ok(UpdateReport {
             updated: false,
-            previous: previous_version,
-            version: target_text,
+            previous,
+            version,
             restarted: false,
         });
     }
-    if running.is_none() && previous_version.as_deref() == Some(target_text.as_str()) {
-        return Ok(UpdateReport {
-            updated: false,
-            previous: previous_version,
-            version: target_text,
-            restarted: false,
-        });
+    if let Some((id, _)) = remote {
+        crate::update::set_job_state(state, id, crate::update::JobState::Staging)?;
     }
-
-    // The slow part (network + unpacking into a private directory) happens
-    // while the old DSH process keeps serving.
+    if instance.is_some() && runtime_dir(state, &version).exists() {
+        ensure!(
+            service::version(&runtime_binary(state, &version))
+                .await
+                .ok()
+                .as_deref()
+                == Some(&version),
+            "stop the service before repairing a damaged runtime"
+        );
+    }
     let binary = stage_runtime(state, &target).await?;
-    let was_running = running.is_some();
-    if was_running {
-        service::stop(state)
-            .await
-            .context("stop DSH before switching versions")?;
+    let restarted = instance.is_some();
+    if let Some(instance) = instance {
+        let report =
+            service::switch_runtime(state, instance, &version, remote.map(|(id, _)| id)).await?;
+        ensure!(
+            report.dsh_version == version,
+            "gateway returned the wrong DSH version"
+        );
+    } else {
+        select_runtime(state, &target, &binary)?;
     }
-
-    if let Err(error) = select_runtime(state, &target, &binary) {
-        if was_running {
-            let _ = service::start(state, state_dir, effective_bin, Default::default()).await;
-        }
-        return Err(error);
-    }
-    if !was_running {
-        return Ok(UpdateReport {
-            updated: true,
-            previous: previous_version,
-            version: target_text,
-            restarted: false,
-        });
-    }
-
-    match service::start(state, state_dir, &binary, Default::default()).await {
-        Ok(_) => Ok(UpdateReport {
-            updated: true,
-            previous: previous_version,
-            version: target_text,
-            restarted: true,
-        }),
-        Err(error) => {
-            // Never leave the user stopped because the new version could not boot.
-            state
-                .save_active_dsh(previous_runtime.as_ref())
-                .context("restore previous DSH runtime selection")?;
-            match service::start(state, state_dir, effective_bin, Default::default()).await {
-                Ok(_) => Err(error).context(format!(
-                    "DSH {target_text} failed to start; restored {}",
-                    previous_version.as_deref().unwrap_or("the previous DSH")
-                )),
-                Err(rollback) => Err(anyhow!(
-                    "DSH {target_text} failed to start ({error:#}); restoring the previous version also failed ({rollback:#})"
-                )),
-            }
-        }
-    }
+    Ok(UpdateReport {
+        updated: true,
+        previous,
+        version,
+        restarted,
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
 
     fn state() -> State {
         let dir = tempfile::tempdir().unwrap().keep();
@@ -293,5 +368,61 @@ mod tests {
         let binary = runtime_binary(&state, "0.3.0-rc.3");
         assert!(binary.starts_with(state.dir().join("runtimes").join("0.3.0-rc.3")));
         assert!(binary.ends_with("node_modules/.bin/dsh"));
+    }
+
+    #[tokio::test]
+    async fn grouped_command_returns_a_normal_exit_status() {
+        let mut command = Command::new("sh");
+        command.args(["-c", "exit 0"]);
+        let status = run_grouped_command(command, Duration::from_secs(2), "test command")
+            .await
+            .unwrap();
+        assert!(status.success());
+    }
+
+    #[tokio::test]
+    async fn install_timeout_kills_the_whole_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let pidfile = dir.path().join("grandchild.pid");
+        let mut command = Command::new("sh");
+        command
+            .args(["-c", "sleep 30 & echo $! > \"$1\"; wait", "sh"])
+            .arg(&pidfile);
+        let error = run_grouped_command(command, Duration::from_millis(300), "test install")
+            .await
+            .unwrap_err();
+        let message = format!("{error:#}");
+        assert!(message.contains("timed out"), "{message}");
+        assert!(message.contains("process group"), "{message}");
+
+        let grandchild: i32 = fs::read_to_string(&pidfile)
+            .unwrap()
+            .trim()
+            .parse()
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if unsafe { libc::kill(grandchild, 0) } != 0 {
+                break;
+            }
+            // The grandchild was reparented when its shell died; wait for the
+            // OS to reap the killed process, accepting a brief zombie state.
+            let stat = Command::new("ps")
+                .args(["-o", "stat=", "-p", &grandchild.to_string()])
+                .output()
+                .await
+                .unwrap();
+            if String::from_utf8_lossy(&stat.stdout)
+                .trim_start()
+                .starts_with('Z')
+            {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "grandchild {grandchild} survived the process-group kill"
+            );
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
     }
 }

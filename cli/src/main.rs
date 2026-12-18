@@ -4,6 +4,7 @@ mod proxy;
 mod selfupdate;
 mod service;
 mod state;
+mod update;
 
 use std::path::PathBuf;
 
@@ -123,6 +124,15 @@ enum Dsh {
         #[arg(long)]
         json: bool,
     },
+    /// Internal detached worker used by the gateway's remote update API.
+    #[command(name = "update-worker", hide = true)]
+    UpdateWorker {
+        id: String,
+        target: semver::Version,
+        /// Unique instance of the supervisor that accepted the request.
+        #[arg(long)]
+        instance: String,
+    },
 }
 
 #[tokio::main]
@@ -154,7 +164,15 @@ async fn run_action(
         None => state::default_dir()?,
     };
     let state = State::open(dir.clone())?;
-    let dsh_bin = manage::effective_dsh_bin(requested_dsh_bin.as_deref(), &state)?;
+    // Diagnostics, stop and worker handoff do not depend on runtime.json.
+    let dsh_bin = if matches!(
+        &action,
+        Action::Dsh(Dsh::UpdateWorker { .. }) | Action::Status { .. } | Action::Stop
+    ) {
+        PathBuf::from("dsh")
+    } else {
+        manage::effective_dsh_bin(requested_dsh_bin.as_deref(), &state)?
+    };
     match action {
         Action::Start(options) => {
             let service = service::start(&state, &dir, &dsh_bin, options).await?;
@@ -210,6 +228,9 @@ async fn run_action(
                 service::status(&state).await?.is_none(),
                 "stop the service before installing a DSH version"
             );
+            let _stopped = state
+                .lock("service.lock", true)
+                .context("service is starting or stopping")?;
             let binary = manage::stage_runtime(&state, &version)
                 .await
                 .context("install DSH runtime")?;
@@ -221,7 +242,7 @@ async fn run_action(
                 requested_dsh_bin.is_none(),
                 "npm version management requires the default dsh binary"
             );
-            let report = manage::update(&state, &dir, &dsh_bin, version).await?;
+            let report = manage::update(&state, &dsh_bin, version, None).await?;
             if json {
                 println!("{}", serde_json::to_string(&report)?);
             } else {
@@ -240,6 +261,13 @@ async fn run_action(
                     (_, true, false) => println!("DSH {} installed", report.version),
                 }
             }
+        }
+        Action::Dsh(Dsh::UpdateWorker {
+            id,
+            target,
+            instance,
+        }) => {
+            update::run_worker(&state, &id, &target, &instance).await?;
         }
         Action::Dsh(Dsh::Version) => println!("{}", service::version(&dsh_bin).await?),
         Action::Dsh(Dsh::Versions) | Action::Vpn(_) | Action::SelfCommand(_) => {

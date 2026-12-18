@@ -9,7 +9,7 @@ use std::{
 
 use anyhow::{Context, Result, ensure};
 use bytes::Bytes;
-use http_body_util::{BodyExt, Full, combinators::UnsyncBoxBody};
+use http_body_util::{BodyExt, Full, Limited, combinators::UnsyncBoxBody};
 use hyper::{
     Method, Request, Response, StatusCode, Uri, Version,
     body::Incoming,
@@ -21,6 +21,7 @@ use hyper::{
 };
 use hyper_util::rt::{TokioIo, TokioTimer};
 use ring::hmac;
+use serde::Serialize;
 use subtle::ConstantTimeEq;
 use tokio::{
     io::{AsyncRead, AsyncWrite},
@@ -30,7 +31,10 @@ use tokio::{
 use tokio_rustls::{TlsAcceptor, rustls::ServerConfig};
 use url::{Host, Url};
 
-use crate::state::{State, hex};
+use crate::{
+    state::{State, hex},
+    update::{self, CONTROL_PATH, CONTROL_PREFIX, UpdateContext},
+};
 
 const COOKIE: &str = "dshctl_session";
 const MAX_AGE: u32 = 30 * 24 * 3600;
@@ -44,6 +48,7 @@ pub struct Proxy {
     upstream: SocketAddr,
     upstream_cookie: Arc<RwLock<HeaderValue>>,
     session_key: Arc<hmac::Key>,
+    update: UpdateContext,
 }
 
 impl Proxy {
@@ -52,6 +57,7 @@ impl Proxy {
         urls: Vec<Url>,
         upstream: SocketAddr,
         cookie: HeaderValue,
+        update: UpdateContext,
     ) -> Result<Self> {
         validate_origins(&urls)?;
         let session_key = hmac::Key::new(hmac::HMAC_SHA256, &state.session_key()?);
@@ -61,7 +67,74 @@ impl Proxy {
             upstream,
             upstream_cookie: Arc::new(RwLock::new(cookie)),
             session_key: Arc::new(session_key),
+            update,
         })
+    }
+
+    /// Verify both sides of the path. Use the bound listener (including TLS)
+    /// and require the real gateway challenge without issuing device credentials.
+    /// Then require an authenticated successful response from the new upstream.
+    pub async fn probe(
+        &self,
+        listener: &tokio::net::TcpListener,
+        origin: &Url,
+        tls: Option<(&Path, &TlsAcceptor)>,
+    ) -> Result<()> {
+        let mut address = listener.local_addr()?;
+        if address.ip().is_unspecified() {
+            address.set_ip(if address.is_ipv4() {
+                std::net::Ipv4Addr::LOCALHOST.into()
+            } else {
+                std::net::Ipv6Addr::LOCALHOST.into()
+            });
+        }
+        let client = TcpStream::connect(address).await?;
+        let local = client.local_addr()?;
+        let server = loop {
+            let (stream, peer) = listener.accept().await?;
+            if peer == local {
+                break stream;
+            }
+        };
+        if let Some((cert, acceptor)) = tls {
+            use tokio_rustls::{
+                TlsConnector,
+                rustls::{ClientConfig, RootCertStore, pki_types::ServerName},
+            };
+            let mut roots = RootCertStore::empty();
+            for certificate in
+                rustls_pemfile::certs(&mut BufReader::new(std::fs::File::open(cert)?))
+            {
+                roots.add(certificate?)?;
+            }
+            let connector = TlsConnector::from(Arc::new(
+                ClientConfig::builder()
+                    .with_root_certificates(roots)
+                    .with_no_client_auth(),
+            ));
+            let name = ServerName::try_from(origin.host_str().context("no TLS host")?.to_owned())?;
+            let (server, client) =
+                tokio::try_join!(acceptor.accept(server), connector.connect(name, client))?;
+            tokio::select! {
+                _ = self.connection(server) => anyhow::bail!("gateway closed during health check"),
+                result = probe_challenge(client, origin) => result?,
+            }
+        } else {
+            tokio::select! {
+                _ = self.connection(server) => anyhow::bail!("gateway closed during health check"),
+                result = probe_challenge(client, origin) => result?,
+            }
+        }
+        let cookie = self.upstream_cookie.read().expect("cookie lock").clone();
+        let request = Request::get("/")
+            .header(header::HOST, self.upstream.to_string())
+            .header(header::COOKIE, cookie)
+            .body(static_body(""))?;
+        ensure!(
+            send(self.upstream, request).await?.status().is_success(),
+            "DSH health check failed"
+        );
+        Ok(())
     }
 
     pub fn set_urls(&self, urls: Vec<Url>) -> Result<()> {
@@ -98,14 +171,35 @@ impl Proxy {
     }
 
     async fn handle(&self, mut request: Request<Incoming>) -> Response<Body> {
+        let path = request.uri().path().to_owned();
+        let control_path = path == CONTROL_PATH || path.starts_with(CONTROL_PREFIX);
         let Some(url) = self.request_base(&request) else {
-            return reply(StatusCode::FORBIDDEN, "Host or Origin not allowed");
+            return if control_path {
+                json_error(StatusCode::FORBIDDEN, "Host or Origin not allowed")
+            } else {
+                reply(StatusCode::FORBIDDEN, "Host or Origin not allowed")
+            };
         };
         if request.uri().authority().is_some()
             || !request.uri().path().starts_with('/')
             || matches!(*request.method(), Method::CONNECT | Method::TRACE)
         {
-            return reply(StatusCode::BAD_REQUEST, "Invalid request target");
+            return if control_path {
+                json_error(StatusCode::BAD_REQUEST, "Invalid request target")
+            } else {
+                reply(StatusCode::BAD_REQUEST, "Invalid request target")
+            };
+        }
+
+        if path == CONTROL_PATH {
+            return self.handle_update(request).await;
+        }
+        if path.starts_with(CONTROL_PREFIX) {
+            return if self.authenticate_bearer(request.headers()).is_some() {
+                json_error(StatusCode::NOT_FOUND, "Not found")
+            } else {
+                control_unauthorized()
+            };
         }
 
         if request.uri().path() == "/" && request.method() == Method::GET {
@@ -181,6 +275,74 @@ impl Proxy {
             HeaderValue::from_static("no-referrer"),
         );
         response.map(|body| body.boxed_unsync())
+    }
+
+    async fn handle_update(&self, request: Request<Incoming>) -> Response<Body> {
+        let method = request.method().clone();
+        if self.authenticate_bearer(request.headers()).is_none() {
+            return control_unauthorized();
+        }
+        match method {
+            Method::GET => json_reply(
+                StatusCode::OK,
+                &update::view(
+                    &self.state,
+                    &self.update.current,
+                    self.update.supported,
+                    self.update.reason.as_deref(),
+                ),
+            ),
+            Method::POST => self.accept_update(request).await,
+            _ => method_not_allowed(),
+        }
+    }
+
+    async fn accept_update(&self, request: Request<Incoming>) -> Response<Body> {
+        if let Some(response) = read_update_body(request).await {
+            return response;
+        }
+        match update::request_update(&self.state, &self.update).await {
+            update::UpdateOutcome::Accepted(job) => json_reply(
+                StatusCode::ACCEPTED,
+                &serde_json::json!({ "accepted": true, "job": job }),
+            ),
+            update::UpdateOutcome::UpToDate { current, latest } => json_reply(
+                StatusCode::OK,
+                &serde_json::json!({
+                    "accepted": false,
+                    "reason": "up_to_date",
+                    "current": current,
+                    "latest": latest,
+                }),
+            ),
+            update::UpdateOutcome::Conflict { job, error } => json_reply(
+                StatusCode::CONFLICT,
+                &serde_json::json!({ "accepted": false, "job": job, "error": error }),
+            ),
+            update::UpdateOutcome::Unsupported { reason } => json_reply(
+                StatusCode::BAD_REQUEST,
+                &serde_json::json!({
+                    "accepted": false,
+                    "reason": "unsupported",
+                    "error": reason,
+                }),
+            ),
+            update::UpdateOutcome::Failed { job, error } => json_reply(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &serde_json::json!({ "accepted": false, "job": job, "error": error }),
+            ),
+        }
+    }
+
+    /// Control endpoints accept only a device Bearer token, never the browser
+    /// session cookie. Duplicate or non-Bearer Authorization headers fail.
+    fn authenticate_bearer(&self, headers: &HeaderMap) -> Option<String> {
+        let bearer = one_header(headers, &header::AUTHORIZATION).ok()??;
+        let (scheme, credential) = bearer.split_once(' ')?;
+        if !scheme.eq_ignore_ascii_case("bearer") {
+            return None;
+        }
+        self.state.token_id(credential).map(str::to_owned)
     }
 
     fn authenticate(&self, headers: &HeaderMap, url: &Url) -> Option<String> {
@@ -263,6 +425,26 @@ impl Proxy {
     }
 }
 
+async fn probe_challenge<I: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
+    stream: I,
+    origin: &Url,
+) -> Result<()> {
+    let (mut sender, connection) = client::handshake(TokioIo::new(stream)).await?;
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    let request = Request::get(CONTROL_PATH)
+        .header(header::HOST, authority(origin))
+        .body(static_body(""))?;
+    let response = sender.send_request(request).await?;
+    ensure!(
+        response.status() == StatusCode::UNAUTHORIZED
+            && response.headers().contains_key(header::WWW_AUTHENTICATE),
+        "unexpected gateway health response"
+    );
+    Ok(())
+}
+
 fn one_header<'a>(headers: &'a HeaderMap, name: &HeaderName) -> Result<Option<&'a str>> {
     let mut values = headers.get_all(name).iter();
     let value = values.next().map(HeaderValue::to_str).transpose()?;
@@ -343,6 +525,65 @@ fn reply(status: StatusCode, text: &'static str) -> Response<Body> {
         .header(header::REFERRER_POLICY, "no-referrer")
         .body(static_body(text))
         .expect("static response")
+}
+
+fn json_reply<T: Serialize>(status: StatusCode, value: &T) -> Response<Body> {
+    let body = serde_json::to_vec(value).expect("serialize gateway JSON response");
+    Response::builder()
+        .status(status)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::CACHE_CONTROL, "private, no-store")
+        .header(header::REFERRER_POLICY, "no-referrer")
+        .body(
+            Full::new(Bytes::from(body))
+                .map_err(|never| match never {})
+                .boxed_unsync(),
+        )
+        .expect("JSON response")
+}
+
+fn json_error(status: StatusCode, message: &str) -> Response<Body> {
+    json_reply(status, &serde_json::json!({ "error": message }))
+}
+
+fn control_unauthorized() -> Response<Body> {
+    let mut response = json_error(
+        StatusCode::UNAUTHORIZED,
+        "a valid device bearer token is required",
+    );
+    response
+        .headers_mut()
+        .insert(header::WWW_AUTHENTICATE, HeaderValue::from_static("Bearer"));
+    response
+}
+
+fn method_not_allowed() -> Response<Body> {
+    let mut response = json_error(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed");
+    response
+        .headers_mut()
+        .insert(header::ALLOW, HeaderValue::from_static("GET, POST"));
+    response
+}
+
+/// Control requests accept no version selection. An empty body or any JSON
+/// object is accepted and its fields are ignored; the target always comes from
+/// the gateway's update status.
+async fn read_update_body(request: Request<Incoming>) -> Option<Response<Body>> {
+    const MAX_BODY: usize = 16 * 1024;
+    let Ok(collected) = Limited::new(request.into_body(), MAX_BODY).collect().await else {
+        return Some(json_error(StatusCode::BAD_REQUEST, "Invalid request body"));
+    };
+    let bytes = collected.to_bytes();
+    if bytes.iter().all(|byte| byte.is_ascii_whitespace()) {
+        return None;
+    }
+    match serde_json::from_slice::<serde_json::Value>(&bytes) {
+        Ok(serde_json::Value::Object(_)) | Ok(serde_json::Value::Null) => None,
+        _ => Some(json_error(
+            StatusCode::BAD_REQUEST,
+            "Request body must be empty or a JSON object",
+        )),
+    }
 }
 
 fn login(secret: &str, secure: bool) -> Response<Body> {

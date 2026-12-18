@@ -142,7 +142,13 @@ impl State {
         }
     }
 
-    fn write_json(&self, path: PathBuf, value: &(impl Serialize + ?Sized)) -> Result<()> {
+    /// Atomically replace a JSON file in the state directory. `NamedTempFile`
+    /// creates the replacement with mode 0600 before it is renamed into place.
+    pub(crate) fn write_json(
+        &self,
+        path: PathBuf,
+        value: &(impl Serialize + ?Sized),
+    ) -> Result<()> {
         let mut file = tempfile::NamedTempFile::new_in(&self.dir)?;
         serde_json::to_writer(file.as_file_mut(), value)?;
         file.as_file_mut().write_all(b"\n")?;
