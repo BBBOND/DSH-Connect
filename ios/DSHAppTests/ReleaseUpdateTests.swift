@@ -142,6 +142,234 @@ struct ReleaseUpdateTests {
         #expect(!report.contains("https://"))
         #expect(!report.contains("sid="))
     }
+    @Test func componentPrefixAndStableBuildNumberCompatibility() {
+        #expect(ReleaseUpdate.isNewer("ios-v0.7.0", than: "0.6.18"))
+        #expect(!ReleaseUpdate.isNewer("ios-v0.7.0", than: "0.7.0"))
+        #expect(!ReleaseUpdate.isNewer("ios-v0.7.0-rc.1", than: "0.6.18"))
+        #expect(!ReleaseUpdate.isNewer("android-v0.9.0", than: "0.6.18"))
+        #expect(ReleaseUpdate.isNewer("v0.6.19+27", than: "0.6.19", currentBuild: 26))
+        #expect(ReleaseUpdate.isNewer("ios-v0.7.0+20", than: "0.7.0", currentBuild: 19))
+        let release = ReleaseUpdate(tag: "ios-v0.7.0", page: URL(string: "https://github.com/BBBOND/DSH-Connect/releases/tag/ios-v0.7.0")!)
+        #expect(
+            ReleaseUpdate.action(current: "0.6.18", release: release, distribution: .source)
+                == .sourceInstructions(tag: "ios-v0.7.0", page: release.page)
+        )
+        #expect(ReleaseUpdate.action(current: "0.7.0", release: release, distribution: .source) == .upToDate)
+    }
+
+    @Test func parsePageSkipsWrongPrefixDraftPrereleaseRcAndBadLinks() throws {
+        let items = [
+            releaseJSON(tag: "ios-v0.9.0", draft: true),
+            releaseJSON(tag: "ios-v0.8.5", prerelease: true),
+            releaseJSON(tag: "ios-v0.8.4-rc.1"),
+            releaseJSON(tag: "ios-v0.8.3", page: "https://evil.example/BBBOND/DSH-Connect/releases/tag/ios-v0.8.3"),
+            releaseJSON(tag: "ios-v0.8.2", page: "https://github.com/BBBOND/DSH-Connect/releases/tag/ios-v0.8.1"),
+            releaseJSON(tag: "android-v0.8.1"),
+            releaseJSON(tag: "v0.8.0"),
+            releaseJSON(tag: "ios-v0.6.18"),
+            releaseJSON(tag: "ios-v0.7.0"),
+        ]
+        let (releases, rawCount) = try ReleaseUpdate.parsePage(pageData(items))
+        #expect(rawCount == items.count)
+        #expect(releases.count == 5)
+        #expect(ReleaseUpdate.selectLatest(releases)?.tag == "ios-v0.7.0")
+        #expect(ReleaseUpdate.selectLatest(releases)?.page.absoluteString == "https://github.com/BBBOND/DSH-Connect/releases/tag/ios-v0.7.0")
+        // 只有非 ios-v / 预发行时不会选中任何 Release。
+        let none = try ReleaseUpdate.parsePage(pageData([
+            releaseJSON(tag: "ios-v0.8.0-rc.1"),
+            releaseJSON(tag: "android-v0.8.0"),
+            releaseJSON(tag: "v0.8.0"),
+            releaseJSON(tag: "ios-v0.8.0", prerelease: true),
+        ]))
+        #expect(ReleaseUpdate.selectLatest(none.releases) == nil)
+    }
+
+    @Test func releaseLinksMustMatchFixedRepositoryPathAndExactTag() throws {
+        func single(tag: String, page: String) -> Data {
+            Data("{\"tag_name\":\"\(tag)\",\"html_url\":\"\(page)\",\"draft\":false,\"prerelease\":false}".utf8)
+        }
+        let valid = try ReleaseUpdate.parse(single(tag: "v0.7.0", page: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.7.0"))
+        #expect(valid.tag == "v0.7.0")
+        _ = try ReleaseUpdate.parse(single(tag: "ios-v0.7.0", page: "https://github.com/BBBOND/DSH-Connect/releases/tag/ios-v0.7.0"))
+        for (tag, page) in [
+            ("v1.0.0", "https://github.com/BBBOND/DSH-Connect/releases/tag/v1.0.1"),
+            ("ios-v0.7.0", "https://evil.example/BBBOND/DSH-Connect/releases/tag/ios-v0.7.0"),
+            ("ios-v0.7.0", "https://github.com/BBBOND/DSH-Connect/releases/tag/ios-v0.7.0?x=1"),
+            ("ios-v0.7.0", "https://github.com/other/repo/releases/tag/ios-v0.7.0"),
+        ] {
+            #expect(throws: (any Error).self) { try ReleaseUpdate.parse(single(tag: tag, page: page)) }
+        }
+    }
+
+    @Test func latestPaginatesAndSelectsMaxStableIOSComponent() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PagedReleaseFixtureProtocol.self]
+        let update = try await ReleaseUpdate.latest(configuration: config, pageSize: 2)
+        #expect(update.tag == "ios-v0.7.0")
+        #expect(update.page.absoluteString == "https://github.com/BBBOND/DSH-Connect/releases/tag/ios-v0.7.0")
+    }
+
+    @Test func latestFallsBackToLegacyWhitelistTagWhenComponentApiFails() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [FallbackReleaseFixtureProtocol.self]
+        let update = try await ReleaseUpdate.latest(configuration: config)
+        #expect(update.tag == "v0.7.0")
+        #expect(update.page.absoluteString == "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.7.0")
+    }
+
+    @Test func latestFallsBackToOldTagWhenComponentListHasOnlyPrereleases() async throws {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [PrereleaseListFixtureProtocol.self]
+        let update = try await ReleaseUpdate.latest(configuration: config)
+        #expect(update.tag == "v0.6.18")
+        #expect(update.page.absoluteString == "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.18")
+    }
+
+    @Test func latestThrowsWhenComponentApiAndLegacyFallbackBothFail() async {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [NoReleaseFixtureProtocol.self]
+        await #expect(throws: URLError.self) { try await ReleaseUpdate.latest(configuration: config) }
+    }
+}
+
+
+
+private func releaseJSON(
+    tag: String,
+    page: String? = nil,
+    draft: Bool = false,
+    prerelease: Bool = false
+) -> String {
+    let url = page ?? "https://github.com/BBBOND/DSH-Connect/releases/tag/\(tag)"
+    return #"{"tag_name":"\#(tag)","html_url":"\#(url)","draft":\#(draft),"prerelease":\#(prerelease)}"#
+}
+
+private func pageData(_ items: [String]) -> Data {
+    Data(("[" + items.joined(separator: ",") + "]").utf8)
+}
+
+private func respond(_ protocolInstance: URLProtocol, request: URLRequest, status: Int, data: Data) {
+    let response = HTTPURLResponse(
+        url: request.url!,
+        statusCode: status,
+        httpVersion: "HTTP/1.1",
+        headerFields: ["Content-Type": "application/json"]
+    )!
+    protocolInstance.client?.urlProtocol(protocolInstance, didReceive: response, cacheStoragePolicy: .notAllowed)
+    protocolInstance.client?.urlProtocol(protocolInstance, didLoad: data)
+    protocolInstance.client?.urlProtocolDidFinishLoading(protocolInstance)
+}
+
+private class BaseReleaseListFixtureProtocol: URLProtocol {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        guard request.value(forHTTPHeaderField: "Cookie") == nil,
+              request.value(forHTTPHeaderField: "Authorization") == nil else {
+            client?.urlProtocol(self, didFailWithError: URLError(.userAuthenticationRequired))
+            return
+        }
+        handle()
+    }
+
+    func handle() {
+        client?.urlProtocol(self, didFailWithError: URLError(.badServerResponse))
+    }
+
+    override func stopLoading() {}
+
+    func isLegacyLatest(_ request: URLRequest) -> Bool {
+        request.url?.path.hasSuffix("/releases/latest") == true
+    }
+
+    func pageNumber(_ request: URLRequest) -> Int {
+        let components = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)
+        let value = components?.queryItems?.first(where: { $0.name == "page" })?.value ?? "1"
+        return Int(value) ?? 1
+    }
+}
+
+private final class PagedReleaseFixtureProtocol: BaseReleaseListFixtureProtocol {
+    override func handle() {
+        let request = self.request
+        if isLegacyLatest(request) {
+            respond(self, request: request, status: 500, data: Data())
+            return
+        }
+        let items: [String]
+        switch pageNumber(request) {
+        case 1:
+            items = [
+                releaseJSON(tag: "ios-v0.6.18"),
+                releaseJSON(tag: "android-v9.9.9"),
+            ]
+        case 2:
+            items = [
+                releaseJSON(tag: "ios-v0.7.0"),
+                releaseJSON(tag: "ios-v0.8.0-rc.1"),
+                releaseJSON(tag: "ios-v0.9.0", draft: true),
+                releaseJSON(tag: "ios-v0.9.9", page: "https://evil.example/BBBOND/DSH-Connect/releases/tag/ios-v0.9.9"),
+            ]
+        default:
+            respond(self, request: request, status: 200, data: Data("[]".utf8))
+            return
+        }
+        respond(self, request: request, status: 200, data: pageData(items))
+    }
+}
+
+private final class FallbackReleaseFixtureProtocol: BaseReleaseListFixtureProtocol {
+    override func handle() {
+        let request = self.request
+        if isLegacyLatest(request) {
+            respond(
+                self,
+                request: request,
+                status: 200,
+                data: Data(#"{"tag_name":"v0.7.0","html_url":"https://github.com/BBBOND/DSH-Connect/releases/tag/v0.7.0","draft":false,"prerelease":false}"#.utf8)
+            )
+        } else {
+            respond(self, request: request, status: 403, data: Data())
+        }
+    }
+}
+
+private final class PrereleaseListFixtureProtocol: BaseReleaseListFixtureProtocol {
+    override func handle() {
+        let request = self.request
+        if isLegacyLatest(request) {
+            respond(
+                self,
+                request: request,
+                status: 200,
+                data: Data(#"{"tag_name":"v0.6.18","html_url":"https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.18","draft":false,"prerelease":false}"#.utf8)
+            )
+        } else {
+            respond(
+                self,
+                request: request,
+                status: 200,
+                data: pageData([
+                    releaseJSON(tag: "ios-v0.8.0-rc.1"),
+                    releaseJSON(tag: "ios-v0.8.0", prerelease: true),
+                    releaseJSON(tag: "android-v0.8.1"),
+                    releaseJSON(tag: "v0.8.0"),
+                ])
+            )
+        }
+    }
+}
+
+private final class NoReleaseFixtureProtocol: BaseReleaseListFixtureProtocol {
+    override func handle() {
+        let request = self.request
+        if isLegacyLatest(request) {
+            respond(self, request: request, status: 404, data: Data())
+        } else {
+            respond(self, request: request, status: 200, data: Data("[]".utf8))
+        }
+    }
 }
 
 private final class ReleaseFixtureProtocol: URLProtocol {

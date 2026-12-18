@@ -47,7 +47,12 @@ object UpdateCheck {
     fun evaluate(currentVersionName: String?, release: ReleaseInfo): UpdateCheckResult {
         val current = Semver.parse(currentVersionName)
             ?: return UpdateCheckResult.Failed(UpdateFailureKind.INVALID_CURRENT_VERSION)
-        val latest = Semver.parse(release.tagName)
+        val latestText = ReleaseTags.version(release.tagName)
+            ?: return UpdateCheckResult.Failed(
+                UpdateFailureKind.PARSE,
+                detail = AppStrings.get(R.string.update_check_unrecognized_version_s, release.tagName.take(40)),
+            )
+        val latest = Semver.parse(latestText)
             ?: return UpdateCheckResult.Failed(
                 UpdateFailureKind.PARSE,
                 detail = AppStrings.get(R.string.update_check_unrecognized_version_s, release.tagName.take(40)),

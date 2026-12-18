@@ -12,13 +12,12 @@ sealed interface RedirectResult {
 }
 
 /**
- * 兜底更新路径：不占 GitHub REST API 配额的 HTML 302。
+ * 旧版手工兼容入口：不占 GitHub REST API 配额的 HTML 302。
  *
- * `GET https://github.com/BBBOND/DSH-Connect/releases/latest` 会返回 302，Location 形如
- * `https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14`。这里只信任 GitHub 主机上
- * 本仓库的 tag 页面，并只从 URL 中提取 tag 与发布页地址；不根据 tag 猜测或伪造
- * APK / `.sha256` 资产（assets 为空），因此只能显示新版本并打开发布页手工安装。
- * 真实资产是否存在、是否唯一由 REST API 元数据确认（见 [GitHubReleaseClient]）。
+ * 分组件发布后，新版 Android 更新以 [GitHubReleaseClient] 的分页 Releases API 与
+ * `android-v` 前缀为主；该路径仅作为旧版兜底，只接受旧格式白名单 tag（迁移发行
+ * `v0.7.0` 与旧稳定版 `v0.6.18`），不接收 `android-v` 组件 tag，也不根据 tag 猜测或
+ * 伪造 APK / `.sha256` 资产（assets 为空），只能显示新版本并打开发布页手工安装。
  */
 object ReleaseRedirect {
     const val REPO_URL = "https://github.com/BBBOND/DSH-Connect"
@@ -26,6 +25,13 @@ object ReleaseRedirect {
     private const val REPO = "DSH-Connect"
     private const val REDIRECT_STATUS = 302
     private val tagPattern = Regex("[0-9A-Za-z][0-9A-Za-z._+-]*")
+    private val legacyTagVersions = setOf("0.7.0", "0.6.18")
+
+    /** 旧版手工兼容 tag 白名单：`v0.7.0`（迁移 Release）与 `v0.6.18`。 */
+    fun isLegacyTag(tag: String): Boolean {
+        val version = ReleaseTags.legacyVersion(tag) ?: return false
+        return version in legacyTagVersions
+    }
 
     /** 302 + Location → ReleaseInfo；其余状态/缺失/畸形 Location 都转成可读失败。 */
     fun resolve(status: Int, location: String?): RedirectResult {
@@ -70,7 +76,7 @@ object ReleaseRedirect {
             )
         }
         val tag = segments[4]
-        if (tag == "." || tag == ".." || !tagPattern.matches(tag)) {
+        if (tag == "." || tag == ".." || !tagPattern.matches(tag) || !isLegacyTag(tag)) {
             return RedirectResult.Failure(UpdateFailureKind.PARSE, REDIRECT_STATUS, AppStrings.get(R.string.release_redirect_invalid_tag_in_location))
         }
         return RedirectResult.Success(releaseForTag(tag))

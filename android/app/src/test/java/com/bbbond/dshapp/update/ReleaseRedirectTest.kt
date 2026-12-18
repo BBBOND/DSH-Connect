@@ -11,23 +11,34 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/// HTML 302 只是 API 失败时的兜底：只解析 tag 与发布页，不根据 tag 伪造 APK/.sha256。
-/// 真实资产是否存在由 REST API 元数据确认（见 ReleaseAssetsTest / ReleaseJsonTest）。
+/// HTML 302 已降为旧版手工兼容入口：只接受白名单旧 tag（v0.7.0/v0.6.18），
+/// 不接收 android-v 组件 tag，也不根据 tag 伪造 APK/.sha256。
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "zh-rCN")
 class ReleaseRedirectTest {
-    private val location = "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14"
+    private val location = "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.18"
 
     @Test
-    fun resolvesRedirectLocationToReleasePageWithoutInventingAssets() {
-        val result = ReleaseRedirect.resolve(302, location)
-        assertTrue(result is RedirectResult.Success)
-        val release = (result as RedirectResult.Success).release
-        assertEquals("v0.6.14", release.tagName)
-        assertEquals("https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14", release.htmlUrl)
-        assertTrue("redirect fallback must not fabricate assets", release.assets.isEmpty())
-        assertNull(ReleaseAssets.findApk(release.assets, release.tagName))
+    fun resolvesWhitelistedLegacyTags() {
+        for (tag in listOf("v0.6.18", "v0.7.0")) {
+            val result = ReleaseRedirect.resolve(302, "https://github.com/BBBOND/DSH-Connect/releases/tag/$tag")
+            assertTrue("$tag 应被接受", result is RedirectResult.Success)
+            val release = (result as RedirectResult.Success).release
+            assertEquals(tag, release.tagName)
+            assertEquals("https://github.com/BBBOND/DSH-Connect/releases/tag/$tag", release.htmlUrl)
+            assertTrue("redirect fallback must not fabricate assets", release.assets.isEmpty())
+            assertNull(ReleaseAssets.findApk(release.assets, release.tagName))
+        }
+    }
+
+    @Test
+    fun rejectsComponentTagsAndNonWhitelistedLegacyTags() {
+        for (tag in listOf("android-v0.7.0", "ios-v0.7.0", "v0.6.14", "v0.8.0", "desktop-v0.7.0", "0.6.18x")) {
+            val result = ReleaseRedirect.resolve(302, "https://github.com/BBBOND/DSH-Connect/releases/tag/$tag")
+            assertTrue("$tag 应被拒绝", result is RedirectResult.Failure)
+            assertEquals(UpdateFailureKind.PARSE, (result as RedirectResult.Failure).kind)
+        }
     }
 
     @Test
@@ -41,10 +52,10 @@ class ReleaseRedirectTest {
 
     @Test
     fun tagWithoutVPrefixStillBuildsReleasePageAndNoAssets() {
-        val release = ReleaseRedirect.releaseForTag("0.6.14")
-        assertEquals("0.6.14", release.tagName)
+        val release = ReleaseRedirect.releaseForTag("0.6.18")
+        assertEquals("0.6.18", release.tagName)
         assertEquals(
-            "https://github.com/BBBOND/DSH-Connect/releases/tag/0.6.14",
+            "https://github.com/BBBOND/DSH-Connect/releases/tag/0.6.18",
             release.htmlUrl,
         )
         assertTrue(release.assets.isEmpty())
@@ -54,15 +65,15 @@ class ReleaseRedirectTest {
     fun redirectReleaseStillReportsNewVersionButOnlyManualPage() {
         val release = (ReleaseRedirect.resolve(302, location) as RedirectResult.Success).release
 
-        val available = UpdateCheck.evaluate("0.6.13", release)
+        val available = UpdateCheck.evaluate("0.6.17", release)
         assertTrue(available is UpdateCheckResult.UpdateAvailable)
         val update = available as UpdateCheckResult.UpdateAvailable
-        assertEquals("0.6.14", update.latestVersion)
+        assertEquals("0.6.18", update.latestVersion)
         assertFalse(update.download.directApk)
         assertEquals(release.htmlUrl, update.download.url)
         assertNull(update.download.sha256Url)
 
-        assertTrue(UpdateCheck.evaluate("0.6.14", release) is UpdateCheckResult.UpToDate)
+        assertTrue(UpdateCheck.evaluate("0.6.18", release) is UpdateCheckResult.UpToDate)
     }
 
     @Test
@@ -90,15 +101,15 @@ class ReleaseRedirectTest {
     fun malformedLocationsAreRejected() {
         listOf(
             "not a url",
-            "ftp://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14",
-            "http://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14",
-            "https://evil.example/BBBOND/DSH-Connect/releases/tag/v0.6.14",
-            "https://github.com/BBBOND/Other/releases/tag/v0.6.14",
-            "https://github.com/BBBOND/DSH-Connect/releases/notes/v0.6.14",
+            "ftp://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.18",
+            "http://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.18",
+            "https://evil.example/BBBOND/DSH-Connect/releases/tag/v0.6.18",
+            "https://github.com/BBBOND/Other/releases/tag/v0.6.18",
+            "https://github.com/BBBOND/DSH-Connect/releases/notes/v0.6.18",
             "https://github.com/BBBOND/DSH-Connect/releases/tag/",
-            "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14/extra",
+            "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.18/extra",
             "https://github.com/BBBOND/DSH-Connect/releases/tag/..",
-            "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14%2Fextra",
+            "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.18%2Fextra",
         ).forEach { value ->
             val result = ReleaseRedirect.resolve(302, value)
             assertTrue("$value 应被拒绝", result is RedirectResult.Failure)
@@ -110,14 +121,14 @@ class ReleaseRedirectTest {
     fun locationHostIsCaseInsensitiveButStillGithub() {
         val result = ReleaseRedirect.resolve(
             302,
-            "https://GitHub.com/BBBOND/DSH-Connect/releases/tag/v0.6.15",
+            "https://GitHub.com/BBBOND/DSH-Connect/releases/tag/v0.7.0",
         )
         assertTrue(result is RedirectResult.Success)
-        assertEquals("v0.6.15", (result as RedirectResult.Success).release.tagName)
+        assertEquals("v0.7.0", (result as RedirectResult.Success).release.tagName)
 
         val failure = ReleaseRedirect.resolve(
             302,
-            "https://github.com.evil.example/BBBOND/DSH-Connect/releases/tag/v0.6.15",
+            "https://github.com.evil.example/BBBOND/DSH-Connect/releases/tag/v0.7.0",
         )
         assertTrue(failure is RedirectResult.Failure)
         assertFalse((failure as RedirectResult.Failure).reason.isBlank())

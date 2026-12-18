@@ -103,4 +103,38 @@ class ReleaseMetadataTest {
         assertFalse(ReleaseAssets.isTrustedReleasePage(bad.htmlUrl, bad.tagName))
         assertTrue(ReleaseAssets.isTrustedReleasePage(page, tag))
     }
+
+    @Test
+    fun componentPrefixKeepsRawTagForUrlsAndStripsPrefixForVersionAndAsset() {
+        val rawTag = "android-v0.7.0"
+        val componentPage = "https://github.com/BBBOND/DSH-Connect/releases/tag/$rawTag"
+        val name = "DSH-Connect-0.7.0-android-release.apk"
+        val url = "https://github.com/BBBOND/DSH-Connect/releases/download/$rawTag/$name"
+        val json = """{"tag_name":"$rawTag","html_url":"$componentPage","assets":[${asset(name, url)},${asset("$name.sha256", "$url.sha256")}]}"""
+        val release = (ReleaseJson.parse(json) as ReleaseParseResult.Success).release
+        assertEquals(rawTag, release.tagName)
+        val result = UpdateCheck.evaluate("0.6.18", release)
+        val available = result as UpdateCheckResult.UpdateAvailable
+        assertEquals("0.7.0", available.latestVersion)
+        assertEquals(componentPage, available.releaseUrl)
+        assertTrue(available.download.directApk)
+        assertEquals(url, available.download.url)
+        assertEquals("$url.sha256", available.download.sha256Url)
+
+        // 旧版手工兼容测试仍接受 v 前缀，组件 tag 的资产名必须去掉 android-v 前缀；
+        // 错误前缀/预发行/构建元数据不产生资产名。
+        assertEquals("DSH-Connect-0.6.14-android-release.apk", ReleaseAssets.expectedApkName("v0.6.14"))
+        assertEquals(name, ReleaseAssets.expectedApkName(rawTag))
+        for (bad in listOf("ios-v0.7.0", "android-v0.7.0-rc.1", "android-v0.7.0+1", "android-v0.7", "desktop-v0.7.0")) {
+            assertNull(bad, ReleaseAssets.expectedApkName(bad))
+        }
+        // 组件资产的下载 URL 必须使用原始 tag 路径。
+        val wrongPath = "https://github.com/BBBOND/DSH-Connect/releases/download/v0.7.0/$name"
+        val wrongRelease = ReleaseInfo(rawTag, componentPage, listOf(
+            ReleaseAsset(name, wrongPath),
+            ReleaseAsset("$name.sha256", "$wrongPath.sha256"),
+        ))
+        assertFalse((UpdateCheck.evaluate("0.6.18", wrongRelease) as UpdateCheckResult.UpdateAvailable).download.directApk)
+        assertFalse(ReleaseAssets.isTrustedReleasePage(componentPage, "v0.7.0"))
+    }
 }

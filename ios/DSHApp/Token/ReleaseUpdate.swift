@@ -4,41 +4,152 @@ struct ReleaseUpdate: Equatable {
     let tag: String
     let page: URL
 
-    /// 比较发布 tag 与当前安装版本。营销版本为主；当 tag 带 `+构建号`
-    /// （例如 `v0.6.19+27`）且当前 `CFBundleVersion` 已知时，同营销版本再比较构建号。
-    static func isNewer(_ candidate: String, than current: String, currentBuild: Int? = nil) -> Bool {
-        func components(_ text: String) -> (core: [Int], build: Int?)? {
-            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-            let raw = trimmed.hasPrefix("v") ? String(trimmed.dropFirst()) : trimmed
-            let parts = raw.split(separator: "+", maxSplits: 1, omittingEmptySubsequences: false)
-            let coreText = String(parts[0])
-            var build: Int? = nil
-            if parts.count == 2 {
-                let buildText = String(parts[1])
-                guard !buildText.isEmpty, buildText.allSatisfy({ $0.isNumber }), let value = Int(buildText) else { return nil }
-                build = value
-            }
-            let pieces = coreText.split(separator: ".", omittingEmptySubsequences: false)
-            guard pieces.count == 3 else { return nil }
-            let values = pieces.compactMap { Int($0) }
-            guard values.count == 3 && values.allSatisfy({ $0 >= 0 }) else { return nil }
-            return (values, build)
+    static let componentPrefix = "ios-v"
+    static let officialTagBase = "https://github.com/BBBOND/DSH-Connect/releases/tag/"
+    static let releasesAPIURL = "https://api.github.com/repos/BBBOND/DSH-Connect/releases"
+    static let legacyLatestURL = "https://api.github.com/repos/BBBOND/DSH-Connect/releases/latest"
+    static let pageSize = 30
+    static let maxPages = 10
+    static let maxPageBytes = 524_288
+
+    /// 解析 tag/版本文本：组件前缀 `ios-v` 与历史 `v` 前缀均可；预发行 `-rc` 等因
+    /// 三段核心版本包含 `-` 而解析失败；支持历史 `vX.Y.Z+build` 构建号。
+    private static func parseVersion(_ text: String, requireComponentPrefix: Bool = false) -> (core: [Int], build: Int?)? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let raw: String
+        if trimmed.hasPrefix(componentPrefix) {
+            raw = String(trimmed.dropFirst(componentPrefix.count))
+        } else if requireComponentPrefix {
+            return nil
+        } else if trimmed.hasPrefix("v") {
+            raw = String(trimmed.dropFirst())
+        } else {
+            raw = trimmed
         }
-        guard let next = components(candidate), let old = components(current) else { return false }
+        let parts = raw.split(separator: "+", maxSplits: 1, omittingEmptySubsequences: false)
+        let coreText = String(parts[0])
+        var build: Int? = nil
+        if parts.count == 2 {
+            let buildText = String(parts[1])
+            guard !buildText.isEmpty, buildText.allSatisfy({ $0.isNumber }), let value = Int(buildText) else { return nil }
+            build = value
+        }
+        let pieces = coreText.split(separator: ".", omittingEmptySubsequences: false)
+        guard pieces.count == 3 else { return nil }
+        let values = pieces.compactMap { Int($0) }
+        guard values.count == 3 && values.allSatisfy({ $0 >= 0 }) else { return nil }
+        return (values, build)
+    }
+
+    private static func isGreater(_ lhs: (core: [Int], build: Int?), than rhs: (core: [Int], build: Int?)) -> Bool {
+        if lhs.core != rhs.core { return rhs.core.lexicographicallyPrecedes(lhs.core) }
+        return (lhs.build ?? 0) > (rhs.build ?? 0)
+    }
+
+    /// 比较发布 tag 与当前安装版本。营销版本为主；当 tag 带 `+构建号`
+    /// （例如 `v0.6.19+27` 或 `ios-v0.7.0+27`）且当前 `CFBundleVersion` 已知时，
+    /// 同营销版本再比较构建号。
+    static func isNewer(_ candidate: String, than current: String, currentBuild: Int? = nil) -> Bool {
+        guard let next = parseVersion(candidate), let old = parseVersion(current) else { return false }
         if old.core != next.core { return old.core.lexicographicallyPrecedes(next.core) }
         guard let candidateBuild = next.build, let installedBuild = currentBuild else { return false }
         return candidateBuild > installedBuild
     }
 
+    private static func isSafeTag(_ tag: String) -> Bool {
+        !tag.isEmpty && tag.count <= 80 && tag.allSatisfy { $0.isLetter || $0.isNumber || "._+-".contains($0) }
+    }
+
+    /// 按真实 tag 生成并校验收仓库固定发布页路径（host/path 精确匹配 tag）。
+    private static func validatedRelease(tag rawTag: String, page: URL) throws -> ReleaseUpdate {
+        let tag = rawTag.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isSafeTag(tag),
+              page.scheme?.lowercased() == "https",
+              page.host?.lowercased() == "github.com",
+              page.user == nil, page.password == nil,
+              page.port == nil || page.port == 443,
+              page.query == nil, page.fragment == nil,
+              page.path == "/BBBOND/DSH-Connect/releases/tag/\(tag)" else {
+            throw URLError(.badServerResponse)
+        }
+        return ReleaseUpdate(tag: tag, page: page)
+    }
+
+    /// 旧版单对象响应解析（兼容历史 `/releases/latest` 与已有 fixture）。
     static func parse(_ data: Data) throws -> ReleaseUpdate {
         struct Response: Decodable { let tag_name: String; let html_url: URL; let draft: Bool; let prerelease: Bool }
         let response = try JSONDecoder().decode(Response.self, from: data)
-        guard !response.draft, !response.prerelease,
-              TokenURL.origin(response.html_url.absoluteString) == "https://github.com:443",
-              response.html_url.user == nil, response.html_url.password == nil,
-              response.html_url.path.hasPrefix("/BBBOND/DSH-Connect/releases/tag/"),
-              response.tag_name.count <= 80 else { throw URLError(.badServerResponse) }
-        return ReleaseUpdate(tag: response.tag_name, page: response.html_url)
+        guard !response.draft, !response.prerelease else { throw URLError(.badServerResponse) }
+        return try validatedRelease(tag: response.tag_name, page: response.html_url)
+    }
+
+    /// 解析 Releases API 分页数组：跳过 draft/prerelease 与错误链接条目；rawCount 为原始条数。
+    static func parsePage(_ data: Data) throws -> (releases: [ReleaseUpdate], rawCount: Int) {
+        struct Item: Decodable { let tag_name: String; let html_url: URL?; let draft: Bool?; let prerelease: Bool? }
+        let items: [Item]
+        do {
+            items = try JSONDecoder().decode([Item].self, from: data)
+        } catch {
+            throw URLError(.badServerResponse)
+        }
+        var releases: [ReleaseUpdate] = []
+        for item in items {
+            if item.draft == true || item.prerelease == true { continue }
+            guard let page = item.html_url,
+                  let release = try? validatedRelease(tag: item.tag_name, page: page) else { continue }
+            releases.append(release)
+        }
+        return (releases, items.count)
+    }
+
+    /// 只从 `ios-v` 前缀的稳定组件 Release 中选择最大 SemVer；保留原始 tag 与发布页。
+    static func selectLatest(_ releases: [ReleaseUpdate]) -> ReleaseUpdate? {
+        var best: (release: ReleaseUpdate, version: (core: [Int], build: Int?))? = nil
+        for release in releases {
+            guard release.tag.hasPrefix(componentPrefix),
+                  let version = parseVersion(release.tag, requireComponentPrefix: true) else { continue }
+            if let existing = best, !isGreater(version, than: existing.version) { continue }
+            best = (release, version)
+        }
+        return best?.release
+    }
+
+    private static func fetchPage(_ session: URLSession, url: URL) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.setValue("DSH-Connect-iOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        let (bytes, response) = try await session.bytes(for: request)
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        var data = Data()
+        for try await byte in bytes {
+            guard data.count < maxPageBytes else { throw URLError(.dataLengthExceedsMaximum) }
+            data.append(byte)
+        }
+        return data
+    }
+
+    private static func fetchComponentLatest(
+        _ session: URLSession,
+        pageSize: Int,
+        maxPages: Int
+    ) async throws -> ReleaseUpdate? {
+        var all: [ReleaseUpdate] = []
+        for page in 1...maxPages {
+            guard let url = URL(string: "\(releasesAPIURL)?per_page=\(pageSize)&page=\(page)") else { break }
+            let data = try await fetchPage(session, url: url)
+            let (releases, rawCount) = try parsePage(data)
+            all.append(contentsOf: releases)
+            if rawCount < pageSize { break }
+        }
+        return selectLatest(all)
+    }
+
+    private static func fetchLegacyLatest(_ session: URLSession) async throws -> ReleaseUpdate {
+        guard let url = URL(string: legacyLatestURL) else { throw URLError(.badURL) }
+        let data = try await fetchPage(session, url: url)
+        return try parse(data)
     }
 
     static func validateOfficialURL(_ url: URL, channel: OfficialReleaseChannel) -> Bool {
@@ -79,27 +190,30 @@ struct ReleaseUpdate: Equatable {
         }
     }
 
-    static func latest(configuration: URLSessionConfiguration? = nil) async throws -> ReleaseUpdate {
+    /// 首选 iOS 组件发布分页列表（ios-v 前缀、稳定版最大 SemVer）；API 限流/失败或
+    /// 没有匹配组件 Release 时回退历史 `/releases/latest`（旧 tag 手工兼容）。
+    static func latest(
+        configuration: URLSessionConfiguration? = nil,
+        pageSize: Int = ReleaseUpdate.pageSize,
+        maxPages: Int = ReleaseUpdate.maxPages
+    ) async throws -> ReleaseUpdate {
         let config = configuration ?? URLSessionConfiguration.ephemeral
         config.httpCookieStorage = nil; config.urlCredentialStorage = nil
         config.httpShouldSetCookies = false; config.urlCache = nil
         let session = URLSession(configuration: config, delegate: ReleaseDelegate(), delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        var request = URLRequest(url: URL(string: "https://api.github.com/repos/BBBOND/DSH-Connect/releases/latest")!)
-        request.timeoutInterval = 10
-        request.setValue("DSH-Connect-iOS", forHTTPHeaderField: "User-Agent")
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-        let (bytes, response) = try await session.bytes(for: request)
-        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        var data = Data()
-        for try await byte in bytes {
-            guard data.count < 524_288 else { throw URLError(.dataLengthExceedsMaximum) }
-            data.append(byte)
+        do {
+            if let primary = try await fetchComponentLatest(
+                session,
+                pageSize: max(pageSize, 1),
+                maxPages: max(maxPages, 1)
+            ) { return primary }
+        } catch {
+            // 组件 API 失败/限流时回退旧版 /releases/latest。
         }
-        return try parse(data)
+        return try await fetchLegacyLatest(session)
     }
 }
-
 
 enum OfficialReleaseChannel: Equatable {
     case appStore

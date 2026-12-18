@@ -13,19 +13,17 @@ data class DownloadTarget(
 /**
  * 从 release assets 里挑选 Android 安装包及其 `.sha256` 校验文件。纯函数、可 JVM 单测。
  *
- * 只接受精确的 `DSH-Connect-<版本>-android-release.apk`（版本来自稳定版 tag）以及同名的
- * `.sha256`。缺失、重复、错误平台、预发行或名称不合规的资产都退回可信发布页。
+ * 只接受精确的 `DSH-Connect-<版本>-android-release.apk`（版本来自去掉 `android-v` 或旧
+ * `v` 前缀的稳定 SemVer）以及同名 `.sha256`。下载 URL 仍使用原始 tag 路径；缺失、重复、
+ * 错误平台、预发行或名称不合规的资产都退回可信发布页。
  */
 object ReleaseAssets {
     private const val ANDROID_APK_SUFFIX = "-android-release.apk"
     private const val CHECKSUM_SUFFIX = ".sha256"
 
     fun expectedApkName(tagName: String): String? {
-        val version = Semver.parse(tagName) ?: return null
-        if (version.prerelease.isNotEmpty()) return null
-        val expectedTag = tagName.trim().removePrefix("v").removePrefix("V")
-        if (expectedTag != version.display()) return null
-        return "DSH-Connect-${version.display()}$ANDROID_APK_SUFFIX"
+        val version = ReleaseTags.stableVersion(tagName) ?: return null
+        return "DSH-Connect-$version$ANDROID_APK_SUFFIX"
     }
 
     private fun safeAssetName(name: String): Boolean =
@@ -52,7 +50,7 @@ object ReleaseAssets {
     /** 发布页必须是本仓库固定 HTTPS release tag 地址（无凭据、查询串或片段）。 */
     fun isTrustedReleasePage(htmlUrl: String, tagName: String): Boolean {
         val tag = tagName.trim()
-        if (tag.isEmpty() || tag.contains('/')) return false
+        if (tag.isEmpty() || tag.length > 80 || !tag.all { it.isLetterOrDigit() || it in "._+-" }) return false
         val expected = "${ReleaseRedirect.REPO_URL}/releases/tag/$tag"
         if (htmlUrl.trim() != expected) return false
         val uri = runCatching { java.net.URI(htmlUrl.trim()) }.getOrNull() ?: return false
