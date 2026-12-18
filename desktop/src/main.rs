@@ -6,6 +6,7 @@ mod locale;
 mod login_startup;
 mod pairing;
 mod remote_connections;
+mod self_install;
 mod self_update;
 mod smartisan;
 mod tray;

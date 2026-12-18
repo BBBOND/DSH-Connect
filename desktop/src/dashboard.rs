@@ -165,6 +165,251 @@ fn switch(colors: &Colors, id: &'static str, checked: bool, enabled: bool) -> St
     }
 }
 
+fn format_bytes(bytes: u64) -> String {
+    if bytes >= 1024 * 1024 {
+        format!("{:.1} MB", bytes as f64 / (1024.0 * 1024.0))
+    } else if bytes >= 1024 {
+        format!("{:.0} KB", bytes as f64 / 1024.0)
+    } else {
+        format!("{bytes} B")
+    }
+}
+
+fn install_panel(
+    colors: &Colors,
+    cx: &Context<Home>,
+    language: Language,
+    install: &crate::self_update::InstallStatus,
+    can_download: bool,
+    release_url: Option<&str>,
+) -> Div {
+    use crate::self_update::InstallStatus;
+
+    let mut card = panel(colors)
+        .flex()
+        .flex_col()
+        .gap_2()
+        .p_3()
+        .bg(colors.surface);
+    match install {
+        InstallStatus::Idle => card,
+        InstallStatus::Downloading {
+            latest,
+            downloaded,
+            total,
+        } => {
+            let progress = match total {
+                Some(total) => format!("{} / {}", format_bytes(*downloaded), format_bytes(*total)),
+                None => format_bytes(*downloaded),
+            };
+            card.child(
+                div()
+                    .text_sm()
+                    .text_color(colors.text)
+                    .child(format!(
+                        "{}{latest}…",
+                        language.text("Downloading DSH Connect ", "正在下载 DSH Connect ")
+                    )),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(colors.muted)
+                    .child(progress),
+            )
+            .child(
+                button(
+                    colors,
+                    "cancel-app-download",
+                    language.text("Cancel download", "取消下载"),
+                    ButtonStyle::Secondary,
+                    true,
+                )
+                .on_click(cx.listener(|_, _, _, cx| self_update::cancel_install(cx))),
+            )
+        }
+        InstallStatus::Ready { latest, .. } => card
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(colors.success)
+                    .child(language.text(
+                        "Download verified with SHA-256",
+                        "安装包已下载并通过 SHA-256 校验",
+                    )),
+            )
+            .child(div().text_sm().text_color(colors.text).child(format!(
+                "{}{latest}？{}{}",
+                language.text("Install DSH Connect ", "确认安装 DSH Connect "),
+                language.text(
+                    "The installer opens Finder; drag the app into Applications and eject the disk image. The app will quit after Finder opens, while the running DSH gateway stays available.",
+                    "安装器会在 Finder 中打开，请将应用拖入 Applications 并推出磁盘映像。交接成功后本应用会退出，正在运行的 DSH 网关保持可用。",
+                ),
+                ""
+            )))
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(
+                        button(
+                            colors,
+                            "confirm-app-install",
+                            language.text("Install now", "立即安装"),
+                            ButtonStyle::Primary,
+                            true,
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| self_update::confirm_install(cx))),
+                    )
+                    .child(
+                        button(
+                            colors,
+                            "cancel-app-install",
+                            language.text("Cancel", "取消"),
+                            ButtonStyle::Secondary,
+                            true,
+                        )
+                        .on_click(cx.listener(|_, _, _, cx| {
+                            self_update::cancel_install(cx)
+                        })),
+                    ),
+            ),
+        InstallStatus::Installing { latest } => card
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(colors.text)
+                    .child(format!(
+                        "{}{latest}…",
+                        language.text(
+                            "Loading installer for DSH Connect ",
+                            "正在加载 DSH Connect 安装器："
+                        )
+                    )),
+            )
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(colors.muted)
+                    .child(language.text(
+                        "Verifying the disk image and opening Finder.",
+                        "正在校验磁盘映像并打开 Finder。",
+                    )),
+            ),
+        InstallStatus::HandedOff { latest } => card
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(colors.success)
+                    .child(format!(
+                        "{}{latest}{}",
+                        language.text("Finder is open for DSH Connect ", "已在 Finder 中打开 DSH Connect "),
+                        language.text(
+                            ". Drag it into Applications, then eject the disk image.",
+                            "，请拖入 Applications 后推出磁盘映像。"
+                        )
+                    )),
+            ),
+        InstallStatus::Cancelled { latest } => {
+            card = card.child(
+                div()
+                    .text_sm()
+                    .text_color(colors.muted)
+                    .child(language.text("Download cancelled.", "已取消下载。")),
+            );
+            if can_download && latest.is_some() {
+                card = card.child(
+                    button(
+                        colors,
+                        "download-app-installer",
+                        language.text("Download again", "重新下载"),
+                        ButtonStyle::Secondary,
+                        true,
+                    )
+                    .on_click(cx.listener(|_, _, _, cx| self_update::start_download(cx))),
+                );
+            } else if let Some(url) = release_url {
+                let url = url.to_owned();
+                card = card.child(
+                    button(
+                        colors,
+                        "open-app-download",
+                        language.text("Open release page", "打开发布页"),
+                        ButtonStyle::Secondary,
+                        true,
+                    )
+                    .on_click(cx.listener(move |home, _, _, cx| {
+                        home.open_release(&url, cx);
+                    })),
+                );
+            }
+            card
+        }
+        InstallStatus::Failed {
+            latest,
+            kind,
+            detail,
+            release_url: failed_url,
+            retry_candidate,
+        } => {
+            card = card
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(colors.error)
+                        .child(self_update::install_failure_text(language, *kind)),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(colors.muted)
+                        .child(detail.clone()),
+                );
+            let mut actions = div().flex().flex_wrap().gap_2();
+            if retry_candidate.is_some() {
+                actions = actions.child(
+                    button(
+                        colors,
+                        "retry-app-install",
+                        language.text("Retry installer", "重试安装"),
+                        ButtonStyle::Primary,
+                        true,
+                    )
+                    .on_click(cx.listener(|_, _, _, cx| self_update::retry_install(cx))),
+                );
+            } else if can_download && latest.is_some() {
+                actions = actions.child(
+                    button(
+                        colors,
+                        "retry-app-download",
+                        language.text("Retry download", "重新下载"),
+                        ButtonStyle::Primary,
+                        true,
+                    )
+                    .on_click(cx.listener(|_, _, _, cx| self_update::start_download(cx))),
+                );
+            }
+            if let Some(url) = failed_url.as_deref().or(release_url) {
+                let url = url.to_owned();
+                actions = actions.child(
+                    button(
+                        colors,
+                        "open-app-download",
+                        language.text("Open release page", "打开发布页"),
+                        ButtonStyle::Secondary,
+                        true,
+                    )
+                    .on_click(cx.listener(move |home, _, _, cx| {
+                        home.open_release(&url, cx);
+                    })),
+                );
+            }
+            card.child(actions)
+        }
+    }
+}
+
 fn panel(colors: &Colors) -> Div {
     div()
         .rounded(px(CARD_RADIUS))
@@ -746,19 +991,36 @@ impl Home {
     }
 
     fn about_update_settings(&self, colors: &Colors, cx: &Context<Self>) -> Div {
-        use crate::self_update::Status;
+        use crate::self_install::InstallerPlan;
+        use crate::self_update::{InstallStatus, Status};
 
         let language = self.language;
         let update = cx.global::<self_update::AppUpdate>();
-        let status = update.status();
+        let status = update.status().clone();
+        let install = update.install().clone();
         let checking = update.checking();
         let checked = if matches!(status, Status::UpToDate | Status::Available { .. }) {
             update.checked_text(language)
         } else {
             None
         };
+        let (can_download, plan_candidate) = match &status {
+            Status::Available {
+                plan: InstallerPlan::Candidate(_),
+                ..
+            } => (true, Some(true)),
+            Status::Available {
+                plan: InstallerPlan::Manual(_),
+                ..
+            } => (false, Some(false)),
+            _ => (false, None),
+        };
+        let release_url = match &status {
+            Status::Available { release_url, .. } => Some(release_url.clone()),
+            _ => None,
+        };
 
-        let panel = panel(colors)
+        let mut panel = panel(colors)
             .flex()
             .flex_col()
             .gap_3()
@@ -784,7 +1046,7 @@ impl Home {
                                 language.text("Check for updates", "检查更新")
                             },
                             ButtonStyle::Secondary,
-                            !checking,
+                            !checking && !install.busy(),
                         )
                         .on_click(cx.listener(|_, _, _, cx| self_update::check(cx))),
                     ),
@@ -804,102 +1066,141 @@ impl Home {
                         row.child(div().text_xs().text_color(colors.muted).child(checked))
                     }),
             );
-        let panel =
-            match status {
-                Status::Idle => panel.child(div().text_sm().text_color(colors.muted).child(
-                    language.text(
-                        "Check for updates to see if a new version is available.",
-                        "检查更新以确认是否有新版本。",
-                    ),
-                )),
-                Status::Checking => panel.child(
-                    div()
-                        .text_sm()
-                        .text_color(colors.muted)
-                        .child(language.text("Checking for updates…", "正在检查更新…")),
+
+        // 下载、校验与安装交接状态独立于版本检查显示。
+        if !matches!(install, InstallStatus::Idle) {
+            panel = panel.child(install_panel(
+                colors,
+                cx,
+                language,
+                &install,
+                can_download,
+                release_url.as_deref(),
+            ));
+        }
+
+        panel = match status {
+            Status::Idle => panel.child(div().text_sm().text_color(colors.muted).child(
+                language.text(
+                    "Check for updates to see if a new version is available.",
+                    "检查更新以确认是否有新版本。",
                 ),
-                Status::UpToDate => panel.child(div().text_sm().text_color(colors.success).child(
-                    language.text("DSH Connect is up to date.", "DSH Connect 已是最新版本。"),
-                )),
-                Status::Available {
-                    latest,
-                    release_url,
-                } => {
-                    let release_url = release_url.clone();
-                    panel.child(
+            )),
+            Status::Checking => panel.child(
+                div()
+                    .text_sm()
+                    .text_color(colors.muted)
+                    .child(language.text("Checking for updates…", "正在检查更新…")),
+            ),
+            Status::UpToDate => panel.child(div().text_sm().text_color(colors.success).child(
+                language.text("DSH Connect is up to date.", "DSH Connect 已是最新版本。"),
+            )),
+            Status::Available {
+                latest,
+                release_url,
+                plan,
+            } => {
+                let row = div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
                         div()
-                            .flex()
-                            .flex_wrap()
-                            .items_center()
-                            .gap_2()
-                            .child(
+                            .text_sm()
+                            .text_color(colors.accent_text)
+                            .child(format!(
+                                "{}{latest}",
+                                language.text("New version available: ", "发现新版本："),
+                            )),
+                    );
+                let row = if matches!(install, InstallStatus::Idle) {
+                    match plan.clone() {
+                        InstallerPlan::Candidate(_) => {
+                            let _ = plan_candidate;
+                            row.child(
+                                button(
+                                    colors,
+                                    "download-app-installer",
+                                    language.text("Download and install", "下载并安装"),
+                                    ButtonStyle::Primary,
+                                    true,
+                                )
+                                .on_click(cx.listener(|_, _, _, cx| self_update::start_download(cx))),
+                            )
+                        }
+                        InstallerPlan::Manual(reason) => {
+                            let _ = can_download;
+                            let url = release_url.clone();
+                            row.child(
                                 div()
-                                    .text_sm()
-                                    .text_color(colors.accent_text)
-                                    .child(format!(
-                                        "{}{latest}",
-                                        language.text("New version available: ", "发现新版本："),
-                                    )),
+                                    .text_xs()
+                                    .text_color(colors.muted)
+                                    .child(self_update::manual_reason_text(language, reason)),
                             )
                             .child(
                                 button(
                                     colors,
                                     "open-app-download",
-                                    language.text("Open download page", "打开下载页"),
-                                    ButtonStyle::Primary,
+                                    language.text("Open release page", "打开发布页"),
+                                    ButtonStyle::Secondary,
                                     true,
                                 )
-                                .on_click(cx.listener(
-                                    move |home, _, _, cx| {
-                                        match self_update::open_release_page(&release_url) {
-                                            Ok(()) => home.message = None,
-                                            Err(error) => {
-                                                home.message = Some(format!(
-                                                    "{} {error}",
-                                                    home.language.text(
-                                                        "Couldn’t open the download page.",
-                                                        "无法打开下载页面。",
-                                                    ),
-                                                ))
-                                            }
-                                        }
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
+                                .on_click(cx.listener(move |home, _, _, cx| {
+                                    home.open_release(&url, cx);
+                                })),
+                            )
+                        }
+                    }
+                } else {
+                    row
+                };
+                panel.child(row)
+            }
+            Status::Failed { detail } => panel.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(colors.error)
+                            .child(language.text(
+                                "Couldn’t check for updates. Try again.",
+                                "检查更新失败，请重试。",
+                            )),
                     )
-                }
-                Status::Failed { detail } => panel.child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_sm()
-                                .text_color(colors.error)
-                                .child(language.text(
-                                    "Couldn’t check for updates. Try again.",
-                                    "检查更新失败，请重试。",
-                                )),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(colors.muted)
-                                .child(detail.clone()),
-                        ),
-                ),
-            };
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(colors.muted)
+                            .child(detail),
+                    ),
+            ),
+        };
         panel.child(
             div()
                 .text_xs()
                 .text_color(colors.muted)
                 .child(language.text(
-                    "This version only checks for updates and opens the GitHub download page. It never downloads or replaces the app.",
-                    "此版本只检查更新并打开 GitHub 下载页，不会自动下载或替换应用。",
+                    "Updates are only downloaded after you click. On macOS the verified installer opens in Finder for the manual drag to Applications; Linux uses the release page.",
+                    "只有点击后才会下载安装包。macOS 校验通过后会在 Finder 中打开安装器，由你拖入 Applications；Linux 继续使用发布页手工安装。",
                 )),
         )
+    }
+
+    fn open_release(&mut self, url: &str, cx: &mut Context<Self>) {
+        match self_update::open_release_page(url) {
+            Ok(()) => self.message = None,
+            Err(error) => {
+                self.message = Some(format!(
+                    "{} {error}",
+                    self.language
+                        .text("Couldn’t open the download page.", "无法打开下载页面。"),
+                ))
+            }
+        }
+        cx.notify();
     }
 
     fn workspace_page(&self, colors: &Colors, cx: &Context<Self>) -> Div {

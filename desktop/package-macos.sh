@@ -47,6 +47,13 @@ if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.+-]+)?$ ]]; then
   printf '%s\n' 'Could not read the desktop version from Cargo.toml.' >&2
   exit 1
 fi
+# 单调递增的 CFBundleVersion：major*1_000_000 + minor*1_000 + patch。
+IFS=. read -r major minor patch <<<"$short_version"
+bundle_version=$((10#$major * 1000000 + 10#$minor * 1000 + 10#$patch))
+if (( bundle_version <= 0 || bundle_version > 4294967295 )); then
+  printf 'Out-of-range CFBundleVersion derived from %s\n' "$version" >&2
+  exit 1
+fi
 
 installed_targets="$(rustup target list --installed)"
 for target in "${targets[@]}"; do
@@ -148,7 +155,7 @@ cat >"$contents/Info.plist" <<PLIST
     <key>CFBundleName</key><string>$volume</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$short_version</string>
-    <key>CFBundleVersion</key><string>1</string>
+    <key>CFBundleVersion</key><string>$bundle_version</string>
     <key>LSMinimumSystemVersion</key><string>$minimum_macos</string>
     <key>LSArchitecturePriority</key><array><string>arm64</string><string>x86_64</string></array>
     <key>NSHighResolutionCapable</key><true/>
@@ -174,6 +181,26 @@ codesign "${sign_flags[@]}" "$contents/MacOS/dshctl"
 codesign "${sign_flags[@]}" "$staging/$volume.app"
 codesign --verify --deep --strict "$staging/$volume.app"
 
+notarized=0
+if [[ "$identity" != - ]]; then
+  if [[ -n "${DSH_NOTARY_PROFILE:-}" ]]; then
+    app_zip="$work/DSH-Connect-$version-macos-$arch_label.zip"
+    ditto -c -k --keepParent "$staging/$volume.app" "$app_zip"
+    xcrun notarytool submit "$app_zip" --keychain-profile "$DSH_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$staging/$volume.app"
+    xcrun stapler validate "$staging/$volume.app"
+    spctl --assess --type execute --verbose=2 "$staging/$volume.app"
+    notarized=1
+  elif [[ "${DSH_SKIP_NOTARIZATION:-}" == 1 ]]; then
+    printf '%s\n' 'warning: DSH_SKIP_NOTARIZATION=1 — building an unnotarized local package; do not publish it.' >&2
+  else
+    printf '%s\n' 'DSH_NOTARY_PROFILE is required for a Developer ID release package. Set DSH_SKIP_NOTARIZATION=1 only for local debugging.' >&2
+    exit 1
+  fi
+else
+  printf '%s\n' 'warning: ad hoc signing (DSH_CODE_SIGN_IDENTITY unset); Developer ID + notarization are required for public releases.' >&2
+fi
+
 name="${volume// /-}-$version-macos-$arch_label.dmg"
 if ! hdiutil create -quiet -format UDZO -fs HFS+ -volname "$volume" -srcfolder "$staging" "$work/$name" \
    || ! hdiutil verify -quiet "$work/$name"; then
@@ -181,6 +208,44 @@ if ! hdiutil create -quiet -format UDZO -fs HFS+ -volname "$volume" -srcfolder "
   diskutil image create from --format UDZO --volumeName "$volume" "$staging" "$work/$name"
   hdiutil verify -quiet "$work/$name"
 fi
+
+if [[ "$notarized" == 1 ]]; then
+  xcrun notarytool submit "$work/$name" --keychain-profile "$DSH_NOTARY_PROFILE" --wait
+  xcrun stapler staple "$work/$name"
+  xcrun stapler validate "$work/$name"
+  spctl --assess --type open --context context:primary-signature --verbose=2 "$work/$name"
+fi
+
+# 校验最终 DMG 内的完整 .app、两架构二进制与签名（只读挂载，用完卸载）。
+verify_mount="$work/verify-mount"
+mkdir -p "$verify_mount"
+mounted=0
+cleanup_verify() {
+  if [[ "$mounted" == 1 ]]; then
+    hdiutil detach -quiet "$verify_mount" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$work"
+}
+trap cleanup_verify EXIT
+hdiutil attach -quiet -readonly -nobrowse -noautoopen -mountpoint "$verify_mount" "$work/$name"
+mounted=1
+for bin in "$verify_mount/$volume.app/Contents/MacOS/dsh-desktop" "$verify_mount/$volume.app/Contents/MacOS/dshctl"; do
+  if [[ ! -f "$bin" ]]; then
+    printf 'Disk image is missing %s\n' "$bin" >&2
+    exit 1
+  fi
+  arches="$(lipo -archs "$bin" | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')"
+  if [[ "$arches" != "$expected_arches" ]]; then
+    printf 'Unexpected architectures in disk image %s: %s (expected %s)\n' \
+      "$(basename "$bin")" "$arches" "$expected_arches" >&2
+    exit 1
+  fi
+done
+codesign --verify --deep --strict "$verify_mount/$volume.app"
+hdiutil detach -quiet "$verify_mount"
+mounted=0
+trap 'rm -rf "$work"' EXIT
+
 mv -f "$work/$name" "$output/$name"
-(cd "$output" && shasum -a 256 "$name" > "$name.sha256")
+(cd "$output" && shasum -a 256 "$name" > "$name.sha256" && shasum -a 256 -c "$name.sha256")
 printf '%s\n' "$output/$name" "$output/$name.sha256"

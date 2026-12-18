@@ -1,22 +1,30 @@
-//! Checks for a newer release of the DSH Connect desktop app itself.
+//! Checks for a newer release of the DSH Connect desktop app itself, downloads
+//! and verifies the matching installer, and hands it to the platform installer.
 //!
-//! The update source is the GitHub Release for this repository. The actual
+//! The update source is the GitHub Release for this repository. The version
 //! check is delegated to `dshctl self check --json`, which owns the network
 //! access and the release contract:
 //!
 //! ```json
 //! {"current":"0.6.13","latest":"0.6.14","available":true,
 //!  "release_url":"https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14",
-//!  "assets":["DSH-Connect-0.6.14-macos-universal.dmg"]}
+//!  "assets":["DSH-Connect-0.6.14-macos-universal.dmg",
+//!            "DSH-Connect-0.6.14-macos-universal.dmg.sha256"]}
 //! ```
 //!
-//! This intentionally only checks and opens the download page in the system
-//! browser. It never downloads, unpacks, or replaces the app bundle: replacing
-//! a `.app` while macOS is running it is unsafe, so installation stays a
-//! deliberate user action from the release page.
+//! Check, download/verify and installation are separate observable states.
+//! Nothing downloads until the user asks. On macOS the app downloads and
+//! verifies the DMG, asks for confirmation, mounts it read-only, verifies the
+//! bundle and opens Finder; only after Finder accepts the handoff does the app
+//! quit, leaving the mounted image for the user to copy into Applications.
+//! Linux keeps the manual release-page instructions.
 
 use std::{
     process::Command,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant, SystemTime},
 };
 
@@ -27,6 +35,9 @@ use serde::Deserialize;
 use url::Url;
 
 use crate::locale::Language;
+use crate::self_install::{
+    self, Candidate, DownloadState, InstallError, InstallErrorKind, InstallerPlan, ManualReason,
+};
 
 /// Displayed in the About section and used to compare against the release tag.
 pub const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -43,20 +54,64 @@ pub enum Status {
     Available {
         latest: String,
         release_url: String,
+        plan: InstallerPlan,
     },
     Failed {
         detail: String,
     },
 }
 
-/// Process-wide cache of the last self-update check. A global keeps the result
-/// and its timestamp when the Settings page (or the window) is closed and
-/// reopened, avoiding a new subprocess call every time the page is shown.
+/// 下载、校验与安装交接的状态；与检查状态分开显示。
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum InstallStatus {
+    #[default]
+    Idle,
+    Downloading {
+        latest: String,
+        downloaded: u64,
+        total: Option<u64>,
+    },
+    Ready {
+        latest: String,
+        release_url: String,
+        candidate: Candidate,
+    },
+    Installing {
+        latest: String,
+    },
+    HandedOff {
+        latest: String,
+    },
+    Cancelled {
+        latest: Option<String>,
+    },
+    Failed {
+        latest: Option<String>,
+        kind: InstallErrorKind,
+        detail: String,
+        release_url: Option<String>,
+        retry_candidate: Option<Candidate>,
+    },
+}
+
+impl InstallStatus {
+    pub fn busy(&self) -> bool {
+        matches!(self, Self::Downloading { .. } | Self::Installing { .. })
+    }
+}
+
+/// Process-wide cache of the last self-update check and the current install
+/// transaction. A global keeps state when the Settings page (or the window) is
+/// closed and reopened.
 #[derive(Default)]
 pub struct AppUpdate {
     status: Status,
     checked_at: Option<SystemTime>,
     attempted_at: Option<Instant>,
+    install: InstallStatus,
+    generation: u64,
+    cancel: Option<Arc<AtomicBool>>,
+    install_candidate: Option<Candidate>,
 }
 
 impl Global for AppUpdate {}
@@ -64,6 +119,10 @@ impl Global for AppUpdate {}
 impl AppUpdate {
     pub fn status(&self) -> &Status {
         &self.status
+    }
+
+    pub fn install(&self) -> &InstallStatus {
+        &self.install
     }
 
     pub fn checking(&self) -> bool {
@@ -84,30 +143,281 @@ impl AppUpdate {
     }
 
     fn finish(&mut self, current: &str, result: std::result::Result<Report, CheckError>) {
-        self.status = match result {
+        match result {
             Ok(report) => {
                 self.checked_at = Some(SystemTime::now());
                 match report.outcome(current) {
-                    Outcome::UpToDate => Status::UpToDate,
+                    Outcome::UpToDate => {
+                        self.status = Status::UpToDate;
+                        self.reconcile_superseded(current);
+                    }
                     Outcome::Available {
                         latest,
                         release_url,
-                    } => Status::Available {
-                        latest,
-                        release_url,
-                    },
+                    } => {
+                        let plan = self_install::plan_for_current_platform(
+                            &release_url,
+                            &latest,
+                            &report.assets,
+                        );
+                        self.status = Status::Available {
+                            latest: latest.clone(),
+                            release_url,
+                            plan,
+                        };
+                        self.reconcile_available(&latest);
+                    }
                 }
             }
-            Err(error) => Status::Failed {
-                detail: error.detail().to_owned(),
-            },
+            Err(error) => {
+                self.status = Status::Failed {
+                    detail: error.detail().to_owned(),
+                };
+            }
+        }
+    }
+
+    fn reconcile_available(&mut self, latest: &str) {
+        match &self.install {
+            InstallStatus::Ready { candidate, .. } if candidate.version() != latest => {
+                let candidate = candidate.clone();
+                self.install = InstallStatus::Idle;
+                self_install::discard_candidate(&candidate);
+            }
+            InstallStatus::Cancelled {
+                latest: Some(known),
+            }
+            | InstallStatus::Failed {
+                latest: Some(known),
+                ..
+            } if known != latest => {
+                self.install = InstallStatus::Idle;
+            }
+            _ => {}
+        }
+    }
+
+    fn reconcile_superseded(&mut self, current: &str) {
+        if let InstallStatus::Ready { candidate, .. } = &self.install {
+            let superseded = match (
+                parse_version(candidate.version()),
+                parse_version(current),
+            ) {
+                (Some(candidate), Some(current)) => candidate <= current,
+                _ => false,
+            };
+            if superseded {
+                let candidate = candidate.clone();
+                self.install = InstallStatus::Idle;
+                self_install::discard_candidate(&candidate);
+            }
+        }
+    }
+
+    fn begin_download(
+        &mut self,
+        candidate: self_install::ReleaseAssetCandidate,
+        release_url: String,
+    ) -> Option<(u64, Arc<AtomicBool>, Arc<Mutex<DownloadState>>)> {
+        if matches!(
+            self.install,
+            InstallStatus::Downloading { .. } | InstallStatus::Installing { .. }
+        ) {
+            return None;
+        }
+        if let InstallStatus::Ready {
+            candidate: existing,
+            ..
+        } = &self.install
+        {
+            if existing.version() == candidate.version
+                && existing.asset.asset_name == candidate.asset_name
+            {
+                return None;
+            }
+            let existing = existing.clone();
+            self_install::discard_candidate(&existing);
+        }
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let progress = Arc::new(Mutex::new(DownloadState::default()));
+        self.cancel = Some(Arc::clone(&cancel));
+        self.install = InstallStatus::Downloading {
+            latest: candidate.version.clone(),
+            downloaded: 0,
+            total: None,
         };
+        let _ = release_url;
+        Some((generation, cancel, progress))
+    }
+
+    fn apply_progress(
+        &mut self,
+        generation: u64,
+        downloaded: u64,
+        total: Option<u64>,
+    ) -> bool {
+        if self.generation != generation {
+            return false;
+        }
+        if let InstallStatus::Downloading {
+            downloaded: current,
+            total: known,
+            ..
+        } = &mut self.install
+        {
+            *current = downloaded;
+            *known = total;
+        }
+        true
+    }
+
+    fn apply_download_result(
+        &mut self,
+        generation: u64,
+        result: std::result::Result<Candidate, InstallError>,
+    ) -> bool {
+        if self.generation != generation {
+            return false;
+        }
+        self.cancel = None;
+        match result {
+            Ok(candidate) => {
+                let latest = candidate.version().to_owned();
+                let release_url = candidate.release_url.clone();
+                self.install = InstallStatus::Ready {
+                    latest,
+                    release_url,
+                    candidate,
+                };
+            }
+            Err(error) => {
+                let latest = match &self.install {
+                    InstallStatus::Downloading { latest, .. } => Some(latest.clone()),
+                    _ => None,
+                };
+                let release_url = match &self.status {
+                    Status::Available { release_url, .. } => Some(release_url.clone()),
+                    _ => None,
+                };
+                self.install = if error.kind == InstallErrorKind::Cancelled {
+                    InstallStatus::Cancelled { latest }
+                } else {
+                    InstallStatus::Failed {
+                        latest,
+                        kind: error.kind,
+                        detail: error.detail,
+                        release_url,
+                        retry_candidate: None,
+                    }
+                };
+            }
+        }
+        true
+    }
+
+    fn cancel_download(&mut self) {
+        match &self.install {
+            InstallStatus::Downloading { latest, .. } => {
+                let latest = Some(latest.clone());
+                if let Some(flag) = self.cancel.take() {
+                    flag.store(true, Ordering::Relaxed);
+                }
+                self.generation = self.generation.wrapping_add(1);
+                self.install = InstallStatus::Cancelled { latest };
+            }
+            InstallStatus::Ready {
+                latest, candidate, ..
+            } => {
+                let latest = Some(latest.clone());
+                let candidate = candidate.clone();
+                self.install = InstallStatus::Cancelled { latest };
+                self_install::discard_candidate(&candidate);
+            }
+            _ => {}
+        }
+    }
+
+    fn begin_install(&mut self) -> Option<(u64, Candidate)> {
+        let (candidate, latest) = match &mut self.install {
+            InstallStatus::Ready { candidate, .. } => (candidate.clone(), candidate.version().to_owned()),
+            InstallStatus::Failed {
+                latest: Some(latest),
+                retry_candidate: Some(candidate),
+                ..
+            } => (candidate.clone(), latest.clone()),
+            _ => return None,
+        };
+        self.generation = self.generation.wrapping_add(1);
+        let generation = self.generation;
+        self.install_candidate = Some(candidate.clone());
+        self.install = InstallStatus::Installing { latest };
+        Some((generation, candidate))
+    }
+
+    fn apply_install_result(
+        &mut self,
+        generation: u64,
+        result: std::result::Result<(), InstallError>,
+    ) -> bool {
+        if self.generation != generation {
+            return false;
+        }
+        let latest = match &self.install {
+            InstallStatus::Installing { latest } => Some(latest.clone()),
+            _ => None,
+        };
+        let release_url = match &self.status {
+            Status::Available { release_url, .. } => Some(release_url.clone()),
+            _ => None,
+        };
+        match result {
+            Ok(()) => {
+                self.install_candidate = None;
+                self.install = InstallStatus::HandedOff {
+                    latest: latest.unwrap_or_default(),
+                };
+                true
+            }
+            Err(error) => {
+                let retry_candidate = match error.kind {
+                    InstallErrorKind::Mount
+                    | InstallErrorKind::Finder
+                    | InstallErrorKind::Internal => self.install_candidate.take(),
+                    _ => {
+                        if let Some(candidate) = self.install_candidate.take() {
+                            self_install::discard_candidate(&candidate);
+                        }
+                        None
+                    }
+                };
+                self.install = InstallStatus::Failed {
+                    latest: latest.or_else(|| retry_candidate.as_ref().map(|c| c.version().to_owned())),
+                    kind: error.kind,
+                    detail: error.detail,
+                    release_url,
+                    retry_candidate,
+                };
+                false
+            }
+        }
     }
 }
 
 /// Installs the global cache. Call once before opening the first window.
 pub fn start(cx: &mut App) {
-    cx.set_global(AppUpdate::default());
+    let mut update = AppUpdate::default();
+    if let Some(candidate) = self_install::load_pending(CURRENT_VERSION) {
+        let latest = candidate.version().to_owned();
+        let release_url = candidate.release_url.clone();
+        update.install = InstallStatus::Ready {
+            latest,
+            release_url,
+            candidate,
+        };
+    }
+    cx.set_global(update);
 }
 
 /// Starts a background check unless one is already running.
@@ -139,6 +449,121 @@ pub fn maybe_check(cx: &mut App) {
     }
 }
 
+/// Starts downloading and verifying the available installer asset. Duplicate
+/// calls while a download or installation is in progress are ignored.
+pub fn start_download(cx: &mut App) {
+    let Some((candidate, release_url)) = ({
+        let update = cx.global::<AppUpdate>();
+        match update.status() {
+            Status::Available {
+                latest,
+                release_url,
+                plan: InstallerPlan::Candidate(candidate),
+            } if candidate.version == *latest => Some((candidate.clone(), release_url.clone())),
+            _ => None,
+        }
+    }) else {
+        return;
+    };
+    let Some((generation, cancel, progress)) = cx
+        .global_mut::<AppUpdate>()
+        .begin_download(candidate.clone(), release_url.clone())
+    else {
+        return;
+    };
+    let thread_progress = Arc::clone(&progress);
+    let thread_cancel = Arc::clone(&cancel);
+    let thread_candidate = candidate.clone();
+    let thread_release = release_url.clone();
+    std::thread::spawn(move || {
+        let result = self_install::download_candidate(
+            &thread_candidate,
+            &thread_release,
+            &thread_progress,
+            &thread_cancel,
+        );
+        if let Ok(mut guard) = thread_progress.lock() {
+            guard.finished = Some(result);
+        }
+    });
+    let clock = cx.background_executor().clone();
+    cx.spawn(async move |cx| {
+        loop {
+            clock.timer(Duration::from_millis(100)).await;
+            let (downloaded, total, finished) = {
+                let Ok(mut guard) = progress.lock() else {
+                    break;
+                };
+                (guard.downloaded, guard.total, guard.finished.take())
+            };
+            let has_finished = finished.is_some();
+            let mut applied = false;
+            let _ = cx.update_global::<AppUpdate, _>(|update, _| {
+                if update.generation != generation {
+                    return;
+                }
+                applied = true;
+                match finished {
+                    Some(result) => {
+                        update.apply_download_result(generation, result);
+                    }
+                    None => {
+                        update.apply_progress(generation, downloaded, total);
+                    }
+                }
+            });
+            if has_finished || !applied {
+                break;
+            }
+        }
+    })
+    .detach();
+}
+
+/// Cancels an in-progress download or discards a verified candidate that the
+/// user chose not to install.
+pub fn cancel_install(cx: &mut App) {
+    cx.global_mut::<AppUpdate>().cancel_download();
+}
+
+/// Confirms installation of a verified candidate. On macOS this mounts the
+/// DMG, verifies the app, opens Finder, and quits after the handoff succeeds.
+pub fn confirm_install(cx: &mut App) {
+    let Some((generation, candidate)) = cx.global_mut::<AppUpdate>().begin_install() else {
+        return;
+    };
+    spawn_install(cx, generation, candidate);
+}
+
+/// Retries the installer handoff after a mount or Finder failure without
+/// downloading the already verified candidate again.
+pub fn retry_install(cx: &mut App) {
+    let Some((generation, candidate)) = cx.global_mut::<AppUpdate>().begin_install() else {
+        return;
+    };
+    spawn_install(cx, generation, candidate);
+}
+
+fn spawn_install(cx: &mut App, generation: u64, candidate: Candidate) {
+    let task = cx
+        .background_executor()
+        .spawn(async move { self_install::install_with_finder(&candidate) });
+    cx.spawn(async move |cx| {
+        let result = task.await;
+        let _ = cx.update(|cx| {
+            let handed_off = {
+                let update = cx.global_mut::<AppUpdate>();
+                update.apply_install_result(generation, result)
+            };
+            if handed_off {
+                // 已交给 Finder：完整退出桌面进程，已运行的 DSH 网关保持可用。
+                cx.quit();
+            }
+        });
+    })
+    .detach();
+}
+
 fn checked_ago(elapsed: Duration, language: Language) -> String {
     let seconds = elapsed.as_secs();
     if seconds < 60 {
@@ -157,6 +582,109 @@ fn checked_ago(elapsed: Duration, language: Language) -> String {
             seconds / 3600,
             language.text(" hr ago", " 小时前"),
         )
+    }
+}
+
+pub fn manual_reason_text(language: Language, reason: ManualReason) -> &'static str {
+    match reason {
+        ManualReason::Linux => language.text(
+            "On Linux, download the release package from GitHub Releases and replace dshctl / dsh-desktop manually. In-app installation is not available.",
+            "Linux 桌面端请从 GitHub Release 下载发行包并手工替换 dshctl / dsh-desktop，应用内不提供自动安装。",
+        ),
+        ManualReason::UnsupportedPlatform => language.text(
+            "This platform does not support in-app installation. Open the release page for manual instructions.",
+            "当前平台不支持应用内安装，请打开发布页查看手工安装说明。",
+        ),
+        ManualReason::Prerelease => language.text(
+            "This release is a prerelease and has no verified install package. Open the release page for release notes.",
+            "这是预发行版本，没有经过验证的安装包，请打开发布页查看发布说明。",
+        ),
+        ManualReason::InvalidVersion | ManualReason::VersionMismatch => language.text(
+            "The release version does not match its installer package. Open the release page.",
+            "发布版本与安装包不匹配，请打开发布页查看。",
+        ),
+        ManualReason::UntrustedReleaseUrl => language.text(
+            "The release page is not a trusted repository address. Downloading is disabled.",
+            "发布页不是可信的仓库地址，已禁用应用内下载。",
+        ),
+        ManualReason::MissingAsset => language.text(
+            "This release has no installer package for this platform and architecture. Open the release page for manual installation.",
+            "该版本没有适用于当前平台和架构的安装包，请打开发布页手工安装。",
+        ),
+        ManualReason::MissingChecksum => language.text(
+            "This release is missing the installer's SHA-256 checksum file. Open the release page instead.",
+            "该版本缺少安装包的 SHA-256 校验文件，请改用发布页手工安装。",
+        ),
+        ManualReason::DuplicateAsset | ManualReason::InvalidAssetName => language.text(
+            "The release contains duplicate or invalid installer assets. Open the release page for manual installation.",
+            "发行资产存在重复或异常文件，请打开发布页手工安装。",
+        ),
+    }
+}
+
+pub fn install_failure_text(language: Language, kind: InstallErrorKind) -> &'static str {
+    match kind {
+        InstallErrorKind::Cancelled => language.text("Download cancelled.", "已取消下载。"),
+        InstallErrorKind::Network => language.text(
+            "Download failed. Check your network and try again.",
+            "下载失败，请检查网络后重试。",
+        ),
+        InstallErrorKind::Timeout => language.text(
+            "The download timed out. Try again.",
+            "下载超时，请重试。",
+        ),
+        InstallErrorKind::Http => language.text(
+            "The installer asset is unavailable (HTTP 404). Open the release page instead.",
+            "安装包暂不可用（HTTP 404），请改用发布页。",
+        ),
+        InstallErrorKind::TooLarge => language.text(
+            "The installer exceeds the allowed size limit and was rejected.",
+            "安装包超过允许的大小上限，已中止下载。",
+        ),
+        InstallErrorKind::Checksum => language.text(
+            "Installer verification failed. The installed app and your data were not changed.",
+            "安装包校验失败，已保留当前版本与数据。",
+        ),
+        InstallErrorKind::Redirect => language.text(
+            "The download was redirected to an untrusted address and stopped.",
+            "下载跳转到不受信任的地址，已中止。",
+        ),
+        InstallErrorKind::DiskFull => language.text(
+            "There is not enough disk space to save the installer.",
+            "磁盘空间不足，无法保存安装包。",
+        ),
+        InstallErrorKind::Io => language.text(
+            "Could not save or read the installer file.",
+            "无法保存或读取安装包文件。",
+        ),
+        InstallErrorKind::Mount => language.text(
+            "Could not mount or verify the installer disk image.",
+            "无法加载或校验安装器磁盘映像。",
+        ),
+        InstallErrorKind::BundleIdentity => language.text(
+            "The installer app's bundle identity, version or architecture is invalid.",
+            "安装器应用的身份、版本或架构校验失败。",
+        ),
+        InstallErrorKind::Signature => language.text(
+            "The installer signature is missing, invalid, or does not match the installed app.",
+            "安装器签名缺失、无效或与当前应用不符。",
+        ),
+        InstallErrorKind::Gatekeeper => language.text(
+            "Gatekeeper did not accept the installer as a notarized Developer ID app.",
+            "Gatekeeper 未接受该公证的 Developer ID 安装器。",
+        ),
+        InstallErrorKind::Finder => language.text(
+            "Finder could not open the installer window. The current app is still running.",
+            "Finder 无法打开安装器窗口，当前应用继续运行。",
+        ),
+        InstallErrorKind::Unsupported => language.text(
+            "In-app installation is not available on this system.",
+            "当前系统不支持应用内安装。",
+        ),
+        InstallErrorKind::Internal => language.text(
+            "The installer could not start. Try again.",
+            "安装器启动失败，请重试。",
+        ),
     }
 }
 
@@ -292,16 +820,13 @@ fn version_is_newer(current: &str, latest: &str) -> bool {
     )
 }
 
-/// The release URL is supplied by a subprocess, so only allow a plain HTTPS
-/// address with a host and no embedded credentials. This rejects `file:` and
-/// other schemes before handing the URL to the system browser.
+/// The release URL is supplied by a subprocess, so only allow this repository's
+/// plain HTTPS release tag page with no embedded credentials, query or fragment.
 fn safe_release_url(raw: &str) -> bool {
-    Url::parse(raw).is_ok_and(|url| {
-        url.scheme() == "https"
-            && url.host().is_some()
-            && url.username().is_empty()
-            && url.password().is_none()
-    })
+    self_install::parse_release_tag(raw).is_some()
+        && Url::parse(raw).is_ok_and(|url| {
+            url.username().is_empty() && url.password().is_none()
+        })
 }
 
 fn ensure_safe_release_url(raw: &str) -> std::result::Result<(), CheckError> {
@@ -342,6 +867,8 @@ pub fn open_release_page(raw: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::self_install::ReleaseAssetCandidate;
+    use std::path::PathBuf;
 
     const RELEASE: &str = r#"{
         "current": "0.6.13",
@@ -350,9 +877,31 @@ mod tests {
         "release_url": "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14",
         "assets": [
             "DSH-Connect-0.6.14-macos-universal.dmg",
+            "DSH-Connect-0.6.14-macos-universal.dmg.sha256",
             "DSH-Connect-0.6.14-linux-x86_64.tar.gz"
         ]
     }"#;
+
+    fn candidate(version: &str) -> Candidate {
+        Candidate {
+            asset: ReleaseAssetCandidate {
+                version: version.into(),
+                tag: format!("v{version}"),
+                asset_name: format!("DSH-Connect-{version}-macos-universal.dmg"),
+                checksum_name: format!("DSH-Connect-{version}-macos-universal.dmg.sha256"),
+                download_url: format!(
+                    "https://github.com/BBBOND/DSH-Connect/releases/download/v{version}/DSH-Connect-{version}-macos-universal.dmg"
+                ),
+                checksum_url: format!(
+                    "https://github.com/BBBOND/DSH-Connect/releases/download/v{version}/DSH-Connect-{version}-macos-universal.dmg.sha256"
+                ),
+                arch: "universal".into(),
+            },
+            release_url: format!("https://github.com/BBBOND/DSH-Connect/releases/tag/v{version}"),
+            path: PathBuf::from(format!("/tmp/{version}.dmg")),
+            sha256: "0".repeat(64),
+        }
+    }
 
     #[test]
     fn parses_a_new_release_and_reports_the_download_page() {
@@ -360,7 +909,7 @@ mod tests {
         assert_eq!(report.current, "0.6.13");
         assert_eq!(report.latest, "0.6.14");
         assert!(report.available);
-        assert_eq!(report.assets.len(), 2);
+        assert_eq!(report.assets.len(), 3);
         assert_eq!(
             report.outcome("0.6.13"),
             Outcome::Available {
@@ -400,6 +949,12 @@ mod tests {
             ),
             Err(CheckError::Output(_))
         ));
+        assert!(matches!(
+            parse_response(
+                r#"{"current":"0.6.13","latest":"0.6.14","available":true,"release_url":"https://evil.example/BBBOND/DSH-Connect/releases/tag/v0.6.14"}"#
+            ),
+            Err(CheckError::Output(_))
+        ));
         assert_eq!(
             CheckError::Command("dshctl not found".into()).detail(),
             "dshctl not found"
@@ -432,6 +987,12 @@ mod tests {
         assert!(!safe_release_url("file:///Users/example/Downloads/app.dmg"));
         assert!(!safe_release_url("javascript:alert(1)"));
         assert!(!safe_release_url("https://github.com@evil.example/release"));
+        assert!(!safe_release_url(
+            "https://evil.example/BBBOND/DSH-Connect/releases/tag/v0.6.14"
+        ));
+        assert!(!safe_release_url(
+            "https://github.com/other/repo/releases/tag/v0.6.14"
+        ));
         assert!(!safe_release_url("not a url"));
     }
 
@@ -457,13 +1018,24 @@ mod tests {
         let mut update = AppUpdate::default();
         update.status = Status::Checking;
         update.finish("0.6.13", Ok(parse_response(RELEASE).unwrap()));
+        let (latest, release_url, plan) = match update.status() {
+            Status::Available {
+                latest,
+                release_url,
+                plan,
+            } => (latest.clone(), release_url.clone(), plan.clone()),
+            other => panic!("unexpected status {other:?}"),
+        };
+        assert_eq!(latest, "0.6.14");
         assert_eq!(
-            update.status(),
-            &Status::Available {
-                latest: "0.6.14".into(),
-                release_url: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14".into(),
-            }
+            release_url,
+            "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14"
         );
+        if cfg!(target_os = "macos") {
+            assert!(matches!(plan, InstallerPlan::Candidate(_)), "{plan:?}");
+        } else {
+            assert_eq!(plan, InstallerPlan::Manual(ManualReason::Linux));
+        }
         let checked_at = update.checked_at.expect("a successful check is timed");
         assert!(update.checked_text(Language::English).is_some());
 
@@ -476,6 +1048,21 @@ mod tests {
         );
         // A failed re-check keeps the time of the last successful check.
         assert_eq!(update.checked_at, Some(checked_at));
+
+        update.finish(
+            "0.6.13",
+            Ok(
+                parse_response(r#"{"current":"0.6.13","latest":"0.6.14","available":true,"release_url":"https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14","assets":["DSH-Connect-0.6.14-macos-universal.dmg"]}"#)
+                    .unwrap(),
+            ),
+        );
+        assert!(matches!(
+            update.status(),
+            Status::Available {
+                plan: InstallerPlan::Manual(ManualReason::MissingChecksum),
+                ..
+            }
+        ));
 
         update.finish(
             "0.6.13",
@@ -505,5 +1092,259 @@ mod tests {
             checked_ago(Duration::from_secs(3 * 60), Language::Chinese),
             "上次检查于 3 分钟前"
         );
+    }
+
+    fn candidate_asset(version: &str) -> ReleaseAssetCandidate {
+        ReleaseAssetCandidate {
+            version: version.into(),
+            tag: format!("v{version}"),
+            asset_name: format!("DSH-Connect-{version}-macos-universal.dmg"),
+            checksum_name: format!("DSH-Connect-{version}-macos-universal.dmg.sha256"),
+            download_url: format!(
+                "https://github.com/BBBOND/DSH-Connect/releases/download/v{version}/DSH-Connect-{version}-macos-universal.dmg"
+            ),
+            checksum_url: format!(
+                "https://github.com/BBBOND/DSH-Connect/releases/download/v{version}/DSH-Connect-{version}-macos-universal.dmg.sha256"
+            ),
+            arch: "universal".into(),
+        }
+    }
+
+    #[test]
+    fn duplicate_download_requests_are_ignored_while_in_progress() {
+        let mut update = AppUpdate::default();
+        let first = update
+            .begin_download(candidate_asset("0.6.14"), "page".into())
+            .expect("first download starts");
+        assert!(matches!(
+            update.install(),
+            InstallStatus::Downloading { latest, .. } if latest == "0.6.14"
+        ));
+        assert!(
+            update
+                .begin_download(candidate_asset("0.6.14"), "page".into())
+                .is_none(),
+            "a second download while running must be ignored"
+        );
+        let generation = first.0;
+        update.apply_progress(generation, 128, Some(1024));
+        match update.install() {
+            InstallStatus::Downloading {
+                downloaded, total, ..
+            } => {
+                assert_eq!(*downloaded, 128);
+                assert_eq!(*total, Some(1024));
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn completed_download_enters_confirmation_and_cancel_discards_it() {
+        let dir = tempfile::Builder::new().tempdir().unwrap();
+        let mut installed_candidate = candidate("0.6.14");
+        installed_candidate.path = dir.path().join("candidate.dmg");
+        fs::write(&installed_candidate.path, b"dmg").unwrap();
+        let mut update = AppUpdate::default();
+        let (generation, _cancel, _progress) = update
+            .begin_download(candidate_asset("0.6.14"), "page".into())
+            .unwrap();
+        assert!(update.apply_download_result(generation, Ok(installed_candidate.clone())));
+        assert!(matches!(
+            update.install(),
+            InstallStatus::Ready { latest, .. } if latest == "0.6.14"
+        ));
+        // Duplicate download while Ready for the same asset is ignored.
+        assert!(
+            update
+                .begin_download(candidate_asset("0.6.14"), "page".into())
+                .is_none()
+        );
+        update.cancel_download();
+        assert!(matches!(
+            update.install(),
+            InstallStatus::Cancelled { latest: Some(latest) } if latest == "0.6.14"
+        ));
+        assert!(!installed_candidate.path.exists(), "cancelled candidate is removed");
+    }
+
+    #[test]
+    fn stale_download_results_are_ignored_after_cancel() {
+        let mut update = AppUpdate::default();
+        let (generation, cancel, _progress) = update
+            .begin_download(candidate_asset("0.6.14"), "page".into())
+            .unwrap();
+        update.cancel_download();
+        assert!(cancel.load(Ordering::Relaxed));
+        assert!(!update.apply_download_result(
+            generation,
+            Err(InstallError::new(InstallErrorKind::Cancelled, "cancelled"))
+        ));
+        assert!(matches!(
+            update.install(),
+            InstallStatus::Cancelled { latest: Some(latest) } if latest == "0.6.14"
+        ));
+        assert!(!update.apply_progress(generation, 10, Some(20)));
+    }
+
+    #[test]
+    fn failed_download_reports_kind_and_retry_without_claiming_success() {
+        let mut update = AppUpdate::default();
+        update.status = Status::Available {
+            latest: "0.6.14".into(),
+            release_url: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14".into(),
+            plan: InstallerPlan::Candidate(candidate_asset("0.6.14")),
+        };
+        let (generation, _cancel, _progress) = update
+            .begin_download(candidate_asset("0.6.14"), "page".into())
+            .unwrap();
+        assert!(update.apply_download_result(
+            generation,
+            Err(InstallError::new(InstallErrorKind::Checksum, "digest mismatch"))
+        ));
+        match update.install() {
+            InstallStatus::Failed {
+                kind,
+                latest,
+                release_url,
+                retry_candidate,
+                ..
+            } => {
+                assert_eq!(*kind, InstallErrorKind::Checksum);
+                assert_eq!(latest.as_deref(), Some("0.6.14"));
+                assert_eq!(
+                    release_url.as_deref(),
+                    Some("https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14")
+                );
+                assert!(retry_candidate.is_none());
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+
+    #[test]
+    fn single_handoff_and_finder_failure_keep_app_running() {
+        let dir = tempfile::Builder::new().tempdir().unwrap();
+        let mut installed_candidate = candidate("0.6.14");
+        installed_candidate.path = dir.path().join("candidate.dmg");
+        fs::write(&installed_candidate.path, b"dmg").unwrap();
+        let mut update = AppUpdate::default();
+        update.status = Status::Available {
+            latest: "0.6.14".into(),
+            release_url: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14".into(),
+            plan: InstallerPlan::Candidate(candidate_asset("0.6.14")),
+        };
+        let (generation, _cancel, _progress) = update
+            .begin_download(candidate_asset("0.6.14"), "page".into())
+            .unwrap();
+        assert!(update.apply_download_result(generation, Ok(installed_candidate.clone())));
+        let (install_generation, selected) = update.begin_install().expect("install starts");
+        assert_eq!(selected.path, installed_candidate.path);
+        assert!(
+            update.begin_install().is_none(),
+            "only one installer handoff is allowed at a time"
+        );
+
+        let quit = update.apply_install_result(
+            install_generation,
+            Err(InstallError::new(InstallErrorKind::Finder, "open failed")),
+        );
+        assert!(!quit, "Finder failure must keep the app running");
+        match update.install() {
+            InstallStatus::Failed {
+                kind,
+                retry_candidate: Some(retry),
+                ..
+            } => {
+                assert_eq!(*kind, InstallErrorKind::Finder);
+                assert_eq!(retry.path, installed_candidate.path);
+                assert!(retry.path.exists(), "candidate kept for retry");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+
+        // Retry after a mount/Finder failure reuses the verified candidate.
+        let (retry_generation, _) = update.begin_install().expect("retry starts");
+        let quit = update.apply_install_result(retry_generation, Ok(()));
+        assert!(quit, "successful handoff asks the app to quit");
+        assert!(matches!(update.install(), InstallStatus::HandedOff { .. }));
+    }
+
+    #[test]
+    fn identity_failure_discards_candidate_and_does_not_quit() {
+        let dir = tempfile::Builder::new().tempdir().unwrap();
+        let mut installed_candidate = candidate("0.6.14");
+        installed_candidate.path = dir.path().join("candidate.dmg");
+        fs::write(&installed_candidate.path, b"dmg").unwrap();
+        let mut update = AppUpdate::default();
+        let (generation, _cancel, _progress) = update
+            .begin_download(candidate_asset("0.6.14"), "page".into())
+            .unwrap();
+        assert!(update.apply_download_result(generation, Ok(installed_candidate.clone())));
+        let (install_generation, _) = update.begin_install().unwrap();
+        let quit = update.apply_install_result(
+            install_generation,
+            Err(InstallError::new(
+                InstallErrorKind::Signature,
+                "not Developer ID signed",
+            )),
+        );
+        assert!(!quit);
+        assert!(!installed_candidate.path.exists());
+        assert!(matches!(
+            update.install(),
+            InstallStatus::Failed {
+                retry_candidate: None,
+                kind: InstallErrorKind::Signature,
+                ..
+            }
+        ));
+    }
+
+    use std::fs;
+
+    #[test]
+    fn new_release_check_discards_superseded_ready_candidate() {
+        let dir = tempfile::Builder::new().tempdir().unwrap();
+        let mut old_candidate = candidate("0.6.14");
+        old_candidate.path = dir.path().join("old.dmg");
+        fs::write(&old_candidate.path, b"old").unwrap();
+        let mut update = AppUpdate::default();
+        let (generation, _cancel, _progress) = update
+            .begin_download(candidate_asset("0.6.14"), "page".into())
+            .unwrap();
+        assert!(update.apply_download_result(generation, Ok(old_candidate.clone())));
+        update.finish("0.6.13", Ok(parse_response(RELEASE).unwrap()));
+        assert_eq!(update.status().clone(), {
+            let plan = self_install::plan_for_current_platform(
+                "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14",
+                "0.6.14",
+                &[
+                    "DSH-Connect-0.6.14-macos-universal.dmg".into(),
+                    "DSH-Connect-0.6.14-macos-universal.dmg.sha256".into(),
+                    "DSH-Connect-0.6.14-linux-x86_64.tar.gz".into(),
+                ],
+            );
+            Status::Available {
+                latest: "0.6.14".into(),
+                release_url: "https://github.com/BBBOND/DSH-Connect/releases/tag/v0.6.14".into(),
+                plan,
+            }
+        });
+        // Same version keeps the ready candidate.
+        assert!(matches!(update.install(), InstallStatus::Ready { .. }));
+        assert!(old_candidate.path.exists());
+
+        // UpToDate for a version >= the candidate discards it.
+        update.finish(
+            "0.6.14",
+            Ok(parse_response(
+                r#"{"current":"0.6.14","latest":"0.6.14","available":false}"#,
+            )
+            .unwrap()),
+        );
+        assert_eq!(update.status(), &Status::UpToDate);
+        assert!(matches!(update.install(), InstallStatus::Idle));
+        assert!(!old_candidate.path.exists());
     }
 }
