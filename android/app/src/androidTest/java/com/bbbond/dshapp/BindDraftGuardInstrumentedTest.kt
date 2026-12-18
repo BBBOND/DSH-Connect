@@ -2,7 +2,7 @@ package com.bbbond.dshapp
 
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -80,8 +80,8 @@ class BindDraftGuardInstrumentedTest {
 
         TestSupport.sendBackKey()
 
-        compose.waitForText("连接")
-        compose.onAllNodesWithText("有未保存的修改").assertCountEquals(0)
+        compose.waitForTag("profile_grid")
+        compose.onAllNodesWithTag("discard_cancel").assertCountEquals(0)
     }
 
     @Test fun dirtyDraftIsConfirmedBeforeDiscarding_andContinueKeepsEditing() {
@@ -91,15 +91,15 @@ class BindDraftGuardInstrumentedTest {
         compose.fillField("bind_name", "未保存的新名")
 
         TestSupport.sendBackKey()
-        compose.waitForText("有未保存的修改")
+        compose.waitForTag("discard_cancel")
         compose.onNodeWithTag("discard_cancel").performClick()
-        compose.onAllNodesWithText("有未保存的修改").assertCountEquals(0)
+        compose.onAllNodesWithTag("discard_cancel").assertCountEquals(0)
         assertEquals("未保存的新名", compose.textOf("bind_name"))
 
         TestSupport.sendBackKey()
-        compose.waitForText("有未保存的修改")
+        compose.waitForTag("discard_return")
         compose.onNodeWithTag("discard_return").performClick()
-        compose.waitForText("连接")
+        compose.waitForTag("profile_grid")
         assertEquals("甲", TestSupport.repo().profiles.single().name)
     }
 
@@ -110,11 +110,11 @@ class BindDraftGuardInstrumentedTest {
         compose.fillField("bind_name", "弹框保存的新名")
 
         TestSupport.sendBackKey()
-        compose.waitForText("有未保存的修改")
+        compose.waitForTag("discard_save")
         compose.onNodeWithTag("discard_save").performClick()
 
-        compose.waitForText("连接")
-        compose.onAllNodesWithText("有未保存的修改").assertCountEquals(0)
+        compose.waitForTag("profile_grid")
+        compose.onAllNodesWithTag("discard_cancel").assertCountEquals(0)
         TestSupport.waitForCondition { TestSupport.repo().profiles.single().name == "弹框保存的新名" }
     }
 
@@ -126,8 +126,8 @@ class BindDraftGuardInstrumentedTest {
 
         compose.onNodeWithTag("bind_save").performClick()
 
-        compose.waitForText("连接")
-        compose.onAllNodesWithText("有未保存的修改").assertCountEquals(0)
+        compose.waitForTag("profile_grid")
+        compose.onAllNodesWithTag("discard_cancel").assertCountEquals(0)
         TestSupport.waitForCondition { TestSupport.repo().profiles.single().name == "已保存的新名" }
     }
 
@@ -151,8 +151,10 @@ class BindDraftGuardInstrumentedTest {
         // 显式清除后才允许继续原有改地址二次确认流程。
         compose.onNodeWithTag("bind_clear_token").performScrollTo().performClick()
         compose.onNodeWithTag("bind_save").performClick()
-        compose.waitForText("保存并重新认证")
-        compose.onNodeWithText("保存并重新认证", useUnmergedTree = true).performClick()
+        // 该确认框暂无 testTag；按当前应用语言的资源文案定位，不写死中文。
+        val reauth = TestSupport.target.resources.getString(R.string.bind_screen_save_and_sign_in_again)
+        compose.waitForText(reauth)
+        compose.onNodeWithText(reauth, useUnmergedTree = true).performClick()
         compose.waitForTag("web_content")
         TestSupport.waitForCondition { TestSupport.repo().profiles.single().baseUrl == destination }
         assertFalse(TestSupport.repo().hasSavedToken("a"))

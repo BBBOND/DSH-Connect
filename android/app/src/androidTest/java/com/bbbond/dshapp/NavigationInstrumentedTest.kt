@@ -3,7 +3,6 @@ package com.bbbond.dshapp
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
@@ -55,8 +54,8 @@ class NavigationSmokeInstrumentedTest {
     @Test
     fun addConnection_opensWorkspace_backToList_reopenWithoutReadding() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        compose.waitForText("还没有连接")
-        compose.onNodeWithText("添加连接", useUnmergedTree = true).performClick()
+        compose.waitForTag("add_connection_empty")
+        compose.onNodeWithTag("add_connection_empty").performClick()
         compose.waitForTag("bind_save")
         val full = TokenUrl.assemble("${stub!!.origin}/ui/", "token", "nav-token")
         compose.onNodeWithTag("bind_url").performTextReplacement(full)

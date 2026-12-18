@@ -340,7 +340,7 @@ class WebViewHostingInstrumentedTest {
             button!!.click()
             assertTrue(
                 "应打开系统文档选择器",
-                TestSupport.device().wait(Until.hasObject(By.pkg("com.android.documentsui")), 10_000),
+                TestSupport.documentsUiVisible(10_000),
             )
             TestSupport.device().pressBack()
             assertTrue(
