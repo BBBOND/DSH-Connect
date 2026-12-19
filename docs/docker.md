@@ -4,6 +4,28 @@
 
 > 当前验证状态：本仓库提交环境没有可用的 Docker 守护进程，尚未在本机实际执行 `docker build`、`docker compose config` 与真实 DSH 容器启动。CLI 镜像管理模式（运行时固定、拒绝本地/远程更新、关闭后台 npm 检查、health 独立异步探针、忽略旧 gateway-address.json）已用默认构建与 `--features container` 构建的单元/进程级集成测试验证；`docker/package.json#allowScripts` 与构建期原生模块断言已在本机 npm 11 环境验证过同版本依赖可安装、koffi 可加载、node-pty 可创建 PTY。发布前仍须按文末「发布前验收」在 Linux amd64 / arm64 与 Docker Desktop 上完成实测。
 
+## 从 GHCR 拉取发行镜像
+
+GitHub Actions 工作流 `.github/workflows/gateway-image.yml` 在原生 amd64/arm64 runner 上构建并发布多架构镜像到 `ghcr.io/bbbond/dsh-connect-gateway`。当前版本标签为 `0.7.0`，同时提供预览标签 `0.7.0-preview.1`：
+
+```sh
+docker pull ghcr.io/bbbond/dsh-connect-gateway:0.7.0
+```
+
+使用仓库的 Compose 配置时，可通过覆盖文件改用已发布镜像（默认的本地构建用法不变）：
+
+```yaml
+# compose.ghcr.yaml
+services:
+  gateway:
+    image: ghcr.io/bbbond/dsh-connect-gateway:0.7.0
+    pull_policy: always
+```
+
+```sh
+docker compose -f compose.yaml -f compose.ghcr.yaml up -d --no-build
+```
+
 ## 镜像内容与版本
 
 - 构建工具链：`rust:1.90.0-bookworm`（固定摘要，`Dockerfile` 顶部）；使用 `cargo build --locked --release --features container`。
