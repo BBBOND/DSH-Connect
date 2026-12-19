@@ -17,7 +17,7 @@
   <a href="https://github.com/BBBOND/DSH-Connect/releases/latest"><img src="https://img.shields.io/github/v/release/BBBOND/DSH-Connect?display_name=tag&amp;label=latest%20release" alt="Latest release"></a>
   <a href="LICENSE"><img src="https://img.shields.io/github/license/BBBOND/DSH-Connect" alt="License"></a>
   <img src="https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20macOS%20%7C%20Linux-blue" alt="Platforms: Android | iOS | macOS | Linux">
-  <a href="https://github.com/BBBOND/DSH-Connect/pkgs/container/dsh-connect-gateway"><img src="https://img.shields.io/badge/GHCR-ghcr.io%2Fbbbond%2Fdsh--connect--gateway-0.7.0-blue?logo=github" alt="GHCR: ghcr.io/bbbond/dsh-connect-gateway 0.7.0"></a>
+  <a href="https://github.com/BBBOND/DSH-Connect/pkgs/container/dsh-connect-gateway"><img src="https://img.shields.io/badge/GHCR-ghcr.io%2Fbbbond%2Fdsh--connect--gateway%200.7.0-blue?logo=github" alt="GHCR: ghcr.io/bbbond/dsh-connect-gateway 0.7.0"></a>
 </p>
 
 <p align="center">
