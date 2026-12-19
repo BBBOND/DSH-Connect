@@ -6,6 +6,27 @@
 
 <p align="center">简体中文 | <a href="README.en.md">English</a></p>
 
+<p align="center">
+  <a href="https://github.com/BBBOND/DSH-Connect/actions/workflows/rust.yml"><img src="https://github.com/BBBOND/DSH-Connect/actions/workflows/rust.yml/badge.svg?branch=main" alt="Rust (CLI &amp; Desktop) CI"></a>
+  <a href="https://github.com/BBBOND/DSH-Connect/actions/workflows/android.yml"><img src="https://github.com/BBBOND/DSH-Connect/actions/workflows/android.yml/badge.svg?branch=main" alt="Android CI"></a>
+  <a href="https://github.com/BBBOND/DSH-Connect/actions/workflows/ios.yml"><img src="https://github.com/BBBOND/DSH-Connect/actions/workflows/ios.yml/badge.svg?branch=main" alt="iOS CI"></a>
+  <a href="https://github.com/BBBOND/DSH-Connect/actions/workflows/gateway-image.yml"><img src="https://github.com/BBBOND/DSH-Connect/actions/workflows/gateway-image.yml/badge.svg?branch=main" alt="Gateway image CI"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/BBBOND/DSH-Connect/releases/latest"><img src="https://img.shields.io/github/v/release/BBBOND/DSH-Connect?display_name=tag&amp;label=latest%20release" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/BBBOND/DSH-Connect" alt="License"></a>
+  <img src="https://img.shields.io/badge/platforms-Android%20%7C%20iOS%20%7C%20macOS%20%7C%20Linux-blue" alt="Platforms: Android | iOS | macOS | Linux">
+  <a href="https://github.com/BBBOND/DSH-Connect/pkgs/container/dsh-connect-gateway"><img src="https://img.shields.io/badge/GHCR-ghcr.io%2Fbbbond%2Fdsh--connect--gateway-0.7.0-blue?logo=github" alt="GHCR: ghcr.io/bbbond/dsh-connect-gateway 0.7.0"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/BBBOND/DSH-Connect/releases/tag/cli-v0.7.0"><img src="https://img.shields.io/badge/CLI-0.7.0-blue" alt="CLI 0.7.0"></a>
+  <a href="https://github.com/BBBOND/DSH-Connect/releases/tag/desktop-v0.7.0"><img src="https://img.shields.io/badge/Desktop-0.7.0-blue" alt="Desktop 0.7.0"></a>
+  <a href="https://github.com/BBBOND/DSH-Connect/releases/tag/android-v0.7.0"><img src="https://img.shields.io/badge/Android-0.7.0-blue" alt="Android 0.7.0"></a>
+  <a href="https://github.com/BBBOND/DSH-Connect/releases/tag/ios-v0.7.0"><img src="https://img.shields.io/badge/iOS-0.7.0-blue" alt="iOS 0.7.0"></a>
+</p>
+
 把电脑上的 DeepSeek Harness 工作区带到手机上。用原生界面管理连接，通过链接或扫码接入，在应用内打开 DSH Web。
 
 iOS 使用 SwiftUI + WKWebView，操作层采用 Liquid Glass（iOS 26+）；Android 使用 Kotlin + Jetpack Compose + WebView，连接列表、默认卡片和胶囊按钮与 iOS 保持一致的内容层级。
